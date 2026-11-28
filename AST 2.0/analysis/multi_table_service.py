@@ -115,7 +115,38 @@ def _find_likely_join_keys(named_dfs: dict[str, pd.DataFrame]) -> list[str]:
     ]
 
 
-_KEY_LIKE = re.compile(r"(^|_)(id|code|key|sku|no|num|number)$", re.I)
+_KEY_LIKE = re.compile(r"(^|_)(id|code|key|sku|no|num|number|ref|reference|uuid|guid)$", re.I)
+
+# A shared column whose NAME isn't key-like still links two tables when its VALUES behave like an
+# identifier: text, nearly unique in at least one table, and largely the same values on both sides.
+# Deliberately text-only: numeric columns (amount, quantity, year) overlap by coincidence.
+_VALUE_KEY_MIN_ROWS = 5
+_VALUE_KEY_UNIQUE = 0.9
+_VALUE_KEY_OVERLAP = 0.5
+
+
+def _is_text(s: pd.Series) -> bool:
+    return pd.api.types.is_object_dtype(s) or pd.api.types.is_string_dtype(s)
+
+
+def _values_look_like_key(a: pd.Series, b: pd.Series) -> bool:
+    if not (_is_text(a) and _is_text(b)):
+        return False
+    va, vb = a.dropna().astype(str).str.strip(), b.dropna().astype(str).str.strip()
+    va, vb = va[va != ""], vb[vb != ""]
+    if len(va) < _VALUE_KEY_MIN_ROWS or len(vb) < _VALUE_KEY_MIN_ROWS:
+        return False
+    ua, ub = set(va), set(vb)
+    if max(len(ua) / len(va), len(ub) / len(vb)) < _VALUE_KEY_UNIQUE:
+        return False
+    small, big = (ua, ub) if len(ua) <= len(ub) else (ub, ua)
+    return len(small & big) / len(small) >= _VALUE_KEY_OVERLAP
+
+
+def _any_value_matches(a_df: pd.DataFrame, b_df: pd.DataFrame, on: list[str]) -> bool:
+    ka = set(map(tuple, a_df[on].dropna().astype(str).values.tolist()))
+    kb = set(map(tuple, b_df[on].dropna().astype(str).values.tolist()))
+    return bool(ka & kb)
 
 
 def _link_details(a_df: pd.DataFrame, b_df: pd.DataFrame, on: list[str], complete: bool) -> dict:
@@ -148,8 +179,12 @@ def _link_details(a_df: pd.DataFrame, b_df: pd.DataFrame, on: list[str], complet
 
 def describe_relationships(named_dfs: dict[str, pd.DataFrame], partial: frozenset = frozenset()) -> dict:
     """Which tables can be joined to which, worked out from column names
-    alone (deterministic — no AI). Two tables are linked when they share
-    an ID-like column name (customer_id, order_id, sku...). Groups are the
+    and values (deterministic — no AI). Two tables are linked when they share
+    an ID-like column name (customer_id, order_id, sku, ref, uuid...) or a text
+    column whose values behave like an identifier on both sides (mostly
+    unique, mostly the same values; basis "values"). When both tables are
+    fully loaded, a shared key NAME whose values never match is not a link:
+    it is reported under "nameOnly" instead. Groups are the
     sets of tables reachable from one another through such links; a table
     in a group of one can't be joined to anything uploaded.
 
@@ -160,13 +195,26 @@ def describe_relationships(named_dfs: dict[str, pd.DataFrame], partial: frozense
     and a misleading "only common key is product_id".)"""
     aliases = list(named_dfs)
     cols = {a: {str(c) for c in named_dfs[a].columns} for a in aliases}
-    links = []
+    links, name_only = [], []
     for i, a in enumerate(aliases):
         for b in aliases[i + 1:]:
-            on = sorted(c for c in cols[a] & cols[b] if _KEY_LIKE.search(c))
+            complete = a not in partial and b not in partial
+            shared = cols[a] & cols[b]
+            on = sorted(c for c in shared if _KEY_LIKE.search(c))
+            basis = "name"
+            if on and complete:
+                # Keep only key columns that actually share values; a name match alone joins nothing.
+                matching = [c for c in on if _any_value_matches(named_dfs[a], named_dfs[b], [c])]
+                for c in on:
+                    if c not in matching:
+                        name_only.append({"a": a, "b": b, "column": c})
+                on = matching
+            if not on and complete:
+                on = sorted(c for c in shared
+                            if _values_look_like_key(named_dfs[a][c], named_dfs[b][c]))
+                basis = "values"
             if on:
-                complete = a not in partial and b not in partial
-                links.append({"a": a, "b": b, "on": on,
+                links.append({"a": a, "b": b, "on": on, "basis": basis,
                               **_link_details(named_dfs[a], named_dfs[b], on, complete)})
     parent = {a: a for a in aliases}
     def find(x):
@@ -189,15 +237,17 @@ def describe_relationships(named_dfs: dict[str, pd.DataFrame], partial: frozense
         "groups": group_list,
         "allConnected": len(group_list) == 1,
         "unlinked": [{"table": a, "idColumns": id_cols[a]} for a in unlinked],
+        "nameOnly": name_only,
     }
 
 
 def _relationships_text(rel: dict) -> str:
-    lines = ["\nHow the tables connect (from shared ID-column names, checked on the data):"]
+    lines = ["\nHow the tables connect (from shared ID-column names and values, checked on the data):"]
     for l in rel["links"]:
         a, b, on = l["a"], l["b"], ", ".join(l["on"])
         kind = l.get("kind", "")
-        lines.append(f"  {a} <-> {b} on {on}: {kind}")
+        via = " (matched on values, not on the column name)" if l.get("basis") == "values" else ""
+        lines.append(f"  {a} <-> {b} on {on}: {kind}{via}")
         one, many = (a, b) if kind == "one-to-many" else (b, a) if kind == "many-to-one" else (None, None)
         if one:
             lines.append(
@@ -215,6 +265,9 @@ def _relationships_text(rel: dict) -> str:
             lines.append(f"    {l['orphansInB']} {b} row(s) have no matching {a} row (an INNER JOIN drops them).")
         if l.get("typeMismatch"):
             lines.append(f"    Key types differ (text vs number): CAST both sides to VARCHAR when joining.")
+    for n in rel.get("nameOnly", []):
+        lines.append(f"  {n['a']} and {n['b']} both have {n['column']}, but no values match: "
+                     f"do NOT join on {n['column']} (it would return no rows).")
     if not rel["links"]:
         lines.append("  no two tables share an ID-like column")
     if rel["allConnected"]:

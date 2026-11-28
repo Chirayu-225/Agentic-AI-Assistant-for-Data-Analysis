@@ -37,6 +37,16 @@ THREE LAYERS (cheapest and most reliable first)
        catches person names inside free text. Off by default because it
        needs an extra dependency and model download.
 
+FOUR ENTRY POINTS FOR REPORTING (what the user sees, before any AI call)
+    scan_dataframe(df)        Spreadsheet Analysis (/profile) and Join Datasets (/pii/scan): per column.
+    scan_text(text, chunks)   Document Intelligence (/rag/index): per category, with masked examples.
+    Both only REPORT; redaction of LLM-bound text is redact_pii / redact_pii_logged as before.
+
+UUIDS ARE NOT PII
+    A UUID such as 12345678-1234-5678-1234-567812345678 is a random identifier, but its digit groups
+    look like a separator-formatted phone number (and sometimes a card number). UUIDs are set aside
+    before any pattern runs and put back afterwards, so they are never flagged or masked.
+
 WHAT THIS DOES NOT DO
     - It never touches the DataFrame itself, sandboxed execution, or
       anything returned to the frontend — analysis results still show
@@ -218,10 +228,40 @@ def _apply_ner(text: str) -> tuple[str, int]:
 # REDACTION
 # ─────────────────────────────────────────────────────────────────────────────
 
-def redact_pii(text: str) -> tuple[str, dict[str, int]]:
-    """Returns (redacted_text, counts) where counts maps each category
-    name to how many matches were replaced. An empty counts dict means
-    nothing matched — the common case, and not itself worth logging."""
+_UUID_RE = re.compile(
+    r"(?<![0-9A-Fa-f-])[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}(?![0-9A-Fa-f-])"
+)
+_SENTINEL_RE = re.compile("\x00([a-j]+)\x00")
+
+
+def _protect_uuids(text: str) -> tuple[str, list[str]]:
+    """Swap every UUID for a digit-free placeholder so no digit pattern can match inside it."""
+    if "\x00" in text or "-" not in text:
+        return text, []
+    found: list[str] = []
+
+    def repl(m: re.Match) -> str:
+        found.append(m.group(0))
+        return "\x00" + "".join(chr(97 + int(d)) for d in str(len(found) - 1)) + "\x00"
+
+    return _UUID_RE.sub(repl, text), found
+
+
+def _restore_uuids(text: str, found: list[str]) -> str:
+    if not found:
+        return text
+
+    def repl(m: re.Match) -> str:
+        i = int("".join(str(ord(c) - 97) for c in m.group(1)))
+        return found[i] if i < len(found) else m.group(0)
+
+    return _SENTINEL_RE.sub(repl, text)
+
+
+def _redact(text: str, sink: Optional[list] = None) -> tuple[str, dict[str, int]]:
+    """The one redaction pass. `sink`, when given, receives (label, matched value) for every match,
+    for reporting; redact_pii never passes one, so matched values are not kept anywhere."""
+    text, uuids = _protect_uuids(text)
     counts: dict[str, int] = {}
     for label, pattern, validator in _PATTERNS:
         n = 0
@@ -231,6 +271,8 @@ def redact_pii(text: str) -> tuple[str, dict[str, int]]:
             s = m.group(0)
             if _validator is None or _validator(s):
                 n += 1
+                if sink is not None:
+                    sink.append((_label, s))
                 return f"[REDACTED_{_label}]"
             return s
 
@@ -241,7 +283,15 @@ def redact_pii(text: str) -> tuple[str, dict[str, int]]:
     text, n_names = _apply_ner(text)
     if n_names:
         counts["NAME"] = n_names
-    return text, counts
+    return _restore_uuids(text, uuids), counts
+
+
+def redact_pii(text: str) -> tuple[str, dict[str, int]]:
+    """Returns (redacted_text, counts) where counts maps each category
+    name to how many matches were replaced. An empty counts dict means
+    nothing matched — the common case, and not itself worth logging.
+    UUIDs are never treated as personal data (see module docstring)."""
+    return _redact(text)
 
 
 def redact_pii_logged(text: str, context: str) -> str:
@@ -475,4 +525,115 @@ def scan_dataframe(df) -> dict:
         "flaggedColumns": flagged,
         "summary": summary,
         "scannedValuesPerColumn": _SCAN_VALUES_PER_COLUMN,
+    }
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# DOCUMENT SCAN (Document Intelligence tab)
+# ─────────────────────────────────────────────────────────────────────────────
+_LABEL_TEXT = {
+    "EMAIL": "email address", "UPI_ID": "UPI ID", "CREDIT_CARD": "card number", "AADHAAR": "Aadhaar number",
+    "SSN": "US SSN", "PAN": "PAN", "INDIAN_MOBILE": "mobile number", "PHONE": "phone number", "NAME": "person name",
+}
+# Government / financial identifiers: one of these alone makes a document high risk.
+_HIGH_RISK_LABELS = frozenset({"CREDIT_CARD", "AADHAAR", "SSN", "PAN"})
+_HIGH_TOTAL = 10
+_EXAMPLES_PER_LABEL = 3
+_DOT = "\u2022"
+
+
+def _doc_scan_limit() -> int:
+    try:
+        return max(int(os.environ.get("PII_DOC_SCAN_MAX_CHARS", "2000000")), 1000)
+    except ValueError:
+        return 2_000_000
+
+
+def mask_value(label: str, value: str) -> str:
+    """A recognisable but non-revealing form of a matched value, for showing the user WHERE something
+    was found: r\u2022\u2022\u2022@gmail.com, \u2022\u2022\u2022\u2022 4417. Never the full value."""
+    v = str(value).strip()
+    if label in ("EMAIL", "UPI_ID"):
+        local, _, domain = v.partition("@")
+        return f"{local[:1]}{_DOT * 3}@{domain}"
+    if label == "PAN":
+        return f"{v[:1]}{_DOT * 8}{v[-1:]}"
+    digits = re.sub(r"\D", "", v)
+    keep = 2 if label in ("PHONE", "INDIAN_MOBILE") else 4
+    return f"{_DOT * 4} {digits[-keep:]}" if len(digits) > keep else _DOT * 4
+
+
+def _plural(label: str, n: int) -> str:
+    word = _LABEL_TEXT.get(label, label.replace("_", " ").lower())
+    if n != 1:
+        word += "es" if word.endswith("s") else "s"
+    return f"{n} {word}"
+
+
+def scan_text(text: str, chunks: Optional[list] = None) -> dict:
+    """Reports which kinds of personal data appear in a document. Pure reporting, like scan_dataframe:
+    it changes nothing, and returns only counts and MASKED examples, never a full matched value.
+
+    `chunks` (the RAG chunks the document was split into) is optional; when given, the report also
+    says how many of them contain something, i.e. how many passages will be masked if retrieved.
+    Text beyond PII_DOC_SCAN_MAX_CHARS (default 2,000,000) is not scanned, and the report says so."""
+    text = str(text or "")
+    limit = _doc_scan_limit()
+    body = text[:limit]
+    found: list[tuple[str, str]] = []
+    _, counts = _redact(body, sink=found)
+
+    categories: dict[str, dict] = {label: {"count": n, "examples": []} for label, n in counts.items()}
+    for label, value in found:
+        ex = categories[label]["examples"]
+        masked = mask_value(label, value)
+        if len(ex) < _EXAMPLES_PER_LABEL and masked not in ex:
+            ex.append(masked)
+
+    sections_hit = None
+    if chunks:
+        sections_hit, budget = 0, limit
+        for chunk in chunks:
+            chunk = str(chunk)
+            if budget <= 0:
+                break
+            budget -= len(chunk)
+            if _redact(chunk)[1]:
+                sections_hit += 1
+
+    total = sum(counts.values())
+    if total == 0:
+        risk = "none"
+    elif set(counts) & _HIGH_RISK_LABELS or total >= _HIGH_TOTAL:
+        risk = "high"
+    else:
+        risk = "medium"
+
+    names_detected = _ner_backend is not None
+    truncated = len(text) > limit
+    order = sorted(counts, key=lambda k: (-counts[k], k))
+    if total == 0:
+        summary = "No emails, phone numbers, card or ID numbers were found in this document."
+    else:
+        where = (f" in {sections_hit} of {len(chunks)} sections" if chunks and sections_hit is not None else "")
+        summary = (f"Found {total} value{'s' if total != 1 else ''} that look like personal data "
+                   f"({', '.join(_plural(k, counts[k]) for k in order)}){where}. They are masked in every passage "
+                   "sent to the AI model and in the sources shown with answers; the document itself is not changed.")
+    if truncated:
+        summary += f" Only the first {limit:,} characters were checked."
+    if not names_detected:
+        summary += " Person names are not detected (name detection, PII_USE_NER=1, is off)."
+
+    return {
+        "kind": "document",
+        "risk": risk,
+        "totalFound": total,
+        "categories": {k: categories[k] for k in order},
+        "sectionsWithPii": sections_hit,
+        "sectionCount": len(chunks) if chunks else None,
+        "scannedChars": len(body),
+        "totalChars": len(text),
+        "truncated": truncated,
+        "namesDetected": names_detected,
+        "summary": summary,
     }

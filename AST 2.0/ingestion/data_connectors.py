@@ -1,7 +1,7 @@
 """
-data_connectors.py - bring a dataset into the Join SQL Analysis tab from Google Drive or MySQL.
+data_connectors.py - bring a dataset in from Google Drive, MySQL or PostgreSQL (Spreadsheet Analysis and Join tabs).
 
-Both connectors do the same thing in the end: fetch the data ONCE, write it to local_store as a
+Every connector does the same thing in the end: fetch the data ONCE, write it to local_store as a
 file, and return {"url": "local://<id>", "filename": ...}. From there it is an ordinary uploaded
 dataset, so the rest of the pipeline (relationship check, DuckDB, sandbox, PII handling, audit)
 is unchanged and nothing downstream knows or cares where the data came from.
@@ -25,8 +25,17 @@ Safety design
       and link-local addresses are refused so the server cannot be used to probe its own
       network. Locally that is exactly what you want to reach, so it is allowed. Override with
       ALLOW_PRIVATE_DB_HOSTS=1 / =0.
+  PostgreSQL
+    * same rules as MySQL: credentials used once, never stored/logged; error text is rebuilt from
+      the SQLSTATE code so a server message can never echo the password back.
+    * the user names a table, never SQL. The name is first resolved against information_schema
+      with bound parameters (so it must be a table/view this user can actually see), and the exact
+      catalogue name is then double-quoted with Postgres' own escaping rule.
+    * the transaction is READ ONLY, has a statement_timeout, and is rolled back at the end.
+    * row count is capped (PG_IMPORT_MAX_ROWS, default 200000); the result says if it was cut.
+    * the same private-address rule as MySQL applies when hosted.
 
-Env vars (all optional): MYSQL_IMPORT_MAX_ROWS, ALLOW_PRIVATE_DB_HOSTS, CONNECTOR_TIMEOUT_S
+Env vars (all optional): MYSQL_IMPORT_MAX_ROWS, PG_IMPORT_MAX_ROWS, ALLOW_PRIVATE_DB_HOSTS, CONNECTOR_TIMEOUT_S
 """
 
 from __future__ import annotations
@@ -215,13 +224,13 @@ def _private_allowed() -> bool:
     return (not _hosted()) if v is None else v == "1"
 
 
-def _check_host(host: str, port: int) -> None:
+def _check_host(host: str, port: int, label: str = "MySQL") -> None:
     if _private_allowed():
         return
     try:
         infos = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
     except OSError:
-        raise ConnectorError("Could not find that MySQL host name.") from None
+        raise ConnectorError(f"Could not find that {label} host name.") from None
     for info in infos:
         ip = ipaddress.ip_address(info[4][0])
         if ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved or ip.is_multicast:
@@ -325,8 +334,11 @@ def fetch_mysql(params: dict, *, connect: Any = None):
 
 
 def _tidy(df):
-    """Make MySQL's Python types CSV-friendly: Decimal -> float, bytes -> text."""
+    """Make database driver types CSV-friendly: Decimal -> float, bytes -> text, UUID -> text,
+    JSON (dict/list, from Postgres json/jsonb) -> JSON text."""
     import decimal
+    import json
+    import uuid
     for c in df.columns:
         if df[c].dtype != object:
             continue
@@ -335,9 +347,167 @@ def _tidy(df):
             continue
         if all(isinstance(v, decimal.Decimal) for v in nn):
             df[c] = df[c].map(lambda v: None if v is None else float(v))
-        elif any(isinstance(v, (bytes, bytearray)) for v in nn):
-            df[c] = df[c].map(lambda v: v.decode("utf-8", "replace") if isinstance(v, (bytes, bytearray)) else v)
+        elif any(isinstance(v, (bytes, bytearray, memoryview)) for v in nn):
+            df[c] = df[c].map(lambda v: bytes(v).decode("utf-8", "replace")
+                              if isinstance(v, (bytes, bytearray, memoryview)) else v)
+        elif any(isinstance(v, uuid.UUID) for v in nn):
+            df[c] = df[c].map(lambda v: str(v) if isinstance(v, uuid.UUID) else v)
+        elif any(isinstance(v, (dict, list)) for v in nn):
+            df[c] = df[c].map(lambda v: json.dumps(v, default=str) if isinstance(v, (dict, list)) else v)
     return df
+
+
+# --------------------------------------------------------------------------- #
+# PostgreSQL
+# --------------------------------------------------------------------------- #
+_PG_IDENT_RE = re.compile(r"^[A-Za-z0-9_$]{1,63}$")
+_PG_DB_RE = re.compile(r"^[A-Za-z0-9_$.\-]{1,63}$")      # a connection parameter, never put into SQL
+_PG_LOOKUP_SQL = ("SELECT table_schema, table_name FROM information_schema.tables "
+                  "WHERE lower(table_schema) = lower(%s) AND lower(table_name) = lower(%s)")
+
+
+def pg_max_rows() -> int:
+    try:
+        return max(int(os.environ.get("PG_IMPORT_MAX_ROWS", "200000")), 1)
+    except ValueError:
+        return 200000
+
+
+def _pg_ident(name: str) -> str:
+    """Postgres' quoting rule for an identifier (what psycopg.sql.Identifier does): wrap in double
+    quotes and double any double quote inside."""
+    return '"' + str(name).replace('"', '""') + '"'
+
+
+def validate_postgres_params(p: dict) -> dict:
+    host = str(p.get("host") or "").strip()
+    database = str(p.get("database") or "").strip()
+    table = str(p.get("table") or "").strip()
+    schema = str(p.get("schema") or "").strip()
+    user = str(p.get("user") or "")
+    if "." in table and not schema:                          # "sales.orders" typed into the table box
+        schema, _, table = table.partition(".")
+    schema = schema or "public"
+    if not host or not _HOST_RE.match(host):
+        raise ConnectorError("Enter the PostgreSQL host (a name or IP address, without 'postgres://').")
+    try:
+        port = int(p.get("port") or 5432)
+    except (TypeError, ValueError):
+        raise ConnectorError("The port must be a number (PostgreSQL's default is 5432).") from None
+    if not 1 <= port <= 65535:
+        raise ConnectorError("The port must be between 1 and 65535.")
+    if not user:
+        raise ConnectorError("Enter the PostgreSQL username.")
+    if not database or not _PG_DB_RE.match(database):
+        raise ConnectorError("Enter the database name (letters, digits, _ $ . and - only).")
+    if not _PG_IDENT_RE.match(schema):
+        raise ConnectorError("Enter the schema name (letters, digits, _ and $ only), or leave it as public.")
+    if not table or not _PG_IDENT_RE.match(table):
+        raise ConnectorError("Enter the table name (letters, digits, _ and $ only, or schema.table). "
+                             "Write the table only, not a query.")
+    try:
+        limit = int(p.get("limit") or pg_max_rows())
+    except (TypeError, ValueError):
+        raise ConnectorError("The row limit must be a whole number.") from None
+    return {"host": host, "port": port, "user": user, "password": str(p.get("password") or ""),
+            "database": database, "schema": schema, "table": table, "ssl": bool(p.get("ssl")),
+            "limit": min(max(limit, 1), pg_max_rows())}
+
+
+_PG_SQLSTATE = {
+    "28P01": "PostgreSQL refused the username or password.",
+    "28000": "PostgreSQL refused the login (check the username, and that pg_hba.conf allows this connection).",
+    "3D000": "That database does not exist on the server.",
+    "42501": "That user is not allowed to read this table.",
+    "42P01": "That table does not exist in the database.",
+    "57014": "PostgreSQL stopped the read because it took too long. Try a lower row limit.",
+    "53300": "The PostgreSQL server has too many connections right now. Try again later.",
+}
+
+
+def _friendly_pg_error(exc: Exception, host: str) -> ConnectorError:
+    """Rebuild the message from the SQLSTATE / a few known connection phrases. The server's own text is
+    only inspected, never returned, because it can contain the user name, host or password."""
+    code = getattr(exc, "sqlstate", None)
+    if code in _PG_SQLSTATE:
+        return ConnectorError(_PG_SQLSTATE[code])
+    text = str(exc).lower()
+    if "password authentication failed" in text or "no password supplied" in text:
+        return ConnectorError(_PG_SQLSTATE["28P01"])
+    if "database" in text and "does not exist" in text:
+        return ConnectorError(_PG_SQLSTATE["3D000"])
+    if "could not translate host name" in text or "name or service not known" in text:
+        return ConnectorError("Could not find that PostgreSQL host name.")
+    if "ssl" in text and ("not support" in text or "required" in text):
+        return ConnectorError("The SSL setting does not match the server. Try toggling 'Use SSL'.")
+    if "pg_hba.conf" in text:
+        return ConnectorError(_PG_SQLSTATE["28000"])
+    if "connection refused" in text or "timeout" in text or "timed out" in text:
+        return ConnectorError(f"Could not connect to {host}. Check the host, the port, and that the server "
+                              "accepts remote connections.")
+    return ConnectorError("Could not read from PostgreSQL. Check the connection details.")
+
+
+def _col_name(d) -> str:
+    return str(getattr(d, "name", None) or d[0])
+
+
+def fetch_postgres(params: dict, *, connect: Any = None):
+    """Read one table or view. -> (DataFrame, truncated: bool, "schema.table"). `connect` is injectable for tests."""
+    import pandas as pd
+    cfg = validate_postgres_params(params)
+    _check_host(cfg["host"], cfg["port"], "PostgreSQL")
+    if connect is None:
+        try:
+            import psycopg  # type: ignore
+        except ImportError:
+            raise ConnectorError("PostgreSQL support is not installed on the server (pip install \"psycopg[binary]\").") from None
+        connect = psycopg.connect
+        errors: tuple = (psycopg.Error, OSError)
+    else:
+        errors = (Exception,)
+
+    t = int(_timeout())
+    conn = None
+    try:
+        conn = connect(host=cfg["host"], port=cfg["port"], user=cfg["user"], password=cfg["password"],
+                       dbname=cfg["database"], connect_timeout=min(t, 15),
+                       sslmode="require" if cfg["ssl"] else "prefer",
+                       application_name="AST dataset import")
+        cur = conn.cursor()
+        cur.execute("SET TRANSACTION READ ONLY")                   # first statement of the transaction
+        cur.execute(f"SET LOCAL statement_timeout = {t * 1000}")   # int built here, not user input
+        cur.execute(_PG_LOOKUP_SQL, (cfg["schema"], cfg["table"]))
+        found = [(str(a), str(b)) for a, b in cur.fetchall()]
+        exact = [f for f in found if f == (cfg["schema"], cfg["table"])]
+        if exact:
+            schema, table = exact[0]
+        elif len(found) == 1:
+            schema, table = found[0]
+        elif not found:
+            raise ConnectorError(f"No table or view called {cfg['schema']}.{cfg['table']} that this user can read. "
+                                 "Check the name and the schema.")
+        else:
+            raise ConnectorError("Several tables match that name with different capitalisation. "
+                                 "Type the name exactly as it is in the database.")
+        cur.execute(f"SELECT * FROM {_pg_ident(schema)}.{_pg_ident(table)} LIMIT {cfg['limit'] + 1}")
+        cols = [_col_name(d) for d in (cur.description or [])]
+        rows = cur.fetchall()
+    except ConnectorError:
+        raise
+    except errors as exc:
+        raise _friendly_pg_error(exc, cfg["host"]) from None
+    finally:
+        if conn is not None:
+            for step in ("rollback", "close"):
+                try:
+                    getattr(conn, step)()
+                except Exception:
+                    pass
+
+    truncated = len(rows) > cfg["limit"]
+    df = pd.DataFrame([tuple(r) for r in rows[:cfg["limit"]]], columns=cols)
+    return _tidy(df), truncated, f"{schema}.{table}"
 
 
 # --------------------------------------------------------------------------- #
@@ -624,6 +794,21 @@ def import_mysql(params: dict, *, connect: Any = None) -> dict:
         raise ConnectorError("The table has no rows.")
     table = validate_mysql_params(params)["table"]
     out = store(df.to_csv(index=False).encode("utf-8"), f"{table}.csv")
+    out.update(rows=int(len(df)), columns=int(len(df.columns)), truncated=truncated)
+    if truncated:
+        out["note"] = f"Only the first {len(df):,} rows were imported (the import limit)."
+    return out
+
+
+def import_postgres(params: dict, *, connect: Any = None) -> dict:
+    df, truncated, qualified = fetch_postgres(params, connect=connect)
+    if df.empty and len(df.columns) == 0:
+        raise ConnectorError("The table has no columns.")
+    if df.empty:
+        raise ConnectorError("The table has no rows.")
+    schema, _, table = qualified.partition(".")
+    name = table if schema == "public" else f"{schema}_{table}"
+    out = store(df.to_csv(index=False).encode("utf-8"), f"{_clean_name(name) or 'postgres_table'}.csv")
     out.update(rows=int(len(df)), columns=int(len(df.columns)), truncated=truncated)
     if truncated:
         out["note"] = f"Only the first {len(df):,} rows were imported (the import limit)."

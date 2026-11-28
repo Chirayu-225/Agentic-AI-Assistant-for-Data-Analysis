@@ -43,11 +43,11 @@ load_dotenv(override=not _HOSTED)
 import requests
 from fastapi import FastAPI, Header, HTTPException, Request
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from analysis.analysis_service import run_analysis, run_analysis_from_cleaned_df
 from rag.rag_service import index_document, answer_question, get_insights
-from analysis.profile_service import get_profile, get_cleaning_report
+from analysis.profile_service import get_profile, get_cleaning_report, get_pii_scan
 from data_cleaning.cleaning_agent import run_cleaning_agent
 from data_cleaning.fill_service import run_fill
 from data_cleaning import audit_service
@@ -202,6 +202,12 @@ class ProfileRequest(BaseModel):
     filename: str
 
 
+class PiiScanRequest(BaseModel):
+    fileUrl: str
+    filename: str
+    sessionId: str = ""
+
+
 class CleanRequest(BaseModel):
     fileUrl: str
     filename: str
@@ -288,6 +294,36 @@ class MySqlImportRequest(BaseModel):
     limit: int | str | None = None
     ssl: bool = False
     sessionId: str = ""
+
+
+class PostgresImportRequest(BaseModel):
+    # Loose on purpose, like MySqlImportRequest: validation must never echo the password back.
+    host: str = ""
+    port: int | str | None = None
+    user: str = ""
+    password: str = ""
+    database: str = ""
+    schema_name: str = Field(default="", alias="schema")   # "schema" shadows a BaseModel attribute
+    table: str = ""
+    limit: int | str | None = None
+    ssl: bool = False
+    sessionId: str = ""
+
+    model_config = {"populate_by_name": True}
+
+
+def _audit_pii_scan(source: str, out) -> None:
+    """One `pii_scan` audit event for every personal-data report shown to a user, whichever tab it
+    came from. Only the risk level and how many columns / values were flagged: never a value."""
+    try:
+        rep_ = out.get("piiReport") if isinstance(out, dict) and out.get("success") else None
+        if not rep_:
+            return
+        extra = ({"found": int(rep_.get("totalFound") or 0)} if rep_.get("kind") == "document"
+                 else {"flagged": len(rep_.get("flaggedColumns") or [])})
+        audit_log.record("pii_scan", source=source, risk=rep_.get("risk"), **extra)  # filename comes from bind()
+    except Exception:
+        pass  # auditing must never break the request
 
 
 def _check_secret(x_service_secret: str = Header(default="")) -> None:
@@ -428,6 +464,27 @@ def connect_mysql(req: MySqlImportRequest, x_service_secret: str = Header(defaul
     return out
 
 
+@app.post("/connect/postgres")
+def connect_postgres(req: PostgresImportRequest, x_service_secret: str = Header(default="")):
+    """Read one table or view from PostgreSQL into local storage. Same rules as /connect/mysql:
+    credentials used once, never stored or logged; only a short hash of the host is audited."""
+    _check_secret(x_service_secret)
+    _limit("light", req.sessionId or "anonymous", req.sessionId, "postgres-import")
+    params = req.model_dump(exclude={"sessionId", "schema_name"})
+    params["schema"] = req.schema_name
+    host_hash = data_connectors.short_hash(str(req.host).strip().lower())
+    try:
+        out = data_connectors.import_postgres(params)
+    except data_connectors.ConnectorError as e:
+        audit_log.record("connect_failed", source="postgres", host_hash=host_hash)
+        return {"success": False, "error": str(e)}
+    except Exception:
+        audit_log.record("connect_failed", source="postgres", host_hash=host_hash)
+        return {"success": False, "error": "Could not read from PostgreSQL. Check the connection details."}
+    audit_log.record("connect_import", source="postgres", host_hash=host_hash, rows=out["rows"], bytes=out["bytes"])
+    return out
+
+
 @app.get("/health")
 def health():
     # Cheap endpoint for Render's health checks / manual "is it up" pings —
@@ -486,9 +543,11 @@ def rag_index(req: RagIndexRequest, x_service_secret: str = Header(default="")):
         return err
 
     try:
-        return scrub_result(index_document(content, req.filename, req.sessionId))
+        out = index_document(content, req.filename, req.sessionId)
     except Exception as e:
         return _server_error(e)
+    _audit_pii_scan("document", out)
+    return scrub_result(out)
 
 
 @app.post("/rag/query")
@@ -523,10 +582,32 @@ def profile(req: ProfileRequest, x_service_secret: str = Header(default="")):
         return err
 
     try:
-        return scrub_result(cache_layer.cached_result(
-            "profile", content, lambda: get_profile(content, req.filename), extra=req.filename))
+        out = cache_layer.cached_result(
+            "profile", content, lambda: get_profile(content, req.filename), extra=req.filename)
     except Exception as e:
         return _server_error(e)
+    _audit_pii_scan("spreadsheet", out)
+    return scrub_result(out)
+
+
+@app.post("/pii/scan")
+def pii_scan(req: PiiScanRequest, x_service_secret: str = Header(default="")):
+    """Personal-data report for one dataset (Join Datasets tab). Counts and percentages only, never
+    a value; the audit log gets the risk level and how many columns were flagged."""
+    _check_secret(x_service_secret)
+    _limit("light", "file:" + audit_log.sha_short(req.fileUrl), filename=req.filename)
+
+    content, err = _fetch_blob(req.fileUrl)
+    if err is not None:
+        return err
+
+    try:
+        out = cache_layer.cached_result("pii_scan", content, lambda: get_pii_scan(content, req.filename),
+                                        extra=req.filename)
+    except Exception as e:
+        return _server_error(e)
+    _audit_pii_scan("join", out)
+    return scrub_result(out)
 
 
 @app.post("/clean")

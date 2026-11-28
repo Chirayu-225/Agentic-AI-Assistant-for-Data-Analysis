@@ -5,12 +5,13 @@ import { UploadedFile } from "@/components/FileUpload";
 import RagQueryPanel from "@/components/RagQueryPanel";
 import RagResultDisplay from "@/components/RagResultDisplay";
 import { getOrCreateSessionId } from "@/lib/sessionId";
-import type { RagIndexResponse, RagQueryResponse, RagInsightsResponse, ExtractedTable, RagSource } from "@/lib/pythonClient";
+import { DocumentPiiNotice } from "@/components/PiiNotice";
+import type { RagIndexResponse, RagQueryResponse, RagInsightsResponse, ExtractedTable, RagSource, DocumentPiiReport } from "@/lib/pythonClient";
 
 type IndexState =
   | { status: "idle" }
   | { status: "indexing" }
-  | { status: "ready"; docId: string; filename: string; chunkCount: number; tables: ExtractedTable[] }
+  | { status: "ready"; docId: string; filename: string; chunkCount: number; tables: ExtractedTable[]; piiReport: DocumentPiiReport | null }
   | { status: "error"; message: string };
 
 type ResultState =
@@ -62,6 +63,7 @@ export default function DocumentIntelligenceTab({
             filename: file!.filename,
             chunkCount: data.chunk_count ?? 0,
             tables: (data.tables ?? []).filter((t) => t.url), // only tables that made it to Blob successfully are actionable
+            piiReport: data.piiReport ?? null,
           });
         } else {
           setIndexState({ status: "error", message: data.error ?? "Indexing failed" });
@@ -143,6 +145,7 @@ export default function DocumentIntelligenceTab({
           ✓ Indexed: {indexState.filename} ({indexState.chunkCount} chunks)
         </p>
       )}
+      {indexState.status === "ready" && indexState.piiReport && <DocumentPiiNotice report={indexState.piiReport} />}
       {indexState.status === "ready" && indexState.tables.length > 0 && (
         <div className="border border-accent/40 rounded-lg bg-panel p-4">
           <p className="font-mono text-[11px] text-muted tracking-widest mb-1">

@@ -4,6 +4,8 @@ profile_service.py — pure logic behind two things the frontend needs:
     get_profile(csv_bytes, filename)         — raw (pre-cleaning) stats +
                                                  schema manifest + preview,
                                                  shown immediately after upload
+    get_pii_scan(csv_bytes, filename)         — only the personal-data report
+                                                 (Join Datasets tab)
     get_cleaning_report(csv_bytes, filename)  — runs rule_based_clean(),
                                                  returns a before/after
                                                  report so cleaning is a
@@ -84,6 +86,32 @@ def _pii_report(df) -> dict | None:
     except Exception as e:
         print(f"[profile] PII scan failed (continuing without it): {e}", flush=True)
         return None
+
+
+PII_SCAN_MAX_ROWS = 20000
+
+
+def get_pii_scan(csv_bytes: bytes, filename: str) -> dict:
+    """Only the personal-data report, for the Join Datasets tab (which never profiles). A CSV big enough
+    for the large-file path is read only up to PII_SCAN_MAX_ROWS rows; scan_dataframe samples at most
+    1,000 values per column anyway, so the report is the same kind either way."""
+    from ingestion import file_reader
+    sampled = False
+    try:
+        if file_reader.should_use_large_csv_path(csv_bytes, filename):
+            df = pd.read_csv(io.BytesIO(csv_bytes), nrows=PII_SCAN_MAX_ROWS, dtype=str,
+                             sep=file_reader.detect_delimiter(csv_bytes), encoding_errors="replace")
+            sampled = True
+        else:
+            df = _read_csv(csv_bytes, filename)
+    except Exception as e:
+        print(f"[profile-service] PII scan could not read file: {type(e).__name__}", flush=True)
+        return {"success": False, "error": UNREADABLE_FILE_ERROR}
+    report = _pii_report(df)
+    if report is None:
+        return {"success": False, "error": "The personal-data check could not run on this file."}
+    return {"success": True, "filename": filename, "piiReport": report,
+            "sampledRows": len(df) if sampled else None}
 
 
 def get_profile(csv_bytes: bytes, filename: str, preview_rows: int = 10) -> dict:

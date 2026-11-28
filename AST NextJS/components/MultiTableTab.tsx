@@ -1,15 +1,48 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { UploadedFile } from "@/components/FileUpload";
 import DataSourcePicker, { ImportedDataset } from "@/components/DataSourcePicker";
 import { TableResult } from "@/components/ResultDisplay";
 import ShowWork from "@/components/ShowWork";
 import { getOrCreateSessionId } from "@/lib/sessionId";
-import type { MultiTableQueryResponse, TableRelationships } from "@/lib/pythonClient";
+import { TablePiiNotice } from "@/components/PiiNotice";
+import type { MultiTableQueryResponse, TableRelationships, PiiReport, PiiScanResponse } from "@/lib/pythonClient";
 
 interface RegisteredDataset extends UploadedFile {
   alias: string;
+}
+
+type PiiState =
+  | { status: "checking" }
+  | { status: "done"; report: PiiReport; sampledRows: number | null }
+  | { status: "error" };
+
+/** One line under a dataset card; the full per-column notice opens from it. */
+function DatasetPiiBadge({ state }: { state?: PiiState }) {
+  if (!state || state.status === "checking") {
+    return <p className="font-mono text-[11px] text-muted animate-pulse">checking for personal data…</p>;
+  }
+  if (state.status === "error") {
+    return <p className="font-mono text-[11px] text-muted">personal data check unavailable for this file</p>;
+  }
+  const { report, sampledRows } = state;
+  const sample = sampledRows ? ` (checked the first ${sampledRows.toLocaleString()} rows)` : "";
+  if (report.risk === "none" || report.flaggedColumns.length === 0) {
+    return <p className="font-mono text-[11px] text-muted">✓ no personal data patterns found{sample}</p>;
+  }
+  const n = report.flaggedColumns.length;
+  const color = report.risk === "high" ? "text-red-400" : "text-amber-400";
+  return (
+    <details>
+      <summary className={`font-mono text-[11px] cursor-pointer ${color}`}>
+        ⚠ {n} column{n === 1 ? "" : "s"} may contain personal data ({report.risk}){sample} — details
+      </summary>
+      <div className="mt-2">
+        <TablePiiNotice report={report} compact />
+      </div>
+    </details>
+  );
 }
 
 function defaultAliasFromFilename(filename: string): string {
@@ -32,7 +65,9 @@ function RelationshipMap({ rel, notes }: { rel?: TableRelationships; notes?: str
         <div key={i}>
           <p className="text-text">
             <span className="text-accent">✓</span> {l.a} ↔ {l.b}{" "}
-            <span className="text-muted">on {l.on.join(", ")}{l.kind ? ` · ${l.kind}` : ""}</span>
+            <span className="text-muted">
+              on {l.on.join(", ")}{l.kind ? ` · ${l.kind}` : ""}{l.basis === "values" ? " · matched on values" : ""}
+            </span>
           </p>
           {(l.kind === "one-to-many" || l.kind === "many-to-one") && (
             <p className="text-muted pl-4">
@@ -47,6 +82,11 @@ function RelationshipMap({ rel, notes }: { rel?: TableRelationships; notes?: str
           {!!l.orphansInB && <p className="text-yellow-500 pl-4">⚠ {l.orphansInB} {l.b} row(s) have no match in {l.a}</p>}
           {l.typeMismatch && <p className="text-yellow-500 pl-4">⚠ key is text in one table and a number in the other</p>}
         </div>
+      ))}
+      {rel?.nameOnly?.map((n, i) => (
+        <p key={`no${i}`} className="text-yellow-500">
+          ⚠ {n.a} and {n.b} both have {n.column}, but none of its values match — it can&apos;t be used to join them
+        </p>
       ))}
       {rel && rel.links.length === 0 && <p className="text-muted">No two tables share an ID column.</p>}
       {rel?.unlinked.map((u, i) => (
@@ -71,6 +111,30 @@ export default function MultiTableTab() {
   const [running, setRunning] = useState(false);
   const [result, setResult] = useState<MultiTableQueryResponse | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  // Personal-data report per dataset, keyed by url (uploads are content-addressed, so one scan per file).
+  const [pii, setPii] = useState<Record<string, PiiState>>({});
+
+  useEffect(() => {
+    const pending = datasets.filter((d) => !(d.url in pii));
+    if (pending.length === 0) return;
+    setPii((prev) => ({ ...prev, ...Object.fromEntries(pending.map((d) => [d.url, { status: "checking" } as PiiState])) }));
+    for (const d of pending) {
+      fetch("/api/pii-scan", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ fileUrl: d.url, filename: d.filename, sessionId: getOrCreateSessionId() }),
+      })
+        .then((r) => r.json() as Promise<PiiScanResponse>)
+        .then((data) => {
+          const next: PiiState = data.success && data.piiReport
+            ? { status: "done", report: data.piiReport, sampledRows: data.sampledRows ?? null }
+            : { status: "error" };
+          setPii((prev) => ({ ...prev, [d.url]: next }));
+        })
+        .catch(() => setPii((prev) => ({ ...prev, [d.url]: { status: "error" } })));
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `pii` is read only to skip urls already scanned
+  }, [datasets]);
 
   function handleDatasetUploaded(file: ImportedDataset) {
     // Uploads are content-addressed: the same file always gets the same
@@ -154,7 +218,7 @@ export default function MultiTableTab() {
           // MULTI-DATASET QUERY
         </p>
         <p className="font-mono text-xs text-muted mb-4">
-          Add 2 or more datasets — upload a file, paste a Google Drive link, or connect a MySQL table — give each a short name, then ask a question that spans
+          Add 2 or more datasets — upload a file, paste a Google Drive link, or connect a PostgreSQL or MySQL table — give each a short name, then ask a question that spans
           them — joins, aggregations across files, anything a SQL query could answer. Runs on
           real SQL (DuckDB) inside the same sandboxed pipeline as every other query in this
           app, not a text summary — no numbers here are guessed.
@@ -163,10 +227,8 @@ export default function MultiTableTab() {
         {datasets.length > 0 && (
           <div className="flex flex-col gap-2 mb-4">
             {datasets.map((d, i) => (
-              <div
-                key={i}
-                className="flex items-center gap-3 border border-border rounded-md px-3 py-2"
-              >
+              <div key={i} className="flex flex-col gap-1.5 border border-border rounded-md px-3 py-2">
+              <div className="flex items-center gap-3">
                 <span className="font-mono text-[11px] text-muted shrink-0">table alias:</span>
                 <input
                   type="text"
@@ -183,6 +245,8 @@ export default function MultiTableTab() {
                 >
                   remove
                 </button>
+              </div>
+              <DatasetPiiBadge state={pii[d.url]} />
               </div>
             ))}
           </div>

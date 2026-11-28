@@ -98,7 +98,23 @@ export interface RagIndexResponse {
   chunk_count?: number;
   word_count?: number;
   tables?: ExtractedTable[];
+  piiReport?: DocumentPiiReport | null;
   error?: string;
+}
+
+/** pii_redaction.scan_text: counts + MASKED examples only, never a full value. */
+export interface DocumentPiiReport {
+  kind: "document";
+  risk: "none" | "medium" | "high";
+  totalFound: number;
+  categories: Record<string, { count: number; examples: string[] }>;
+  sectionsWithPii: number | null;
+  sectionCount: number | null;
+  scannedChars: number;
+  totalChars: number;
+  truncated: boolean;
+  namesDetected: boolean;
+  summary: string;
 }
 
 export interface RagQueryRequest {
@@ -169,6 +185,20 @@ export interface PiiReport {
   flaggedColumns: PiiFlaggedColumn[];
   summary: string;
   scannedValuesPerColumn: number;
+}
+
+export interface PiiScanRequest {
+  fileUrl: string;
+  filename: string;
+  sessionId?: string;
+}
+
+export interface PiiScanResponse {
+  success: boolean;
+  filename?: string;
+  piiReport?: PiiReport;
+  sampledRows?: number | null; // set when a large CSV was checked from its first N rows
+  error?: string;
 }
 
 export interface CleanRequest {
@@ -337,6 +367,10 @@ export function analyzeCsv(req: AnalyzeRequest): Promise<AnalyzeResponse> {
 
 export function indexDocument(req: RagIndexRequest): Promise<RagIndexResponse> {
   return callPythonService<RagIndexResponse>("/rag/index", req, INDEX_TIMEOUT_MS);
+}
+
+export function scanPii(req: PiiScanRequest): Promise<PiiScanResponse> {
+  return callPythonService<PiiScanResponse>("/pii/scan", req);
 }
 
 export function queryDocument(req: RagQueryRequest): Promise<RagQueryResponse> {
@@ -751,6 +785,7 @@ export interface TableRelationships {
     a: string;
     b: string;
     on: string[];
+    basis?: "name" | "values"; // "values": linked because the values match, though the column name isn't ID-like
     kind?: string; // one-to-one | one-to-many | many-to-one | many-to-many | unknown (...)
     orphansInA?: number | null;
     orphansInB?: number | null;
@@ -759,6 +794,7 @@ export interface TableRelationships {
   groups: string[][];
   allConnected: boolean;
   unlinked: { table: string; idColumns: string[] }[];
+  nameOnly?: { a: string; b: string; column: string }[]; // shared key name, but no values match
 }
 
 export interface MultiTableQueryResponse {
@@ -846,4 +882,12 @@ export function importFromGoogleDrive(req: { link: string; sessionId: string }):
 
 export function importFromMySql(req: MySqlImportRequest): Promise<ConnectorImportResponse> {
   return callPythonService<ConnectorImportResponse>("/connect/mysql", req, CONNECTOR_TIMEOUT_MS);
+}
+
+export interface PostgresImportRequest extends MySqlImportRequest {
+  schema?: string; // optional; "schema.table" in `table` also works, default "public"
+}
+
+export function importFromPostgres(req: PostgresImportRequest): Promise<ConnectorImportResponse> {
+  return callPythonService<ConnectorImportResponse>("/connect/postgres", req, CONNECTOR_TIMEOUT_MS);
 }

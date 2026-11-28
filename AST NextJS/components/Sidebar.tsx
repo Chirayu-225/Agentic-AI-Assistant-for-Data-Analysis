@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { useClock } from "@/lib/useClock";
 import FileUpload, { UploadedFile } from "@/components/FileUpload";
+import DataSourcePicker from "@/components/DataSourcePicker";
 
 interface StatRowProps {
   label: string;
@@ -117,12 +118,13 @@ export default function Sidebar({
       </div>
 
       <div className="border-t border-border pt-4 flex flex-col gap-5">
-        <FileUpload
+        {/* Spreadsheet data: a local file, a Google Drive / Sheets link, or a PostgreSQL / MySQL table.
+            Every source lands as the same {url, filename} an upload gives (see DataSourcePicker). */}
+        <DataSourcePicker
           compact
-          onUploaded={onCsvUploaded}
-          accept=".csv,.xlsx,.xls"
-          label="// DATA INGEST — CSV / EXCEL"
-          helperText="200MB per file • CSV, XLSX, XLS"
+          singleDataset
+          title="// DATA INGEST — SPREADSHEET"
+          onImported={(f) => onCsvUploaded({ url: f.url, filename: f.filename })}
         />
         <FileUpload
           compact

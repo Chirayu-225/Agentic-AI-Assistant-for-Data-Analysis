@@ -558,9 +558,19 @@ def index_document(file_bytes: bytes, filename: str, namespace: str = "") -> dic
         except Exception:
             tables = []
 
+    # Personal-data report for the UI (counts + masked examples only). Best-effort like the
+    # table extraction above: a scanning problem must never break indexing.
+    try:
+        from security.pii_redaction import scan_text
+        pii_report = scan_text(raw_text, chunks)
+    except Exception as e:
+        print(f"[rag] PII scan failed (continuing without it): {type(e).__name__}", flush=True)
+        pii_report = None
+
     return {
         "doc_id":      doc_id,
         "filename":    filename,
+        "piiReport":   pii_report,
         "char_count":  len(raw_text),
         "chunk_count": len(chunks),
         "word_count":  len(raw_text.split()),
