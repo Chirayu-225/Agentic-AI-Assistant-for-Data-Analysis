@@ -13,18 +13,18 @@ const ACTIONS = ["changed", "blanked", "filled", "removed"] as const;
 
 const ACTION_STYLE: Record<string, string> = {
   changed: "text-accent",
-  blanked: "text-yellow-400",
-  filled: "text-green-400",
-  removed: "text-red-400",
+  blanked: "text-warn-soft",
+  filled: "text-success",
+  removed: "text-danger",
 };
 
 function Tile({ label, value, bad }: { label: string; value: number | string; bad?: boolean }) {
   return (
-    <div className={`border rounded-md p-3 ${bad ? "border-red-700 bg-red-950/30" : "border-border bg-base"}`}>
-      <p className={`font-mono text-xl font-bold ${bad ? "text-red-400" : "text-text"}`}>
+    <div className={`border rounded-md p-3 ${bad ? "border-danger-edge bg-danger-bg/30" : "border-border bg-base"}`}>
+      <p className={`font-mono text-xl font-bold ${bad ? "text-danger" : "text-text"}`}>
         {typeof value === "number" ? value.toLocaleString() : value}
       </p>
-      <p className="font-mono text-[10px] text-muted tracking-widest mt-1">{label}</p>
+      <p className="font-mono text-xs text-muted tracking-widest mt-1">{label}</p>
     </div>
   );
 }
@@ -159,12 +159,12 @@ export default function AuditDashboard({
   if (!open) {
     return (
       <div className="border border-border rounded-lg bg-panel p-4 mb-6">
-        <p className="font-mono text-xs text-muted mb-3">
+        <p className="font-mono text-sm text-muted mb-3">
           See exactly which rows and cells were changed, blanked, filled or removed, and why.
         </p>
         <button
           onClick={() => setOpen(true)}
-          className="px-4 py-2 rounded-md border border-accent/60 text-accent font-mono text-sm"
+          className="px-4 py-2 rounded-md border border-accent/60 text-accent font-mono text-base"
         >
           Open audit trail
         </button>
@@ -181,20 +181,20 @@ export default function AuditDashboard({
   return (
     <div className="border border-accent/40 rounded-lg bg-panel p-5 mb-6">
       <div className="flex items-center justify-between mb-3">
-        <p className="font-mono text-xs text-accent tracking-widest">// AUDIT TRAIL</p>
+        <p className="font-mono text-sm text-accent tracking-widest">// AUDIT TRAIL</p>
         <div className="flex gap-2">
-          <button onClick={downloadCsv} disabled={!summary} className="px-3 py-1 rounded border border-border font-mono text-xs disabled:opacity-40">
+          <button onClick={downloadCsv} disabled={!summary} className="px-3 py-1 rounded border border-border font-mono text-sm disabled:opacity-40">
             Download CSV
           </button>
-          <button onClick={() => setOpen(false)} className="px-3 py-1 rounded border border-border font-mono text-xs">
+          <button onClick={() => setOpen(false)} className="px-3 py-1 rounded border border-border font-mono text-sm">
             Close
           </button>
         </div>
       </div>
 
-      {error && <p className="font-mono text-xs text-red-400 mb-3">{error}</p>}
+      {error && <p className="font-mono text-sm text-danger mb-3">{error}</p>}
       {!summary && loading && (
-        <p className="font-mono text-sm text-accent animate-pulse">▸ Building the audit trail… (large files can take up to 30 s)</p>
+        <p className="font-mono text-base text-accent animate-pulse">▸ Building the audit trail… (large files can take up to 30 s)</p>
       )}
 
       {summary && t && (
@@ -207,7 +207,7 @@ export default function AuditDashboard({
             <Tile label="ROWS TOUCHED" value={t.rowsTouched} />
             <Tile label="UNEXPLAINED" value={unexplained} bad={unexplained > 0} />
           </div>
-          <p className="font-mono text-[11px] text-muted mb-4">
+          <p className="font-mono text-[13px] text-muted mb-4">
             {t.rowsRaw.toLocaleString()} rows in your file → {t.rowsFinal.toLocaleString()} after cleaning. Row numbers are as
             your spreadsheet shows them (header = row 1).
             {unexplained === 0
@@ -215,24 +215,24 @@ export default function AuditDashboard({
               : " Some differences are not explained by any recorded fix — see the first examples under the list."}
           </p>
           {summary.notes.map((n, i) => (
-            <p key={i} className="font-mono text-[11px] text-yellow-400 mb-1">
+            <p key={i} className="font-mono text-[13px] text-warn-soft mb-1">
               {n}
             </p>
           ))}
           {summary.truncated && (
-            <p className="font-mono text-[11px] text-yellow-400 mb-3">
+            <p className="font-mono text-[13px] text-warn-soft mb-3">
               Only the first {summary.entryCount.toLocaleString()} changes are listed; the counts above are exact.
             </p>
           )}
 
           {dups && dups.groups > 0 && (
             <div className="border border-border rounded-md p-3 mb-4 bg-base">
-              <p className="font-mono text-xs text-text mb-1">
+              <p className="font-mono text-sm text-text mb-1">
                 {dups.extra.toLocaleString()} exact copy row{dups.extra === 1 ? "" : "s"} in {dups.groups.toLocaleString()} group
                 {dups.groups === 1 ? "" : "s"} — kept for now.
               </p>
               {dups.sample.slice(0, 5).map((g, i) => (
-                <p key={i} className="font-mono text-[11px] text-muted">
+                <p key={i} className="font-mono text-[13px] text-muted">
                   rows {g.rows.slice(0, 8).join(", ")}
                   {g.rows.length > 8 ? ", …" : ""} are identical
                   {Object.keys(g.values).length > 0 &&
@@ -246,17 +246,17 @@ export default function AuditDashboard({
                 <button
                   onClick={removeDupes}
                   disabled={dupBusy}
-                  className="px-3 py-1 rounded bg-accent text-base font-mono text-xs font-semibold disabled:opacity-50"
+                  className="px-3 py-1 rounded bg-accent text-base font-mono text-sm font-semibold disabled:opacity-50"
                 >
                   {dupBusy ? "Removing…" : `Remove ${dups.extra.toLocaleString()} duplicate rows`}
                 </button>
-                {dupMsg && <span className="font-mono text-[11px] text-text">{dupMsg}</span>}
+                {dupMsg && <span className="font-mono text-[13px] text-text">{dupMsg}</span>}
               </div>
             </div>
           )}
 
           <div className="overflow-x-auto mb-4">
-            <table className="w-full font-mono text-[11px]">
+            <table className="w-full font-mono text-[13px]">
               <thead>
                 <tr className="text-muted text-left">
                   <th className="pr-3 py-1">FIX</th>
@@ -286,11 +286,11 @@ export default function AuditDashboard({
                 ))}
               </tbody>
             </table>
-            <p className="text-[10px] text-muted mt-1">Click a line to list just those rows.</p>
+            <p className="text-xs text-muted mt-1">Click a line to list just those rows.</p>
           </div>
 
           <div className="flex flex-wrap gap-2 mb-3">
-            <select value={action} onChange={(e) => setAction(e.target.value)} className="bg-base border border-border rounded px-2 py-1 font-mono text-xs">
+            <select value={action} onChange={(e) => setAction(e.target.value)} className="bg-base border border-border rounded px-2 py-1 font-mono text-sm">
               <option value="">all actions</option>
               {ACTIONS.map((a) => (
                 <option key={a} value={a}>
@@ -298,7 +298,7 @@ export default function AuditDashboard({
                 </option>
               ))}
             </select>
-            <select value={rule} onChange={(e) => setRule(e.target.value)} className="bg-base border border-border rounded px-2 py-1 font-mono text-xs">
+            <select value={rule} onChange={(e) => setRule(e.target.value)} className="bg-base border border-border rounded px-2 py-1 font-mono text-sm">
               <option value="">all fixes</option>
               {rules.map((r) => (
                 <option key={r} value={r}>
@@ -306,7 +306,7 @@ export default function AuditDashboard({
                 </option>
               ))}
             </select>
-            <select value={column} onChange={(e) => setColumn(e.target.value)} className="bg-base border border-border rounded px-2 py-1 font-mono text-xs">
+            <select value={column} onChange={(e) => setColumn(e.target.value)} className="bg-base border border-border rounded px-2 py-1 font-mono text-sm">
               <option value="">all columns</option>
               {columns.map((c) => (
                 <option key={c} value={c}>
@@ -318,7 +318,7 @@ export default function AuditDashboard({
               value={q}
               onChange={(e) => setQ(e.target.value)}
               placeholder="search a value or row id"
-              className="bg-base border border-border rounded px-2 py-1 font-mono text-xs flex-1 min-w-[160px]"
+              className="bg-base border border-border rounded px-2 py-1 font-mono text-sm flex-1 min-w-[160px]"
             />
             {(action || rule || column || q) && (
               <button
@@ -328,7 +328,7 @@ export default function AuditDashboard({
                   setColumn("");
                   setQ("");
                 }}
-                className="px-2 py-1 font-mono text-xs text-muted"
+                className="px-2 py-1 font-mono text-sm text-muted"
               >
                 clear
               </button>
@@ -336,7 +336,7 @@ export default function AuditDashboard({
           </div>
 
           <div className={`overflow-x-auto ${loading ? "opacity-50" : ""}`}>
-            <table className="w-full font-mono text-[11px]">
+            <table className="w-full font-mono text-[13px]">
               <thead>
                 <tr className="text-muted text-left">
                   <th className="pr-3 py-1">ROW</th>
@@ -371,7 +371,7 @@ export default function AuditDashboard({
             </table>
           </div>
 
-          <div className="flex items-center justify-between mt-3 font-mono text-[11px] text-muted">
+          <div className="flex items-center justify-between mt-3 font-mono text-[13px] text-muted">
             <span>
               {total === 0 ? 0 : offset + 1}–{Math.min(offset + PAGE, total)} of {total.toLocaleString()}
             </span>
@@ -394,12 +394,12 @@ export default function AuditDashboard({
           </div>
 
           {unexplained > 0 && summary.unexplained.examples.length > 0 && (
-            <div className="mt-4 border border-red-700 rounded-md p-3 bg-red-950/30">
-              <p className="font-mono text-xs text-red-400 mb-1">
+            <div className="mt-4 border border-danger-edge rounded-md p-3 bg-danger-bg/30">
+              <p className="font-mono text-sm text-danger mb-1">
                 {unexplained.toLocaleString()} difference{unexplained === 1 ? "" : "s"} with no recorded reason:
               </p>
               {summary.unexplained.examples.slice(0, 5).map((u, i) => (
-                <p key={i} className="font-mono text-[11px] text-red-300">
+                <p key={i} className="font-mono text-[13px] text-danger-soft">
                   row {u.row}, {u.column ?? "?"}: {u.before || "∅"} → {u.after || "∅"}
                 </p>
               ))}

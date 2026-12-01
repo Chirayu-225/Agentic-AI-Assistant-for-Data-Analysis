@@ -28,7 +28,7 @@ export default function RagQueryPanel({
 
   return (
     <div className="border border-border rounded-lg p-6 bg-panel">
-      <p className="font-mono text-sm text-muted mb-3">// ASK THE DOCUMENT</p>
+      <p className="font-mono text-base text-muted mb-3">// ASK THE DOCUMENT</p>
       <form onSubmit={handleSubmit} className="flex gap-3">
         <input
           value={query}
@@ -56,7 +56,7 @@ export default function RagQueryPanel({
           type="button"
           disabled={disabled}
           onClick={onGetInsights}
-          className="text-sm font-mono text-accent/80 hover:text-accent
+          className="text-base font-mono text-accent/80 hover:text-accent
                      disabled:opacity-40 disabled:cursor-not-allowed underline underline-offset-4"
         >
           Or get auto-extracted key insights →
@@ -64,7 +64,7 @@ export default function RagQueryPanel({
       </div>
 
       <div className="mt-4">
-        <p className="font-mono text-xs text-muted mb-2">// EXAMPLE QUESTIONS</p>
+        <p className="font-mono text-sm text-muted mb-2">// EXAMPLE QUESTIONS</p>
         <div className="flex flex-col gap-1">
           {EXAMPLE_QUERIES.map((ex) => (
             <button
@@ -72,7 +72,7 @@ export default function RagQueryPanel({
               type="button"
               disabled={disabled}
               onClick={() => setQuery(ex)}
-              className="text-left text-sm font-mono text-accent/80 hover:text-accent
+              className="text-left text-base font-mono text-accent/80 hover:text-accent
                          disabled:opacity-40 disabled:cursor-not-allowed"
             >
               &gt; {ex}

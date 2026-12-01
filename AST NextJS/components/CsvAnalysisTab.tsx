@@ -337,10 +337,10 @@ export default function CsvAnalysisTab({ file }: { file: UploadedFile | null }) 
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
           <SystemCapabilities />
           <div className="border border-border rounded-lg bg-panel p-5">
-            <p className="font-mono text-xs text-accent tracking-widest mb-4">// QUERY EXAMPLES</p>
+            <p className="font-mono text-sm text-accent tracking-widest mb-4">// QUERY EXAMPLES</p>
             <div className="flex flex-col gap-2">
               {EXAMPLE_QUERIES.map((ex) => (
-                <p key={ex} className="font-mono text-xs text-accent/80">&gt; {ex}</p>
+                <p key={ex} className="font-mono text-sm text-accent/80">&gt; {ex}</p>
               ))}
             </div>
           </div>
@@ -350,7 +350,7 @@ export default function CsvAnalysisTab({ file }: { file: UploadedFile | null }) 
       {file && (
         <>
           {stage === "profiling" && (
-            <p className="font-mono text-sm text-accent animate-pulse">
+            <p className="font-mono text-base text-accent animate-pulse">
               ▸ Profiling dataset...
             </p>
           )}
@@ -361,10 +361,10 @@ export default function CsvAnalysisTab({ file }: { file: UploadedFile | null }) 
               run until the user says so. */}
           {stage === "awaiting-clean-consent" && (
             <div className="border border-accent/40 rounded-lg bg-panel p-5">
-              <p className="font-mono text-sm text-text mb-1">
+              <p className="font-mono text-base text-text mb-1">
                 Rule-based cleaning always runs before your questions. Review what it changes first?
               </p>
-              <p className="font-mono text-xs text-muted mb-4">
+              <p className="font-mono text-sm text-muted mb-4">
                 Deterministic, rule-based cleaning: normalizes column names and parses
                 currency, percentages and dates. This step leaves missing values blank.
                 This cleaning is applied to your questions either way: Review shows you a report of
@@ -373,13 +373,13 @@ export default function CsvAnalysisTab({ file }: { file: UploadedFile | null }) 
               <div className="flex gap-3">
                 <button
                   onClick={handleConfirmClean}
-                  className="px-4 py-2 rounded-md bg-accent text-base font-mono text-sm font-semibold"
+                  className="px-4 py-2 rounded-md bg-accent text-base font-mono text-base font-semibold"
                 >
                   Review cleaning
                 </button>
                 <button
                   onClick={handleSkipClean}
-                  className="px-4 py-2 rounded-md border border-border font-mono text-sm text-muted"
+                  className="px-4 py-2 rounded-md border border-border font-mono text-base text-muted"
                 >
                   Skip the review
                 </button>
@@ -387,7 +387,7 @@ export default function CsvAnalysisTab({ file }: { file: UploadedFile | null }) 
             </div>
           )}
           {stage === "cleaning" && (
-            <p className="font-mono text-sm text-accent animate-pulse">
+            <p className="font-mono text-base text-accent animate-pulse">
               ▸ Running cleaning engine...
             </p>
           )}
@@ -400,10 +400,10 @@ export default function CsvAnalysisTab({ file }: { file: UploadedFile | null }) 
               so it's still worth offering on a dataset with zero nulls. */}
           {stage === "ready" && agentState === "idle" && (
             <div className="border border-accent/40 rounded-lg bg-panel p-5">
-              <p className="font-mono text-sm text-text mb-1">
+              <p className="font-mono text-base text-text mb-1">
                 Let the model audit this dataset for defects rule-based cleaning can&apos;t catch.
               </p>
-              <p className="font-mono text-xs text-muted mb-4">
+              <p className="font-mono text-sm text-muted mb-4">
                 The data quality agent looks for things pattern-matching structurally
                 can&apos;t — inconsistent category spellings (&quot;USA&quot; / &quot;U.S.&quot;),
                 implausible-but-not-malformed values, and meaningful missing values — then
@@ -414,14 +414,14 @@ export default function CsvAnalysisTab({ file }: { file: UploadedFile | null }) 
               </p>
               <button
                 onClick={handleRunAgent}
-                className="px-4 py-2 rounded-md bg-accent text-base font-mono text-sm font-semibold"
+                className="px-4 py-2 rounded-md bg-accent text-base font-mono text-base font-semibold"
               >
                 Run Data Quality Agent
               </button>
             </div>
           )}
           {agentState === "running" && (
-            <p className="font-mono text-sm text-accent animate-pulse">
+            <p className="font-mono text-base text-accent animate-pulse">
               ▸ Auditing dataset for data quality defects...
             </p>
           )}
@@ -456,10 +456,10 @@ export default function CsvAnalysisTab({ file }: { file: UploadedFile | null }) 
               costs several LLM calls, so it never runs automatically. */}
           {stage === "ready" && autoAnalyzeState === "idle" && (
             <div className="border border-accent/40 rounded-lg bg-panel p-5">
-              <p className="font-mono text-sm text-text mb-1">
+              <p className="font-mono text-base text-text mb-1">
                 Let the model find what matters in this dataset on its own.
               </p>
-              <p className="font-mono text-xs text-muted mb-4">
+              <p className="font-mono text-sm text-muted mb-4">
                 Auto-Analyze reads the whole dataset, ranks the most impactful business
                 insights, and builds up to 3 charts chosen specifically to make those
                 insights visible at a glance. This calls the LLM several times and can take
@@ -467,14 +467,14 @@ export default function CsvAnalysisTab({ file }: { file: UploadedFile | null }) 
               </p>
               <button
                 onClick={handleRunAutoAnalyze}
-                className="px-4 py-2 rounded-md bg-accent text-base font-mono text-sm font-semibold"
+                className="px-4 py-2 rounded-md bg-accent text-base font-mono text-base font-semibold"
               >
                 Run Auto-Analyze
               </button>
             </div>
           )}
           {autoAnalyzeState === "running" && (
-            <p className="font-mono text-sm text-accent animate-pulse">
+            <p className="font-mono text-base text-accent animate-pulse">
               ▸ Analyzing dataset and generating insights...
             </p>
           )}
@@ -489,7 +489,7 @@ export default function CsvAnalysisTab({ file }: { file: UploadedFile | null }) 
           <QueryPanel disabled={stage !== "ready" || querying} onSubmit={handleQuery} />
 
           {querying && (
-            <p className="font-mono text-sm text-accent animate-pulse">
+            <p className="font-mono text-base text-accent animate-pulse">
               ▸ Executing in secure sandbox...
             </p>
           )}

@@ -101,7 +101,7 @@ export default function Home() {
 // standard, so they're labelled as beta rather than presented as equals.
 function BetaTag() {
   return (
-    <span className="ml-1 align-middle text-[9px] tracking-widest border border-border rounded px-1 py-px text-muted">
+    <span className="ml-1 align-middle text-xs tracking-widest border border-border rounded px-1 py-px text-muted">
       BETA
     </span>
   );
@@ -119,7 +119,7 @@ function TabButton({
   return (
     <button
       onClick={onClick}
-      className={`pb-3 px-1 font-mono text-sm border-b-2 transition-colors ${
+      className={`pb-3 px-1 font-mono text-base border-b-2 transition-colors ${
         active
           ? "border-accent text-accent"
           : "border-transparent text-muted hover:text-text"

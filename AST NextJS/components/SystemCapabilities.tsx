@@ -22,14 +22,14 @@ const CAPABILITIES = [
 export default function SystemCapabilities() {
   return (
     <div className="border border-border rounded-lg bg-panel p-5">
-      <p className="font-mono text-xs text-accent tracking-widest mb-4">// SYSTEM CAPABILITIES</p>
+      <p className="font-mono text-sm text-accent tracking-widest mb-4">// SYSTEM CAPABILITIES</p>
       <div className="flex flex-col divide-y divide-border">
         {CAPABILITIES.map((cap) => (
           <div key={cap.title} className="py-3 flex gap-3">
             <span className="text-accent mt-0.5" aria-hidden>▸</span>
             <div>
-              <p className="font-semibold text-text text-sm">{cap.title}</p>
-              <p className="text-muted text-xs mt-0.5">{cap.description}</p>
+              <p className="font-semibold text-text text-base">{cap.title}</p>
+              <p className="text-muted text-sm mt-0.5">{cap.description}</p>
             </div>
           </div>
         ))}

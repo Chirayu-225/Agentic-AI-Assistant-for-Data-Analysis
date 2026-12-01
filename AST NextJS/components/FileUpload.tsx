@@ -89,7 +89,7 @@ export default function FileUpload({
   if (compact) {
     return (
       <div>
-        <p className="font-mono text-xs text-muted mb-2 tracking-wide">{label}</p>
+        <p className="font-mono text-sm text-muted mb-2 tracking-wide">{label}</p>
         <input
           ref={inputRef}
           type="file"
@@ -102,40 +102,40 @@ export default function FileUpload({
           type="button"
           onClick={() => inputRef.current?.click()}
           className="flex items-center gap-2 px-3 py-2 rounded-md border border-border
-                     bg-base text-accent font-mono text-xs hover:bg-border transition-colors"
+                     bg-base text-accent font-mono text-sm hover:bg-border transition-colors"
         >
           <span aria-hidden>↑</span> Upload
         </button>
         {progress !== null && (
-          <p className="text-accent font-mono text-[11px] mt-2">Uploading — {progress}%</p>
+          <p className="text-accent font-mono text-[13px] mt-2">Uploading — {progress}%</p>
         )}
         {uploadedName && progress === null && !error && (
-          <p className="text-accent font-mono text-[11px] mt-2 truncate">✓ {uploadedName}</p>
+          <p className="text-accent font-mono text-[13px] mt-2 truncate">✓ {uploadedName}</p>
         )}
-        {error && <p className="text-red-400 font-mono text-[11px] mt-2">{error}</p>}
-        <p className="text-muted text-[11px] mt-2">{helperText}</p>
+        {error && <p className="text-danger font-mono text-[13px] mt-2">{error}</p>}
+        <p className="text-muted text-[13px] mt-2">{helperText}</p>
       </div>
     );
   }
 
   return (
     <div className="border border-border rounded-lg p-6 bg-panel">
-      <p className="font-mono text-sm text-muted mb-3">{label}</p>
+      <p className="font-mono text-base text-muted mb-3">{label}</p>
       <input
         ref={inputRef}
         type="file"
         accept={accept}
         onChange={handleFileChange}
-        className="block w-full text-sm text-text file:mr-4 file:py-2 file:px-4
+        className="block w-full text-base text-text file:mr-4 file:py-2 file:px-4
                    file:rounded-md file:border file:border-border
                    file:bg-base file:text-accent file:font-mono
                    hover:file:bg-border"
       />
       {progress !== null && (
-        <p className="text-accent font-mono text-xs mt-2">Uploading — {progress}%</p>
+        <p className="text-accent font-mono text-sm mt-2">Uploading — {progress}%</p>
       )}
-      {error && <p className="text-red-400 font-mono text-xs mt-2">{error}</p>}
-      <p className="text-muted text-xs mt-2">{helperText}</p>
+      {error && <p className="text-danger font-mono text-sm mt-2">{error}</p>}
+      <p className="text-muted text-sm mt-2">{helperText}</p>
     </div>
   );
 }

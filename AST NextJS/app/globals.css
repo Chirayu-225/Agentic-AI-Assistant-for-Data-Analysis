@@ -2,7 +2,75 @@
 @tailwind components;
 @tailwind utilities;
 
+/*
+  Theme tokens, stored as space-separated RGB channels so Tailwind's
+  opacity modifiers (bg-panel/50, border-accent/40) keep working.
+  Dark keeps the app's original Streamlit-derived palette value-for-value;
+  light keeps the same hues, darkened where needed for contrast on white.
+  The `dark` / `light` class on <html> is set before first paint by the
+  inline script in app/layout.tsx and switched by lib/theme.tsx.
+*/
+:root,
+html.dark {
+  color-scheme: dark;
+  --c-base: 10 13 20;          /* #0A0D14 */
+  --c-panel: 17 21 31;         /* #11151F */
+  --c-panel-2: 22 27 39;       /* #161B27  chart plot area */
+  --c-border: 36 43 61;        /* #242B3D */
+  --c-accent: 45 212 191;      /* #2DD4BF */
+  --c-text: 221 225 232;       /* #DDE1E8 */
+  --c-muted: 152 162 180;      /* lightened for legibility on dark */
+  --c-finding: 129 140 248;    /* #818CF8  insight / finding text */
+  --c-action: 251 191 36;      /* #FBBF24  "→ action" and follow-up text */
+  --c-danger: 248 113 113;     /* red-400 */
+  --c-danger-soft: 252 165 165;/* red-300 */
+  --c-danger-bg: 69 10 10;     /* red-950 */
+  --c-danger-border: 127 29 29;/* red-900 */
+  --c-danger-edge: 185 28 28;  /* red-700 */
+  --c-warn: 234 179 8;         /* yellow-500 */
+  --c-warn-soft: 250 204 21;   /* yellow-400 */
+  --c-warn-pale: 254 240 138;  /* yellow-200 */
+  --c-warn-bg: 69 26 3;        /* amber-950 */
+  --c-warn-border: 120 53 15;  /* amber-900 */
+  --c-success: 74 222 128;     /* green-400 */
+}
+
+html.light {
+  color-scheme: light;
+  --c-base: 246 247 250;       /* page background */
+  --c-panel: 255 255 255;      /* cards */
+  --c-panel-2: 248 250 252;    /* chart plot area */
+  --c-border: 217 222 231;
+  --c-accent: 13 148 136;      /* teal-600: same hue, readable on white */
+  --c-text: 26 31 43;
+  --c-muted: 64 73 92;         /* darker slate: clear on white */
+  --c-finding: 79 70 229;      /* indigo-600 */
+  --c-action: 180 83 9;        /* amber-700 */
+  --c-danger: 220 38 38;       /* red-600 */
+  --c-danger-soft: 185 28 28;  /* red-700 */
+  --c-danger-bg: 254 202 202;  /* red-200, used at /30 -> pale tint */
+  --c-danger-border: 252 165 165;
+  --c-danger-edge: 239 68 68;
+  --c-warn: 161 98 7;          /* yellow-700 */
+  --c-warn-soft: 161 98 7;
+  --c-warn-pale: 133 77 14;    /* yellow-800 */
+  --c-warn-bg: 254 243 199;    /* amber-100 */
+  --c-warn-border: 252 211 77; /* amber-300 */
+  --c-success: 21 128 61;      /* green-700 */
+}
+
 body {
-  background-color: #0a0d14;
-  color: #dde1e8;
+  background-color: rgb(var(--c-base));
+  color: rgb(var(--c-text));
+  transition: background-color 0.2s ease, color 0.2s ease;
+}
+
+/* Native selects render their popup with OS colors; keep options readable. */
+option {
+  background-color: rgb(var(--c-panel));
+  color: rgb(var(--c-text));
+}
+
+::selection {
+  background-color: rgb(var(--c-accent) / 0.3);
 }

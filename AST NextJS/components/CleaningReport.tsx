@@ -19,17 +19,17 @@ function DeltaStat({
 
   return (
     <div className="border border-border rounded-lg bg-panel px-5 py-4">
-      <p className="font-mono text-[11px] text-muted tracking-widest mb-1">{label}</p>
+      <p className="font-mono text-[13px] text-muted tracking-widest mb-1">{label}</p>
       <div className="flex items-baseline gap-2">
         <p className="font-mono text-lg text-muted line-through opacity-60">
           {before.toLocaleString()}
         </p>
-        <span className="text-muted text-sm">→</span>
+        <span className="text-muted text-base">→</span>
         <p className={`font-mono text-xl font-bold transition-all ${changed && improved ? "text-accent" : "text-text"}`}>
           {after.toLocaleString()}
         </p>
         {changed && (
-          <span className={`font-mono text-xs ${improved ? "text-accent" : "text-amber-400"}`}>
+          <span className={`font-mono text-sm ${improved ? "text-accent" : "text-action"}`}>
             {diff < 0 ? "▼" : "▲"} {Math.abs(diff).toLocaleString()}
           </span>
         )}
@@ -48,9 +48,9 @@ export interface LiveStats {
 export default function CleaningReport({ report, live }: { report: CleanResponse; live?: LiveStats | null }) {
   if (!report.success) {
     return (
-      <div className="border border-red-900 bg-red-950/30 rounded-lg p-4 mb-6">
-        <p className="font-mono text-xs text-red-400 mb-1">// CLEANING ERROR</p>
-        <p className="text-red-300 text-sm">{report.error ?? "Cleaning failed."}</p>
+      <div className="border border-danger-border bg-danger-bg/30 rounded-lg p-4 mb-6">
+        <p className="font-mono text-sm text-danger mb-1">// CLEANING ERROR</p>
+        <p className="text-danger-soft text-base">{report.error ?? "Cleaning failed."}</p>
       </div>
     );
   }
@@ -59,7 +59,7 @@ export default function CleaningReport({ report, live }: { report: CleanResponse
 
   return (
     <div className="border border-border rounded-lg bg-panel p-5 mb-6">
-      <p className="font-mono text-xs text-accent tracking-widest mb-4">
+      <p className="font-mono text-sm text-accent tracking-widest mb-4">
         // CLEANING REPORT — {report.filename}
       </p>
 
@@ -78,8 +78,8 @@ export default function CleaningReport({ report, live }: { report: CleanResponse
 
       {live && live.events.length > 0 && (
         <div className="mb-5 border border-accent/30 rounded-md bg-base px-4 py-3">
-          <p className="font-mono text-[11px] text-accent tracking-widest mb-2">AFTER YOUR CHOICES</p>
-          <div className="flex flex-col gap-1 font-mono text-xs text-text">
+          <p className="font-mono text-[13px] text-accent tracking-widest mb-2">AFTER YOUR CHOICES</p>
+          <div className="flex flex-col gap-1 font-mono text-sm text-text">
             {live.events.map((e, i) => (
               <p key={i}>• {e}</p>
             ))}
@@ -87,12 +87,12 @@ export default function CleaningReport({ report, live }: { report: CleanResponse
         </div>
       )}
 
-      <p className="font-mono text-[11px] text-muted tracking-widest mb-2">ACTIONS TAKEN</p>
-      <div className="flex flex-col gap-1.5 font-mono text-xs">
+      <p className="font-mono text-[13px] text-muted tracking-widest mb-2">ACTIONS TAKEN</p>
+      <div className="flex flex-col gap-1.5 font-mono text-sm">
         {(log ?? []).map((line: string, i: number) => (
           <p
             key={i}
-            className={line.startsWith("⚠") ? "text-amber-400" : "text-text"}
+            className={line.startsWith("⚠") ? "text-action" : "text-text"}
           >
             {line}
           </p>

@@ -6,7 +6,7 @@ import { TablePiiNotice } from "@/components/PiiNotice";
 function StatCard({ label, value }: { label: string; value: string | number }) {
   return (
     <div className="border border-border rounded-lg bg-panel px-5 py-4">
-      <p className="font-mono text-[11px] text-muted tracking-widest mb-1">{label}</p>
+      <p className="font-mono text-[13px] text-muted tracking-widest mb-1">{label}</p>
       <p className="font-mono text-2xl font-bold text-accent">{value}</p>
     </div>
   );
@@ -15,9 +15,9 @@ function StatCard({ label, value }: { label: string; value: string | number }) {
 export default function DatasetProfile({ profile }: { profile: ProfileResponse }) {
   if (!profile.success) {
     return (
-      <div className="border border-red-900 bg-red-950/30 rounded-lg p-4 mb-6">
-        <p className="font-mono text-xs text-red-400 mb-1">// PROFILING ERROR</p>
-        <p className="text-red-300 text-sm">{profile.error ?? "Could not profile file."}</p>
+      <div className="border border-danger-border bg-danger-bg/30 rounded-lg p-4 mb-6">
+        <p className="font-mono text-sm text-danger mb-1">// PROFILING ERROR</p>
+        <p className="text-danger-soft text-base">{profile.error ?? "Could not profile file."}</p>
       </div>
     );
   }
@@ -38,9 +38,9 @@ export default function DatasetProfile({ profile }: { profile: ProfileResponse }
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
         <div className="border border-border rounded-lg bg-panel p-4 overflow-hidden">
-          <p className="font-mono text-xs text-accent tracking-widest mb-3">// DATA STREAM PREVIEW</p>
+          <p className="font-mono text-sm text-accent tracking-widest mb-3">// DATA STREAM PREVIEW</p>
           <div className="overflow-x-auto max-h-80 overflow-y-auto">
-            <table className="w-full text-xs font-mono">
+            <table className="w-full text-sm font-mono">
               <thead>
                 <tr className="border-b border-border text-muted sticky top-0 bg-panel">
                   {columns.map((col: string) => (
@@ -61,20 +61,20 @@ export default function DatasetProfile({ profile }: { profile: ProfileResponse }
               </tbody>
             </table>
           </div>
-          <p className="text-muted text-[11px] mt-3">
+          <p className="text-muted text-[13px] mt-3">
             Showing {profile.previewCount ?? 0} / {profile.totalRows?.toLocaleString() ?? 0} records — {profile.filename}
           </p>
         </div>
 
         <div className="border border-border rounded-lg bg-panel p-4">
-          <p className="font-mono text-xs text-accent tracking-widest mb-3">// SCHEMA MANIFEST</p>
+          <p className="font-mono text-sm text-accent tracking-widest mb-3">// SCHEMA MANIFEST</p>
           <div className="max-h-80 overflow-y-auto flex flex-col divide-y divide-border/50">
             {(profile.schema ?? []).map((col: { column: string; dtype: string; nulls: number }) => (
-              <div key={col.column} className="flex items-center justify-between py-1.5 font-mono text-xs">
+              <div key={col.column} className="flex items-center justify-between py-1.5 font-mono text-sm">
                 <span className="text-accent">{col.column}</span>
                 <span className="flex items-center gap-3">
                   <span className="text-muted">{col.dtype}</span>
-                  <span className={col.nulls > 0 ? "text-amber-400" : "text-muted"}>
+                  <span className={col.nulls > 0 ? "text-action" : "text-muted"}>
                     [{col.nulls} null]
                   </span>
                 </span>

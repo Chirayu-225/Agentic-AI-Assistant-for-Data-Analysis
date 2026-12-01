@@ -130,28 +130,28 @@ export default function DocumentIntelligenceTab({
   return (
     <div className="flex flex-col gap-6">
       {!file && (
-        <p className="font-mono text-sm text-muted">
+        <p className="font-mono text-base text-muted">
           ▸ Upload a document via the sidebar to get started.
         </p>
       )}
 
       {indexState.status === "indexing" && (
-        <p className="font-mono text-xs text-accent animate-pulse">
+        <p className="font-mono text-sm text-accent animate-pulse">
           ▸ Parsing, chunking, and embedding document...
         </p>
       )}
       {indexState.status === "ready" && (
-        <p className="font-mono text-xs text-accent">
+        <p className="font-mono text-sm text-accent">
           ✓ Indexed: {indexState.filename} ({indexState.chunkCount} chunks)
         </p>
       )}
       {indexState.status === "ready" && indexState.piiReport && <DocumentPiiNotice report={indexState.piiReport} />}
       {indexState.status === "ready" && indexState.tables.length > 0 && (
         <div className="border border-accent/40 rounded-lg bg-panel p-4">
-          <p className="font-mono text-[11px] text-muted tracking-widest mb-1">
+          <p className="font-mono text-[13px] text-muted tracking-widest mb-1">
             STRUCTURED DATA DETECTED
           </p>
-          <p className="font-mono text-xs text-muted mb-3">
+          <p className="font-mono text-sm text-muted mb-3">
             {indexState.tables.length} real table(s) found — analyzed as data (profiling,
             cleaning, visualizations, insights), not summarized as text, so no numbers here
             are guessed from a text description.
@@ -163,8 +163,8 @@ export default function DocumentIntelligenceTab({
                 className="flex items-center justify-between border border-border rounded-md px-3 py-2"
               >
                 <div>
-                  <p className="font-mono text-xs text-text">{table.title}</p>
-                  <p className="font-mono text-[11px] text-muted">
+                  <p className="font-mono text-sm text-text">{table.title}</p>
+                  <p className="font-mono text-[13px] text-muted">
                     {table.row_count} rows × {table.col_count} columns
                   </p>
                 </div>
@@ -175,7 +175,7 @@ export default function DocumentIntelligenceTab({
                       filename: `${table.title.replace(/[^a-z0-9]+/gi, "_")}.csv`,
                     })
                   }
-                  className="px-3 py-1.5 rounded-md bg-accent text-base font-mono text-[11px] font-semibold shrink-0"
+                  className="px-3 py-1.5 rounded-md bg-accent text-base font-mono text-[13px] font-semibold shrink-0"
                 >
                   Analyze as Data →
                 </button>
@@ -185,7 +185,7 @@ export default function DocumentIntelligenceTab({
         </div>
       )}
       {indexState.status === "error" && (
-        <p className="font-mono text-xs text-red-400">✗ {indexState.message}</p>
+        <p className="font-mono text-sm text-danger">✗ {indexState.message}</p>
       )}
 
       <RagQueryPanel
@@ -195,14 +195,14 @@ export default function DocumentIntelligenceTab({
       />
 
       {asking && (
-        <p className="font-mono text-sm text-accent animate-pulse">
+        <p className="font-mono text-base text-accent animate-pulse">
           ▸ Retrieving relevant passages and generating answer...
         </p>
       )}
 
       {result && result.kind === "answer" && (
         <div>
-          <p className="font-mono text-[11px] text-muted mb-2">Q: {result.question}</p>
+          <p className="font-mono text-[13px] text-muted mb-2">Q: {result.question}</p>
           <RagResultDisplay kind="answer" text={result.text} error={result.error} sources={result.sources} />
         </div>
       )}

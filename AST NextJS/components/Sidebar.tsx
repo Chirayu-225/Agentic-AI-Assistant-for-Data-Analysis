@@ -14,8 +14,8 @@ interface StatRowProps {
 function StatRow({ label, value, valueClassName = "text-accent" }: StatRowProps) {
   return (
     <div className="flex items-center justify-between py-1.5">
-      <span className="font-mono text-[11px] text-muted tracking-wide">{label}</span>
-      <span className={`font-mono text-[11px] font-semibold ${valueClassName}`}>{value}</span>
+      <span className="font-mono text-[13px] text-muted tracking-wide">{label}</span>
+      <span className={`font-mono text-[13px] font-semibold ${valueClassName}`}>{value}</span>
     </div>
   );
 }
@@ -85,14 +85,14 @@ export default function Sidebar({
     <aside className="w-72 shrink-0 border-r border-border px-5 py-6 flex flex-col gap-6">
       <div className="flex items-start justify-between">
         <div>
-          <p className="font-mono text-xs font-bold text-accent tracking-wide">
+          <p className="font-mono text-sm font-bold text-accent tracking-wide">
             ANALYST ASSISTANT
           </p>
-          <p className="font-mono text-[10px] text-muted mt-0.5">v1.0</p>
+          <p className="font-mono text-xs text-muted mt-0.5">v1.0</p>
         </div>
         <button
           onClick={() => setCollapsed(true)}
-          className="text-muted hover:text-accent transition-colors font-mono text-xs"
+          className="text-muted hover:text-accent transition-colors font-mono text-sm"
           aria-label="Collapse sidebar"
         >
           «
@@ -109,7 +109,7 @@ export default function Sidebar({
         <StatRow
           label="BACKEND"
           value={health === null ? "CHECKING…" : health.online ? "ONLINE" : "OFFLINE"}
-          valueClassName={health === null ? "text-muted" : health.online ? "text-accent" : "text-red-400"}
+          valueClassName={health === null ? "text-muted" : health.online ? "text-accent" : "text-danger"}
         />
         <StatRow label="CODE_MODEL" value={health?.online ? prettyModel(health.models?.code) : "—"} />
         <StatRow label="CHAT_MODEL" value={health?.online ? prettyModel(health.models?.chat) : "—"} />

@@ -21,21 +21,21 @@ type PiiState =
 /** One line under a dataset card; the full per-column notice opens from it. */
 function DatasetPiiBadge({ state }: { state?: PiiState }) {
   if (!state || state.status === "checking") {
-    return <p className="font-mono text-[11px] text-muted animate-pulse">checking for personal data…</p>;
+    return <p className="font-mono text-[13px] text-muted animate-pulse">checking for personal data…</p>;
   }
   if (state.status === "error") {
-    return <p className="font-mono text-[11px] text-muted">personal data check unavailable for this file</p>;
+    return <p className="font-mono text-[13px] text-muted">personal data check unavailable for this file</p>;
   }
   const { report, sampledRows } = state;
   const sample = sampledRows ? ` (checked the first ${sampledRows.toLocaleString()} rows)` : "";
   if (report.risk === "none" || report.flaggedColumns.length === 0) {
-    return <p className="font-mono text-[11px] text-muted">✓ no personal data patterns found{sample}</p>;
+    return <p className="font-mono text-[13px] text-muted">✓ no personal data patterns found{sample}</p>;
   }
   const n = report.flaggedColumns.length;
-  const color = report.risk === "high" ? "text-red-400" : "text-amber-400";
+  const color = report.risk === "high" ? "text-danger" : "text-action";
   return (
     <details>
-      <summary className={`font-mono text-[11px] cursor-pointer ${color}`}>
+      <summary className={`font-mono text-[13px] cursor-pointer ${color}`}>
         ⚠ {n} column{n === 1 ? "" : "s"} may contain personal data ({report.risk}){sample} — details
       </summary>
       <div className="mt-2">
@@ -59,8 +59,8 @@ function defaultAliasFromFilename(filename: string): string {
 function RelationshipMap({ rel, notes }: { rel?: TableRelationships; notes?: string[] }) {
   if (!rel && !(notes && notes.length)) return null;
   return (
-    <div className="border border-border rounded-md bg-base p-3 mb-3 font-mono text-xs flex flex-col gap-1.5">
-      <p className="text-[10px] text-muted tracking-widest">HOW THE TABLES CONNECT</p>
+    <div className="border border-border rounded-md bg-base p-3 mb-3 font-mono text-sm flex flex-col gap-1.5">
+      <p className="text-xs text-muted tracking-widest">HOW THE TABLES CONNECT</p>
       {rel?.links.map((l, i) => (
         <div key={i}>
           <p className="text-text">
@@ -76,21 +76,21 @@ function RelationshipMap({ rel, notes }: { rel?: TableRelationships; notes?: str
             </p>
           )}
           {l.kind === "many-to-many" && (
-            <p className="text-yellow-500 pl-4">⚠ many-to-many: joining multiplies rows on both sides</p>
+            <p className="text-warn pl-4">⚠ many-to-many: joining multiplies rows on both sides</p>
           )}
-          {!!l.orphansInA && <p className="text-yellow-500 pl-4">⚠ {l.orphansInA} {l.a} row(s) have no match in {l.b}</p>}
-          {!!l.orphansInB && <p className="text-yellow-500 pl-4">⚠ {l.orphansInB} {l.b} row(s) have no match in {l.a}</p>}
-          {l.typeMismatch && <p className="text-yellow-500 pl-4">⚠ key is text in one table and a number in the other</p>}
+          {!!l.orphansInA && <p className="text-warn pl-4">⚠ {l.orphansInA} {l.a} row(s) have no match in {l.b}</p>}
+          {!!l.orphansInB && <p className="text-warn pl-4">⚠ {l.orphansInB} {l.b} row(s) have no match in {l.a}</p>}
+          {l.typeMismatch && <p className="text-warn pl-4">⚠ key is text in one table and a number in the other</p>}
         </div>
       ))}
       {rel?.nameOnly?.map((n, i) => (
-        <p key={`no${i}`} className="text-yellow-500">
+        <p key={`no${i}`} className="text-warn">
           ⚠ {n.a} and {n.b} both have {n.column}, but none of its values match — it can&apos;t be used to join them
         </p>
       ))}
       {rel && rel.links.length === 0 && <p className="text-muted">No two tables share an ID column.</p>}
       {rel?.unlinked.map((u, i) => (
-        <p key={`u${i}`} className="text-yellow-500">
+        <p key={`u${i}`} className="text-warn">
           ⚠ {u.table} doesn&apos;t connect to the others
           {u.idColumns.length > 0
             ? ` — add a table that also has ${u.idColumns.join(" or ")} and an ID from the other tables`
@@ -214,10 +214,10 @@ export default function MultiTableTab() {
   return (
     <div className="flex flex-col gap-6">
       <div className="border border-border rounded-lg bg-panel p-5">
-        <p className="font-mono text-xs text-accent tracking-widest mb-1">
+        <p className="font-mono text-sm text-accent tracking-widest mb-1">
           // MULTI-DATASET QUERY
         </p>
-        <p className="font-mono text-xs text-muted mb-4">
+        <p className="font-mono text-sm text-muted mb-4">
           Add 2 or more datasets — upload a file, paste a Google Drive link, or connect a PostgreSQL or MySQL table — give each a short name, then ask a question that spans
           them — joins, aggregations across files, anything a SQL query could answer. Runs on
           real SQL (DuckDB) inside the same sandboxed pipeline as every other query in this
@@ -229,19 +229,19 @@ export default function MultiTableTab() {
             {datasets.map((d, i) => (
               <div key={i} className="flex flex-col gap-1.5 border border-border rounded-md px-3 py-2">
               <div className="flex items-center gap-3">
-                <span className="font-mono text-[11px] text-muted shrink-0">table alias:</span>
+                <span className="font-mono text-[13px] text-muted shrink-0">table alias:</span>
                 <input
                   type="text"
                   value={d.alias}
                   onChange={(e) => updateAlias(i, e.target.value)}
-                  className="bg-base border border-border rounded px-2 py-1 font-mono text-xs text-accent w-32"
+                  className="bg-base border border-border rounded px-2 py-1 font-mono text-sm text-accent w-32"
                 />
-                <span className="font-mono text-[11px] text-text truncate flex-1">
+                <span className="font-mono text-[13px] text-text truncate flex-1">
                   {d.filename}
                 </span>
                 <button
                   onClick={() => removeDataset(i)}
-                  className="font-mono text-[11px] text-red-400 hover:text-red-300 shrink-0"
+                  className="font-mono text-[13px] text-danger hover:text-danger-soft shrink-0"
                 >
                   remove
                 </button>
@@ -252,9 +252,9 @@ export default function MultiTableTab() {
           </div>
         )}
 
-        {notice && <p className="font-mono text-xs text-yellow-500">⚠ {notice}</p>}
+        {notice && <p className="font-mono text-sm text-warn">⚠ {notice}</p>}
         {duplicateAliases.length > 0 && (
-          <p className="font-mono text-xs text-yellow-500">
+          <p className="font-mono text-sm text-warn">
             ⚠ Two tables are named &quot;{duplicateAliases[0]}&quot; — give each a different name.
           </p>
         )}
@@ -264,7 +264,7 @@ export default function MultiTableTab() {
         ) : (
           <button
             onClick={() => setShowUploadSlot(true)}
-            className="font-mono text-xs text-accent border border-accent/40 rounded-md px-3 py-1.5"
+            className="font-mono text-sm text-accent border border-accent/40 rounded-md px-3 py-1.5"
           >
             + Add another dataset
           </button>
@@ -273,7 +273,7 @@ export default function MultiTableTab() {
 
       {datasets.length >= 2 && (
         <div className="border border-border rounded-lg bg-panel p-5">
-          <p className="font-mono text-[11px] text-muted tracking-widest mb-2">
+          <p className="font-mono text-[13px] text-muted tracking-widest mb-2">
             ASK A QUESTION ACROSS {datasets.length} DATASETS
           </p>
           <div className="flex gap-2">
@@ -284,12 +284,12 @@ export default function MultiTableTab() {
               onKeyDown={(e) => e.key === "Enter" && handleRunQuery()}
               disabled={running}
               placeholder={`e.g. "top 5 ${datasets[0]?.alias ?? "rows"} joined with ${datasets[1]?.alias ?? "the other table"} by shared key"`}
-              className="flex-1 bg-base border border-border rounded-md px-3 py-2 font-mono text-xs text-text placeholder:text-muted focus:outline-none focus:border-accent disabled:opacity-50"
+              className="flex-1 bg-base border border-border rounded-md px-3 py-2 font-mono text-sm text-text placeholder:text-muted focus:outline-none focus:border-accent disabled:opacity-50"
             />
             <button
               onClick={handleRunQuery}
               disabled={running || !query.trim() || duplicateAliases.length > 0}
-              className="px-4 py-2 rounded-md bg-accent text-base font-mono text-xs font-semibold disabled:opacity-40 shrink-0"
+              className="px-4 py-2 rounded-md bg-accent text-base font-mono text-sm font-semibold disabled:opacity-40 shrink-0"
             >
               {running ? "Running..." : "Run Query"}
             </button>
@@ -298,15 +298,15 @@ export default function MultiTableTab() {
       )}
 
       {running && (
-        <p className="font-mono text-sm text-accent animate-pulse">
+        <p className="font-mono text-base text-accent animate-pulse">
           ▸ Generating SQL and querying {datasets.length} dataset(s)...
         </p>
       )}
 
       {result && !result.success && (
-        <div className="border border-red-900 bg-red-950/30 rounded-lg p-4">
-          <p className="font-mono text-xs text-red-400 mb-1">// QUERY ERROR</p>
-          <p className="text-red-300 text-sm mb-3">{result.error ?? "Query failed."}</p>
+        <div className="border border-danger-border bg-danger-bg/30 rounded-lg p-4">
+          <p className="font-mono text-sm text-danger mb-1">// QUERY ERROR</p>
+          <p className="text-danger-soft text-base mb-3">{result.error ?? "Query failed."}</p>
           <RelationshipMap rel={result.relationships} notes={result.notes} />
           <ShowWork code={result.code} language="sql" label="Query that failed" />
         </div>
@@ -315,10 +315,10 @@ export default function MultiTableTab() {
       {result && result.success && (
         <div className="border border-accent/40 rounded-lg bg-panel p-5">
           {result.reasoning && (
-            <p className="font-mono text-xs text-[#818CF8] mb-3">{result.reasoning}</p>
+            <p className="font-mono text-sm text-finding mb-3">{result.reasoning}</p>
           )}
           <RelationshipMap rel={result.relationships} notes={result.notes} />
-          <p className="font-mono text-[11px] text-muted tracking-widest mb-3">
+          <p className="font-mono text-[13px] text-muted tracking-widest mb-3">
             {result.rowCount} ROW(S)
           </p>
           <TableResult data={result.resultData} />

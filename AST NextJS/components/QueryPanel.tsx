@@ -26,7 +26,7 @@ export default function QueryPanel({
 
   return (
     <div className="border border-border rounded-lg p-6 bg-panel">
-      <p className="font-mono text-sm text-muted mb-3">// QUERY</p>
+      <p className="font-mono text-base text-muted mb-3">// QUERY</p>
       <form onSubmit={handleSubmit} className="flex gap-3">
         <input
           value={query}
@@ -50,7 +50,7 @@ export default function QueryPanel({
       </form>
 
       <div className="mt-4">
-        <p className="font-mono text-xs text-muted mb-2">// QUERY EXAMPLES</p>
+        <p className="font-mono text-sm text-muted mb-2">// QUERY EXAMPLES</p>
         <div className="flex flex-col gap-1">
           {EXAMPLE_QUERIES.map((ex) => (
             <button
@@ -58,7 +58,7 @@ export default function QueryPanel({
               type="button"
               disabled={disabled}
               onClick={() => setQuery(ex)}
-              className="text-left text-sm font-mono text-accent/80 hover:text-accent
+              className="text-left text-base font-mono text-accent/80 hover:text-accent
                          disabled:opacity-40 disabled:cursor-not-allowed"
             >
               &gt; {ex}

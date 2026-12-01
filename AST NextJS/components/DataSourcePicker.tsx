@@ -34,10 +34,10 @@ const ENGINES: Record<Engine, {
 };
 
 const inputCls =
-  "w-full bg-base border border-border rounded-md px-3 py-2 font-mono text-xs text-text placeholder:text-muted focus:outline-none focus:border-accent disabled:opacity-50";
-const labelCls = "font-mono text-[10px] text-muted tracking-widest mb-1 block";
+  "w-full bg-base border border-border rounded-md px-3 py-2 font-mono text-sm text-text placeholder:text-muted focus:outline-none focus:border-accent disabled:opacity-50";
+const labelCls = "font-mono text-xs text-muted tracking-widest mb-1 block";
 const buttonCls =
-  "px-4 py-2 rounded-md bg-accent text-base font-mono text-xs font-semibold disabled:opacity-40";
+  "px-4 py-2 rounded-md bg-accent text-base font-mono text-sm font-semibold disabled:opacity-40";
 
 /** Where a dataset comes from: a local file, a Google Drive link, or a PostgreSQL / MySQL table.
  * Whatever the source, the backend stores it and hands back the same {url, filename} an upload
@@ -118,7 +118,7 @@ export default function DataSourcePicker({
 
   return (
     <div className={compact ? "" : "border border-border rounded-md p-3"}>
-      <p className="font-mono text-[11px] text-muted tracking-widest mb-2">{heading}</p>
+      <p className="font-mono text-[13px] text-muted tracking-widest mb-2">{heading}</p>
       <div className={`flex gap-1 mb-3 ${compact ? "flex-wrap" : ""}`} role="tablist">
         {TABS.map((t) => (
           <button
@@ -127,7 +127,7 @@ export default function DataSourcePicker({
             aria-selected={source === t.id}
             onClick={() => { setSource(t.id); setError(null); setNotice(null); }}
             disabled={busy}
-            className={`font-mono rounded-md border ${compact ? "text-[11px] px-2 py-1" : "text-xs px-3 py-1.5"} ${
+            className={`font-mono rounded-md border ${compact ? "text-[13px] px-2 py-1" : "text-sm px-3 py-1.5"} ${
               source === t.id ? "border-accent text-accent" : "border-border text-muted hover:text-text"
             }`}
           >
@@ -164,13 +164,13 @@ export default function DataSourcePicker({
             className={`${inputCls} resize-y`}
           />
           {singleDataset ? (
-            <p className="font-mono text-[11px] text-muted">
+            <p className="font-mono text-[13px] text-muted">
               Paste the link to a CSV, Excel file or Google Sheet shared as{" "}
               <span className="text-text">&quot;Anyone with the link&quot; (Viewer)</span>. The app does not sign in to
               your Google account. A Google Sheet imports its first tab, or the tab in the link (…#gid=).
             </p>
           ) : (
-            <p className="font-mono text-[11px] text-muted">
+            <p className="font-mono text-[13px] text-muted">
               Paste a <span className="text-text">folder</span> link to import every CSV, Excel file and Google Sheet in it
               (up to 12; subfolders are not opened), or paste several file links, one per line. Share the folder or files as{" "}
               <span className="text-text">&quot;Anyone with the link&quot; (Viewer)</span> first — the app does not
@@ -190,8 +190,8 @@ export default function DataSourcePicker({
         <DatabaseForm key={source} engine={source} busy={busy} compact={compact} post={post} />
       )}
 
-      {notice && <p className="font-mono text-[11px] text-accent mt-3">✓ {notice}</p>}
-      {error && <p className="font-mono text-xs text-red-400 mt-3">⚠ {error}</p>}
+      {notice && <p className="font-mono text-[13px] text-accent mt-3">✓ {notice}</p>}
+      {error && <p className="font-mono text-sm text-danger mt-3">⚠ {error}</p>}
     </div>
   );
 }
@@ -274,17 +274,17 @@ function DatabaseForm({
         </div>
       </div>
       <div className="flex items-center gap-4 flex-wrap">
-        <label className="font-mono text-xs text-text flex items-center gap-2">
+        <label className="font-mono text-sm text-text flex items-center gap-2">
           <input type="checkbox" checked={ssl} onChange={(e) => setSsl(e.target.checked)} disabled={busy} />
           Use SSL
         </label>
-        <label className="font-mono text-xs text-muted flex items-center gap-2 whitespace-nowrap">
+        <label className="font-mono text-sm text-muted flex items-center gap-2 whitespace-nowrap">
           Max rows
           <input value={limit} onChange={(e) => setLimit(e.target.value)} disabled={busy} inputMode="numeric"
             placeholder="200000" className={`${inputCls} ${compact ? "w-24" : "w-28"}`} />
         </label>
       </div>
-      <p className="font-mono text-[11px] text-muted">
+      <p className="font-mono text-[13px] text-muted">
         Reads one whole table{engine === "postgres" ? " or view" : ""}, read-only. Your password is used for this
         import only and is never saved or logged. Use an account that can only read this database.
       </p>

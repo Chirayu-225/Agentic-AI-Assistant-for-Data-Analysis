@@ -13,17 +13,17 @@ interface RagResultDisplayProps {
 function Sources({ sources }: { sources: RagSource[] }) {
   return (
     <div className="mt-5 border-t border-border pt-4">
-      <p className="font-mono text-[11px] text-muted tracking-widest mb-2">
+      <p className="font-mono text-[13px] text-muted tracking-widest mb-2">
         SOURCE PASSAGES ({sources.length})
       </p>
       <div className="flex flex-col gap-2">
         {sources.map((s) => (
           <details key={s.passage} className="border border-border rounded-md bg-base px-3 py-2">
-            <summary className="font-mono text-xs text-accent cursor-pointer">
+            <summary className="font-mono text-sm text-accent cursor-pointer">
               Passage {s.passage}
               <span className="text-muted"> — {s.text.slice(0, 90)}{s.text.length > 90 ? "…" : ""}</span>
             </summary>
-            <p className="text-text text-xs leading-relaxed mt-2 whitespace-pre-wrap">{s.text}</p>
+            <p className="text-text text-sm leading-relaxed mt-2 whitespace-pre-wrap">{s.text}</p>
           </details>
         ))}
       </div>
@@ -46,7 +46,7 @@ function InsightLines({ text }: { text: string }) {
         const match = line.match(/^(\d+)[•.\-:]\s*(.*)/);
         if (!match) {
           return (
-            <p key={i} className="text-text text-sm leading-relaxed">
+            <p key={i} className="text-text text-base leading-relaxed">
               {line}
             </p>
           );
@@ -59,13 +59,13 @@ function InsightLines({ text }: { text: string }) {
         return (
           <div
             key={i}
-            className="flex gap-3 items-start border-l-2 border-[#818CF8]/40 pl-3 border-b border-b-border/50 pb-3"
+            className="flex gap-3 items-start border-l-2 border-finding/40 pl-3 border-b border-b-border/50 pb-3"
           >
-            <span className="font-mono text-accent font-bold text-sm shrink-0">{rank}</span>
+            <span className="font-mono text-accent font-bold text-base shrink-0">{rank}</span>
             <div>
-              <span className="text-[#818CF8] text-sm leading-relaxed">{finding}</span>
+              <span className="text-finding text-base leading-relaxed">{finding}</span>
               {implication && (
-                <p className="font-mono text-xs text-[#FBBF24] mt-1">→ {implication}</p>
+                <p className="font-mono text-sm text-action mt-1">→ {implication}</p>
               )}
             </div>
           </div>
@@ -78,16 +78,16 @@ function InsightLines({ text }: { text: string }) {
 export default function RagResultDisplay({ kind, text, error, sources }: RagResultDisplayProps) {
   if (error || !text) {
     return (
-      <div className="border border-red-900 bg-red-950/30 rounded-lg p-4">
-        <p className="font-mono text-xs text-red-400 mb-1">// ERROR</p>
-        <p className="text-red-300 text-sm">{error ?? "No answer returned."}</p>
+      <div className="border border-danger-border bg-danger-bg/30 rounded-lg p-4">
+        <p className="font-mono text-sm text-danger mb-1">// ERROR</p>
+        <p className="text-danger-soft text-base">{error ?? "No answer returned."}</p>
       </div>
     );
   }
 
   return (
     <div className="border border-border rounded-lg p-6 bg-panel">
-      <p className="font-mono text-sm text-muted mb-4">
+      <p className="font-mono text-base text-muted mb-4">
         {kind === "insights" ? "// KEY INSIGHTS" : "// ANSWER"}
       </p>
       {kind === "insights" ? (

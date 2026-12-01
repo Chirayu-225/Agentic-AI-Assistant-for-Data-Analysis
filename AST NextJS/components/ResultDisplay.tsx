@@ -4,6 +4,7 @@ import dynamic from "next/dynamic";
 import type { AnalyzeResponse } from "@/lib/pythonClient";
 import ShowWork from "@/components/ShowWork";
 import type { FormatNote } from "@/lib/formatNotes";
+import { useChartTheme, type ChartTheme } from "@/lib/theme";
 
 // Plotly touches `window` at import time, so it can only load client-side —
 // dynamic() with ssr:false is required here, not just a style preference.
@@ -12,7 +13,23 @@ import type { FormatNote } from "@/lib/formatNotes";
 export const Plot = dynamic(() => import("react-plotly.js"), { ssr: false });
 
 // Brand palette, teal-first to match the accent color used everywhere else.
+// Dark-mode values; the active theme's palette comes from useChartTheme().
 export const CHART_COLORS = ["#2DD4BF", "#818CF8", "#F472B6", "#FBBF24", "#34D399", "#60A5FA"];
+
+/** Plotly layout colors for the active theme, merged over the figure's own layout. */
+export function themedLayout(layout: any, t: ChartTheme, extra: object = {}) {
+  return {
+    ...layout,
+    paper_bgcolor: t.paper,
+    plot_bgcolor: t.plot,
+    font: { color: t.font, size: 13 },
+    colorway: t.colors,
+    ...extra,
+    xaxis: { ...layout?.xaxis, gridcolor: t.grid, linecolor: t.grid, zerolinecolor: t.grid, tickfont: { size: 13, color: t.font }, title: layout?.xaxis?.title && { ...(typeof layout.xaxis.title === 'string' ? { text: layout.xaxis.title } : layout.xaxis.title), font: { size: 14, color: t.font } } },
+    yaxis: { ...layout?.yaxis, gridcolor: t.grid, linecolor: t.grid, zerolinecolor: t.grid, tickfont: { size: 13, color: t.font }, title: layout?.yaxis?.title && { ...(typeof layout.yaxis.title === 'string' ? { text: layout.yaxis.title } : layout.yaxis.title), font: { size: 14, color: t.font } } },
+    legend: { ...layout?.legend, font: { color: t.font, size: 13 } },
+  };
+}
 
 // The Python side sends raw fig.to_json() output through untouched — a
 // trace with no explicit marker/line color renders solid black in
@@ -20,9 +37,9 @@ export const CHART_COLORS = ["#2DD4BF", "#818CF8", "#F472B6", "#FBBF24", "#34D39
 // `layout.template` (this is what caused the black bars). Fixing it at
 // render time here, rather than on the Python side, keeps the chart data
 // itself provider-agnostic and puts all frontend theming in one place.
-export function themeTraces(traces: any[]): any[] {
+export function themeTraces(traces: any[], palette: readonly string[] = CHART_COLORS): any[] {
   return traces.map((trace, i) => {
-    const color = CHART_COLORS[i % CHART_COLORS.length];
+    const color = palette[i % palette.length];
     const themed = { ...trace };
 
     if (themed.type === "bar" || themed.type === "histogram") {
@@ -32,10 +49,10 @@ export function themeTraces(traces: any[]): any[] {
       themed.line = { ...themed.line, color: themed.line?.color ?? color };
     } else if (themed.type === "pie") {
       // Pie charts want one color per slice, not per trace.
-      const n = (themed.labels?.length as number) ?? CHART_COLORS.length;
+      const n = (themed.labels?.length as number) ?? palette.length;
       themed.marker = {
         ...themed.marker,
-        colors: themed.marker?.colors ?? Array.from({ length: n }, (_, j) => CHART_COLORS[j % CHART_COLORS.length]),
+        colors: themed.marker?.colors ?? Array.from({ length: n }, (_, j) => palette[j % palette.length]),
       };
     } else {
       themed.marker = { ...themed.marker, color: themed.marker?.color ?? color };
@@ -46,11 +63,12 @@ export function themeTraces(traces: any[]): any[] {
 }
 
 export default function ResultDisplay({ result, notes }: { result: AnalyzeResponse; notes?: FormatNote[] }) {
+  const chartTheme = useChartTheme(); // before the early return: hooks must run every render
   if (!result.success || result.resultType === "error") {
     return (
-      <div className="border border-red-900 bg-red-950/30 rounded-lg p-4">
-        <p className="font-mono text-xs text-red-400 mb-1">// ERROR</p>
-        <p className="text-red-300 text-sm">{result.error ?? "Unknown error"}</p>
+      <div className="border border-danger-border bg-danger-bg/30 rounded-lg p-4">
+        <p className="font-mono text-sm text-danger mb-1">// ERROR</p>
+        <p className="text-danger-soft text-base">{result.error ?? "Unknown error"}</p>
         <ShowWork code={result.code} language={result.method === "generated_sql" ? "sql" : "python"} label="Code that failed" />
       </div>
     );
@@ -59,9 +77,9 @@ export default function ResultDisplay({ result, notes }: { result: AnalyzeRespon
   return (
     <div className="border border-border rounded-lg p-6 bg-panel">
       <div className="flex items-center justify-between mb-4">
-        <p className="font-mono text-sm text-muted">// RESULT</p>
+        <p className="font-mono text-base text-muted">// RESULT</p>
         {result.basis && (
-          <span className="font-mono text-[11px] text-muted text-right">
+          <span className="font-mono text-[13px] text-muted text-right">
             {result.basis}
             {typeof result.rowsAnalyzed === "number" && ` · ${result.rowsAnalyzed.toLocaleString()} rows`}
           </span>
@@ -76,16 +94,8 @@ export default function ResultDisplay({ result, notes }: { result: AnalyzeRespon
 
       {result.resultType === "chart" && (
         <Plot
-          data={themeTraces((result.resultData as { data: any[] }).data)}
-          layout={{
-            ...(result.resultData as { layout: object }).layout,
-            paper_bgcolor: "#11151F",
-            plot_bgcolor: "#161B27",
-            font: { color: "#DDE1E8" },
-            colorway: CHART_COLORS,
-            xaxis: { ...(result.resultData as any).layout?.xaxis, gridcolor: "#242B3D", linecolor: "#242B3D" },
-            yaxis: { ...(result.resultData as any).layout?.yaxis, gridcolor: "#242B3D", linecolor: "#242B3D" },
-          }}
+          data={themeTraces((result.resultData as { data: any[] }).data, chartTheme.colors)}
+          layout={themedLayout((result.resultData as any).layout, chartTheme)}
           style={{ width: "100%" }}
           config={{ displayModeBar: false }}
         />
@@ -95,9 +105,9 @@ export default function ResultDisplay({ result, notes }: { result: AnalyzeRespon
         <div className="mt-3 space-y-1">
           {notes.map((note, i) => (
             <div key={i}>
-              <p className="text-xs text-muted">{note.text}</p>
+              <p className="text-sm text-muted">{note.text}</p>
               {note.formats.length > 0 && (
-                <details className="text-xs text-muted">
+                <details className="text-sm text-muted">
                   <summary className="cursor-pointer">Show formats</summary>
                   <ul className="mt-1 space-y-0.5">
                     {note.formats.map((f) => (
@@ -123,13 +133,13 @@ export default function ResultDisplay({ result, notes }: { result: AnalyzeRespon
 
 export function TableResult({ data }: { data: unknown }) {
   const rows = Array.isArray(data) ? (data as Record<string, unknown>[]) : [];
-  if (rows.length === 0) return <p className="text-muted text-sm">No rows returned.</p>;
+  if (rows.length === 0) return <p className="text-muted text-base">No rows returned.</p>;
 
   const columns = Object.keys(rows[0]);
 
   return (
     <div className="overflow-x-auto">
-      <table className="w-full text-sm font-mono">
+      <table className="w-full text-base font-mono">
         <thead>
           <tr className="border-b border-border text-muted">
             {columns.map((col) => (

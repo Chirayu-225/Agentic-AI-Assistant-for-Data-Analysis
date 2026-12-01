@@ -3,7 +3,8 @@
 import { useRef, useState } from "react";
 import type { AutoAnalyzeResponse, AutoAnalyzeChart, FollowUpQaPair, FollowUpResponse } from "@/lib/pythonClient";
 import { getOrCreateSessionId } from "@/lib/sessionId";
-import { Plot, CHART_COLORS, themeTraces } from "@/components/ResultDisplay";
+import { Plot, themeTraces, themedLayout } from "@/components/ResultDisplay";
+import { useChartTheme } from "@/lib/theme";
 import ShowWork from "@/components/ShowWork";
 import MiniMarkdown from "@/components/MiniMarkdown";
 
@@ -14,31 +15,26 @@ function ChartPanel({
   chart: AutoAnalyzeChart;
   onGraphDiv: (el: HTMLElement | null) => void;
 }) {
+  const chartTheme = useChartTheme();
   return (
     <div className="border border-border rounded-lg bg-panel p-4">
-      <p className="font-mono text-sm text-text mb-1">{chart.title}</p>
+      <p className="font-mono text-base text-text mb-1">{chart.title}</p>
       {chart.why && (
-        <p className="font-mono text-[11px] text-muted mb-3">supports insight {chart.why}</p>
+        <p className="font-mono text-[13px] text-muted mb-3">supports insight {chart.why}</p>
       )}
 
       {chart.resultType === "error" || !chart.resultData ? (
-        <div className="border border-red-900 bg-red-950/30 rounded-lg p-3">
-          <p className="text-red-300 text-xs">{chart.error ?? "This chart could not be generated."}</p>
+        <div className="border border-danger-border bg-danger-bg/30 rounded-lg p-3">
+          <p className="text-danger-soft text-sm">{chart.error ?? "This chart could not be generated."}</p>
         </div>
       ) : (
         <Plot
-          data={themeTraces((chart.resultData as { data: any[] }).data)}
-          layout={{
-            ...(chart.resultData as { layout: object }).layout,
-            paper_bgcolor: "#11151F",
-            plot_bgcolor: "#161B27",
-            font: { color: "#DDE1E8", size: 11 },
-            colorway: CHART_COLORS,
-            margin: { t: 24, l: 40, r: 16, b: 40 },
-            xaxis: { ...(chart.resultData as any).layout?.xaxis, gridcolor: "#242B3D", linecolor: "#242B3D" },
-            yaxis: { ...(chart.resultData as any).layout?.yaxis, gridcolor: "#242B3D", linecolor: "#242B3D" },
-          }}
-          style={{ width: "100%", height: "280px" }}
+          data={themeTraces((chart.resultData as { data: any[] }).data, chartTheme.colors)}
+          layout={themedLayout((chart.resultData as any).layout, chartTheme, {
+            font: { color: chartTheme.font, size: 13 },
+            margin: { t: 28, l: 60, r: 20, b: 64 },
+          })}
+          style={{ width: "100%", height: "340px" }}
           config={{ displayModeBar: false }}
           // Captures the actual rendered chart DOM node so the PDF
           // export (lib/pdfReport.ts) can turn it into a PNG via
@@ -110,7 +106,7 @@ function FollowUpSection({
 
   return (
     <div className="mb-6">
-      <p className="font-mono text-[11px] text-muted tracking-widest mb-2">
+      <p className="font-mono text-[13px] text-muted tracking-widest mb-2">
         FOLLOW-UP QUESTIONS
       </p>
 
@@ -118,8 +114,8 @@ function FollowUpSection({
         <div className="flex flex-col gap-3 mb-3">
           {qaHistory.map((qa, i) => (
             <div key={i} className="border border-border rounded-lg bg-panel p-3">
-              <p className="font-mono text-xs text-text mb-2">Q: {qa.question}</p>
-              <MiniMarkdown text={qa.answer} className="text-muted text-sm leading-relaxed" />
+              <p className="font-mono text-sm text-text mb-2">Q: {qa.question}</p>
+              <MiniMarkdown text={qa.answer} className="text-muted text-base leading-relaxed" />
             </div>
           ))}
         </div>
@@ -133,17 +129,17 @@ function FollowUpSection({
           onKeyDown={(e) => e.key === "Enter" && handleAsk()}
           disabled={asking}
           placeholder="Ask about an insight or recommended action..."
-          className="flex-1 bg-base border border-border rounded-md px-3 py-2 font-mono text-xs text-text placeholder:text-muted focus:outline-none focus:border-accent disabled:opacity-50"
+          className="flex-1 bg-base border border-border rounded-md px-3 py-2 font-mono text-sm text-text placeholder:text-muted focus:outline-none focus:border-accent disabled:opacity-50"
         />
         <button
           onClick={handleAsk}
           disabled={asking || !question.trim()}
-          className="px-4 py-2 rounded-md bg-accent text-base font-mono text-xs font-semibold disabled:opacity-40"
+          className="px-4 py-2 rounded-md bg-accent text-base font-mono text-sm font-semibold disabled:opacity-40"
         >
           {asking ? "Asking..." : "Ask"}
         </button>
       </div>
-      {askError && <p className="text-red-400 text-xs mt-2">{askError}</p>}
+      {askError && <p className="text-danger text-sm mt-2">{askError}</p>}
     </div>
   );
 }
@@ -163,9 +159,9 @@ export default function AutoAnalyzeReport({
 
   if (!report.success) {
     return (
-      <div className="border border-red-900 bg-red-950/30 rounded-lg p-4 mb-6">
-        <p className="font-mono text-xs text-red-400 mb-1">// AUTO-ANALYZE ERROR</p>
-        <p className="text-red-300 text-sm">{report.error ?? "Auto-analyze failed."}</p>
+      <div className="border border-danger-border bg-danger-bg/30 rounded-lg p-4 mb-6">
+        <p className="font-mono text-sm text-danger mb-1">// AUTO-ANALYZE ERROR</p>
+        <p className="text-danger-soft text-base">{report.error ?? "Auto-analyze failed."}</p>
       </div>
     );
   }
@@ -204,47 +200,47 @@ export default function AutoAnalyzeReport({
   return (
     <div className="border border-accent/40 rounded-lg bg-panel p-5 mb-6">
       <div className="flex items-center justify-between mb-4">
-        <p className="font-mono text-xs text-accent tracking-widest">
+        <p className="font-mono text-sm text-accent tracking-widest">
           // AUTO-ANALYZE REPORT — {report.filename}
         </p>
         <button
           onClick={handleDownloadReport}
           disabled={downloading}
-          className="px-3 py-1.5 rounded-md border border-accent/60 text-accent font-mono text-[11px] font-semibold disabled:opacity-40 shrink-0"
+          className="px-3 py-1.5 rounded-md border border-accent/60 text-accent font-mono text-[13px] font-semibold disabled:opacity-40 shrink-0"
         >
           {downloading ? "Building PDF..." : "Download PDF Report"}
         </button>
       </div>
 
-      <p className="font-mono text-[11px] text-muted tracking-widest mb-2">
+      <p className="font-mono text-[13px] text-muted tracking-widest mb-2">
         BUSINESS INSIGHTS
       </p>
       <div className="flex flex-col gap-3 mb-6">
         {insights.map((ins, i) => (
-          <div key={i} className="border-l-2 border-[#818CF8]/40 pl-3 border-b border-b-border/50 pb-3">
+          <div key={i} className="border-l-2 border-finding/40 pl-3 border-b border-b-border/50 pb-3">
             <div className="flex items-start gap-2">
-              <p className="text-[#818CF8] text-sm flex-1">{ins.finding}</p>
+              <p className="text-finding text-base flex-1">{ins.finding}</p>
               {ins.verified && (
                 <span
-                  className="font-mono text-[10px] text-accent border border-accent/50 rounded px-1.5 py-0.5 shrink-0"
+                  className="font-mono text-xs text-accent border border-accent/50 rounded px-1.5 py-0.5 shrink-0"
                   title="Every number in this finding matched a computation run on your data"
                 >
                   ✓ VERIFIED
                 </span>
               )}
             </div>
-            <p className="font-mono text-xs text-[#FBBF24] mt-1">→ {ins.action}</p>
+            <p className="font-mono text-sm text-action mt-1">→ {ins.action}</p>
             <ShowWork code={ins.code} evidence={ins.evidence} question={ins.question} />
           </div>
         ))}
         {(report.droppedUnverified ?? 0) > 0 && (
-          <p className="font-mono text-[11px] text-muted">
+          <p className="font-mono text-[13px] text-muted">
             {report.droppedUnverified} candidate finding(s) were left out because their numbers
             could not be matched to a computation on your data.
           </p>
         )}
         {insights.length === 0 && (
-          <p className="text-muted text-sm">No insights were generated for this dataset.</p>
+          <p className="text-muted text-base">No insights were generated for this dataset.</p>
         )}
       </div>
 
@@ -259,7 +255,7 @@ export default function AutoAnalyzeReport({
 
       {charts.length > 0 && (
         <>
-          <p className="font-mono text-[11px] text-muted tracking-widest mb-2">
+          <p className="font-mono text-[13px] text-muted tracking-widest mb-2">
             VISUALIZATIONS
           </p>
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
@@ -277,11 +273,11 @@ export default function AutoAnalyzeReport({
         </>
       )}
       {charts.length === 0 && report.chartsError && (
-        <div className="border border-yellow-900 bg-yellow-950/20 rounded-lg p-3">
-          <p className="font-mono text-[11px] text-yellow-500 tracking-widest mb-1">
+        <div className="border border-warn-border bg-warn-bg/20 rounded-lg p-3">
+          <p className="font-mono text-[13px] text-warn tracking-widest mb-1">
             VISUALIZATIONS UNAVAILABLE
           </p>
-          <p className="text-yellow-200/80 text-xs">{report.chartsError} Insights above are still valid — try running Auto-Analyze again for charts.</p>
+          <p className="text-warn-pale/80 text-sm">{report.chartsError} Insights above are still valid — try running Auto-Analyze again for charts.</p>
         </div>
       )}
     </div>

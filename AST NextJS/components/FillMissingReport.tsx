@@ -11,9 +11,9 @@ export default function FillMissingReport({
 }) {
   if (!report.success) {
     return (
-      <div className="border border-red-900 bg-red-950/30 rounded-lg p-4 mb-6">
-        <p className="font-mono text-xs text-red-400 mb-1">// FILL MISSING VALUES ERROR</p>
-        <p className="text-red-300 text-sm">{report.error ?? "Could not fill the missing values."}</p>
+      <div className="border border-danger-border bg-danger-bg/30 rounded-lg p-4 mb-6">
+        <p className="font-mono text-sm text-danger mb-1">// FILL MISSING VALUES ERROR</p>
+        <p className="text-danger-soft text-base">{report.error ?? "Could not fill the missing values."}</p>
       </div>
     );
   }
@@ -26,19 +26,19 @@ export default function FillMissingReport({
 
   return (
     <div className="border border-accent/40 rounded-lg bg-panel p-5 mb-6">
-      <p className="font-mono text-xs text-accent tracking-widest mb-3">// MISSING VALUES FILLED</p>
+      <p className="font-mono text-sm text-accent tracking-widest mb-3">// MISSING VALUES FILLED</p>
       <div className="flex items-baseline gap-2 mb-3">
         <p className="font-mono text-lg text-muted line-through opacity-60">{before.toLocaleString()}</p>
-        <span className="text-muted text-sm">→</span>
+        <span className="text-muted text-base">→</span>
         <p className={`font-mono text-xl font-bold ${after < before ? "text-accent" : "text-text"}`}>
           {after.toLocaleString()}
         </p>
-        <span className="font-mono text-[11px] text-muted tracking-widest">NULL VALUES</span>
+        <span className="font-mono text-[13px] text-muted tracking-widest">NULL VALUES</span>
       </div>
-      {report.message && <p className="font-mono text-xs text-text mb-3">{report.message}</p>}
+      {report.message && <p className="font-mono text-sm text-text mb-3">{report.message}</p>}
 
       {filled.length > 0 && (
-        <ul className="font-mono text-xs text-text flex flex-col gap-1 mb-3">
+        <ul className="font-mono text-sm text-text flex flex-col gap-1 mb-3">
           {filled.map((f, i) => (
             <li key={`${f.column}-${i}`}>
               ✓ {f.column}: {f.count.toLocaleString()} filled{" "}
@@ -56,8 +56,8 @@ export default function FillMissingReport({
 
       {skipped.length > 0 && (
         <>
-          <p className="font-mono text-[11px] text-muted tracking-widest mb-1">LEFT BLANK</p>
-          <ul className="font-mono text-xs text-[#FBBF24] flex flex-col gap-1">
+          <p className="font-mono text-[13px] text-muted tracking-widest mb-1">LEFT BLANK</p>
+          <ul className="font-mono text-sm text-action flex flex-col gap-1">
             {skipped.map((s, i) => (
               <li key={`${s.column}-${i}`}>
                 ⚠ {s.column}: {s.count.toLocaleString()} blank, {s.reason}
@@ -70,7 +70,7 @@ export default function FillMissingReport({
       {onFillUnknown && remainingText > 0 && (
         <button
           onClick={onFillUnknown}
-          className="mt-4 px-3 py-1.5 rounded-md border border-accent/40 text-accent font-mono text-xs"
+          className="mt-4 px-3 py-1.5 rounded-md border border-accent/40 text-accent font-mono text-sm"
         >
           Label the remaining {remainingText.toLocaleString()} text blanks &quot;Unknown&quot;
         </button>

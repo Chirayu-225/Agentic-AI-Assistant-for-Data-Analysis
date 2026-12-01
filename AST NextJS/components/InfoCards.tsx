@@ -12,8 +12,8 @@ export default function InfoCards({ steps }: { steps: Step[] }) {
       {steps.map((step) => (
         <div key={step.number} className="px-6 py-6 text-center">
           <p className="font-mono text-3xl font-bold text-accent mb-1">{step.number}</p>
-          <p className="font-mono text-xs text-muted tracking-widest mb-2">{step.label}</p>
-          <p className="text-sm text-text">{step.description}</p>
+          <p className="font-mono text-sm text-muted tracking-widest mb-2">{step.label}</p>
+          <p className="text-base text-text">{step.description}</p>
         </div>
       ))}
     </div>

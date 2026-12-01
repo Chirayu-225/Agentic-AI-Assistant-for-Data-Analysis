@@ -13,8 +13,8 @@ import type { PiiReport, DocumentPiiReport } from "@/lib/pythonClient";
  */
 
 const SEVERITY_STYLE: Record<string, string> = {
-  high: "text-red-400 border-red-900/60",
-  medium: "text-amber-400 border-amber-900/60",
+  high: "text-danger border-danger-border/60",
+  medium: "text-action border-warn-border/60",
   low: "text-muted border-border",
 };
 
@@ -28,14 +28,14 @@ export function TablePiiNotice({ report, compact = false }: { report: PiiReport;
   if (report.risk === "none" || report.flaggedColumns.length === 0) return null;
 
   return (
-    <div className={`border border-amber-900/60 bg-amber-950/20 rounded-lg ${compact ? "p-3" : "p-4"}`}>
-      {!compact && <p className="font-mono text-xs text-amber-400 tracking-widest mb-2">// PERSONAL DATA CHECK</p>}
-      <p className={`${compact ? "text-xs" : "text-sm"} text-text mb-3`}>{report.summary}</p>
+    <div className={`border border-warn-border/60 bg-warn-bg/20 rounded-lg ${compact ? "p-3" : "p-4"}`}>
+      {!compact && <p className="font-mono text-sm text-action tracking-widest mb-2">// PERSONAL DATA CHECK</p>}
+      <p className={`${compact ? "text-sm" : "text-base"} text-text mb-3`}>{report.summary}</p>
       <div className="flex flex-col divide-y divide-border/50">
         {report.flaggedColumns.map((col) => {
           const found = Object.entries(col.categories).map(([label, info]) => `${labelText(label)} (${info.pct}%)`);
           return (
-            <div key={col.column} className="flex flex-wrap items-center justify-between gap-2 py-1.5 font-mono text-xs">
+            <div key={col.column} className="flex flex-wrap items-center justify-between gap-2 py-1.5 font-mono text-sm">
               <span className="text-accent">{col.column}</span>
               <span className="flex flex-wrap items-center gap-2">
                 {found.length > 0 && <span className="text-muted">{found.join(", ")}</span>}
@@ -50,7 +50,7 @@ export function TablePiiNotice({ report, compact = false }: { report: PiiReport;
           );
         })}
       </div>
-      <p className="text-muted text-[11px] mt-3">
+      <p className="text-muted text-[13px] mt-3">
         Your data is never altered. Emails, phone numbers, card and ID numbers are masked in everything sent to the
         AI model, and withheld columns are not sent at all.
       </p>
@@ -62,7 +62,7 @@ export function DocumentPiiNotice({ report }: { report: DocumentPiiReport }) {
   if (report.risk === "none" || report.totalFound === 0) {
     // Still worth one quiet line: the user should know the check ran, and what it can't see.
     return (
-      <p className="font-mono text-[11px] text-muted">
+      <p className="font-mono text-[13px] text-muted">
         ✓ Personal data check: no emails, phone numbers, card or ID numbers found.
         {!report.namesDetected && " Person names are not checked."}
         {report.truncated && ` Only the first ${report.scannedChars.toLocaleString()} characters were checked.`}
@@ -72,15 +72,15 @@ export function DocumentPiiNotice({ report }: { report: DocumentPiiReport }) {
 
   const style = report.risk === "high" ? SEVERITY_STYLE.high : SEVERITY_STYLE.medium;
   return (
-    <div className="border border-amber-900/60 bg-amber-950/20 rounded-lg p-4">
+    <div className="border border-warn-border/60 bg-warn-bg/20 rounded-lg p-4">
       <div className="flex items-center justify-between gap-2 mb-2">
-        <p className="font-mono text-xs text-amber-400 tracking-widest">// PERSONAL DATA CHECK</p>
-        <span className={`font-mono text-xs border rounded px-1.5 py-0.5 ${style}`}>{report.risk}</span>
+        <p className="font-mono text-sm text-action tracking-widest">// PERSONAL DATA CHECK</p>
+        <span className={`font-mono text-sm border rounded px-1.5 py-0.5 ${style}`}>{report.risk}</span>
       </div>
-      <p className="text-sm text-text mb-3">{report.summary}</p>
+      <p className="text-base text-text mb-3">{report.summary}</p>
       <div className="flex flex-col divide-y divide-border/50">
         {Object.entries(report.categories).map(([label, info]) => (
-          <div key={label} className="flex flex-wrap items-center justify-between gap-2 py-1.5 font-mono text-xs">
+          <div key={label} className="flex flex-wrap items-center justify-between gap-2 py-1.5 font-mono text-sm">
             <span className="text-accent">
               {labelText(label)} <span className="text-muted">× {info.count}</span>
             </span>
@@ -90,7 +90,7 @@ export function DocumentPiiNotice({ report }: { report: DocumentPiiReport }) {
           </div>
         ))}
       </div>
-      <p className="text-muted text-[11px] mt-3">
+      <p className="text-muted text-[13px] mt-3">
         Examples are masked on purpose. The document is never altered; these values are replaced with placeholders
         in every passage sent to the AI model and in the sources shown with answers.
       </p>
