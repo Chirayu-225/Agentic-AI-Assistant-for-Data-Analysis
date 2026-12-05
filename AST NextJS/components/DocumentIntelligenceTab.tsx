@@ -175,7 +175,7 @@ export default function DocumentIntelligenceTab({
                       filename: `${table.title.replace(/[^a-z0-9]+/gi, "_")}.csv`,
                     })
                   }
-                  className="px-3 py-1.5 rounded-md bg-accent text-base font-mono text-[13px] font-semibold shrink-0"
+                  className="px-3 py-1.5 rounded-md bg-accent text-canvas font-mono text-[13px] font-semibold shrink-0"
                 >
                   Analyze as Data →
                 </button>

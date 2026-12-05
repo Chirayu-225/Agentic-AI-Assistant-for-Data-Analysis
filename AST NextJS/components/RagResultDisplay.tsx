@@ -18,7 +18,7 @@ function Sources({ sources }: { sources: RagSource[] }) {
       </p>
       <div className="flex flex-col gap-2">
         {sources.map((s) => (
-          <details key={s.passage} className="border border-border rounded-md bg-base px-3 py-2">
+          <details key={s.passage} className="border border-border rounded-md bg-canvas px-3 py-2">
             <summary className="font-mono text-sm text-accent cursor-pointer">
               Passage {s.passage}
               <span className="text-muted"> — {s.text.slice(0, 90)}{s.text.length > 90 ? "…" : ""}</span>

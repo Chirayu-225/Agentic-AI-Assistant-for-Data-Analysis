@@ -59,7 +59,7 @@ function defaultAliasFromFilename(filename: string): string {
 function RelationshipMap({ rel, notes }: { rel?: TableRelationships; notes?: string[] }) {
   if (!rel && !(notes && notes.length)) return null;
   return (
-    <div className="border border-border rounded-md bg-base p-3 mb-3 font-mono text-sm flex flex-col gap-1.5">
+    <div className="border border-border rounded-md bg-canvas p-3 mb-3 font-mono text-sm flex flex-col gap-1.5">
       <p className="text-xs text-muted tracking-widest">HOW THE TABLES CONNECT</p>
       {rel?.links.map((l, i) => (
         <div key={i}>
@@ -234,7 +234,7 @@ export default function MultiTableTab() {
                   type="text"
                   value={d.alias}
                   onChange={(e) => updateAlias(i, e.target.value)}
-                  className="bg-base border border-border rounded px-2 py-1 font-mono text-sm text-accent w-32"
+                  className="bg-canvas border border-border rounded px-2 py-1 font-mono text-sm text-accent w-32"
                 />
                 <span className="font-mono text-[13px] text-text truncate flex-1">
                   {d.filename}
@@ -284,12 +284,12 @@ export default function MultiTableTab() {
               onKeyDown={(e) => e.key === "Enter" && handleRunQuery()}
               disabled={running}
               placeholder={`e.g. "top 5 ${datasets[0]?.alias ?? "rows"} joined with ${datasets[1]?.alias ?? "the other table"} by shared key"`}
-              className="flex-1 bg-base border border-border rounded-md px-3 py-2 font-mono text-sm text-text placeholder:text-muted focus:outline-none focus:border-accent disabled:opacity-50"
+              className="flex-1 bg-canvas border border-border rounded-md px-3 py-2 font-mono text-sm text-text placeholder:text-muted focus:outline-none focus:border-accent disabled:opacity-50"
             />
             <button
               onClick={handleRunQuery}
               disabled={running || !query.trim() || duplicateAliases.length > 0}
-              className="px-4 py-2 rounded-md bg-accent text-base font-mono text-sm font-semibold disabled:opacity-40 shrink-0"
+              className="px-4 py-2 rounded-md bg-accent text-canvas font-mono text-sm font-semibold disabled:opacity-40 shrink-0"
             >
               {running ? "Running..." : "Run Query"}
             </button>

@@ -46,7 +46,7 @@ export default function ShowWork({
         {open ? "▾" : "▸"} {label}
       </button>
       {open && (
-        <div className="mt-2 border border-border rounded-md bg-base p-3 flex flex-col gap-3">
+        <div className="mt-2 border border-border rounded-md bg-canvas p-3 flex flex-col gap-3">
           {question && (
             <p className="font-mono text-[13px] text-muted">
               QUESTION ASKED OF THE DATA: <span className="text-text">{question}</span>

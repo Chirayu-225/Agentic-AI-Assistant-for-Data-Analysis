@@ -13,7 +13,7 @@
 :root,
 html.dark {
   color-scheme: dark;
-  --c-base: 10 13 20;          /* #0A0D14 */
+  --c-canvas: 10 13 20;          /* #0A0D14 */
   --c-panel: 17 21 31;         /* #11151F */
   --c-panel-2: 22 27 39;       /* #161B27  chart plot area */
   --c-border: 36 43 61;        /* #242B3D */
@@ -37,7 +37,7 @@ html.dark {
 
 html.light {
   color-scheme: light;
-  --c-base: 246 247 250;       /* page background */
+  --c-canvas: 246 247 250;       /* page background */
   --c-panel: 255 255 255;      /* cards */
   --c-panel-2: 248 250 252;    /* chart plot area */
   --c-border: 217 222 231;
@@ -60,7 +60,7 @@ html.light {
 }
 
 body {
-  background-color: rgb(var(--c-base));
+  background-color: rgb(var(--c-canvas));
   color: rgb(var(--c-text));
   transition: background-color 0.2s ease, color 0.2s ease;
 }

@@ -102,7 +102,7 @@ export default function FileUpload({
           type="button"
           onClick={() => inputRef.current?.click()}
           className="flex items-center gap-2 px-3 py-2 rounded-md border border-border
-                     bg-base text-accent font-mono text-sm hover:bg-border transition-colors"
+                     bg-canvas text-accent font-mono text-sm hover:bg-border transition-colors"
         >
           <span aria-hidden>↑</span> Upload
         </button>
@@ -128,7 +128,7 @@ export default function FileUpload({
         onChange={handleFileChange}
         className="block w-full text-base text-text file:mr-4 file:py-2 file:px-4
                    file:rounded-md file:border file:border-border
-                   file:bg-base file:text-accent file:font-mono
+                   file:bg-canvas file:text-accent file:font-mono
                    hover:file:bg-border"
       />
       {progress !== null && (

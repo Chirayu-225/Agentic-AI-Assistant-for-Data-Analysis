@@ -124,7 +124,7 @@ function AgentFillSection({
                     <div className="flex flex-wrap items-center gap-2">
                       <button
                         onClick={() => onChoose(q.column, "unknown")}
-                        className="px-3 py-1.5 rounded-md bg-accent text-base font-mono text-sm font-semibold"
+                        className="px-3 py-1.5 rounded-md bg-accent text-canvas font-mono text-sm font-semibold"
                       >
                         Fill with &quot;Unknown&quot;
                       </button>
@@ -233,7 +233,7 @@ function ScaleReviewSection({
                 <div className="flex flex-wrap items-center gap-2 mt-2">
                   <button
                     onClick={() => onChoose(it.column, "fix")}
-                    className="px-3 py-1.5 rounded-md bg-accent text-base font-mono text-sm font-semibold"
+                    className="px-3 py-1.5 rounded-md bg-accent text-canvas font-mono text-sm font-semibold"
                   >
                     Divide by 1000
                   </button>

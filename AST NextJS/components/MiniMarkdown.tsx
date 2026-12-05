@@ -7,7 +7,7 @@ function Runs({ inline }: { inline: Inline[] }) {
     <>
       {inline.map((r, i) =>
         r.code ? (
-          <code key={i} className="font-mono text-[0.9em] bg-base px-1 rounded">{r.text}</code>
+          <code key={i} className="font-mono text-[0.9em] bg-canvas px-1 rounded">{r.text}</code>
         ) : r.bold ? (
           <strong key={i} className="text-text font-semibold">{r.text}</strong>
         ) : (

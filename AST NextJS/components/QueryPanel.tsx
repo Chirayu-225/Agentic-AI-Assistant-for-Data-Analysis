@@ -35,14 +35,14 @@ export default function QueryPanel({
           placeholder={
             disabled ? "Upload a CSV first..." : "Ask a question about your data..."
           }
-          className="flex-1 bg-base border border-border rounded-md px-4 py-2
+          className="flex-1 bg-canvas border border-border rounded-md px-4 py-2
                      text-text placeholder:text-muted focus:outline-none
                      focus:border-accent disabled:opacity-50"
         />
         <button
           type="submit"
           disabled={disabled || !query.trim()}
-          className="px-5 py-2 rounded-md bg-accent text-base font-mono font-semibold
+          className="px-5 py-2 rounded-md bg-accent text-canvas font-mono font-semibold
                      disabled:opacity-40 disabled:cursor-not-allowed"
         >
           Run

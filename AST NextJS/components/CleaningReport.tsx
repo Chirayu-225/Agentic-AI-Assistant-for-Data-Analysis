@@ -77,7 +77,7 @@ export default function CleaningReport({ report, live }: { report: CleanResponse
       )}
 
       {live && live.events.length > 0 && (
-        <div className="mb-5 border border-accent/30 rounded-md bg-base px-4 py-3">
+        <div className="mb-5 border border-accent/30 rounded-md bg-canvas px-4 py-3">
           <p className="font-mono text-[13px] text-accent tracking-widest mb-2">AFTER YOUR CHOICES</p>
           <div className="flex flex-col gap-1 font-mono text-sm text-text">
             {live.events.map((e, i) => (

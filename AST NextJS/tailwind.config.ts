@@ -12,7 +12,7 @@ const config: Config = {
   theme: {
     extend: {
       colors: {
-        base: v("base"),
+        canvas: v("canvas"),
         panel: v("panel"),
         "panel-2": v("panel-2"),
         border: v("border"),

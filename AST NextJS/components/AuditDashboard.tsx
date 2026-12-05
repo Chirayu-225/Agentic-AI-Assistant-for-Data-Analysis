@@ -20,7 +20,7 @@ const ACTION_STYLE: Record<string, string> = {
 
 function Tile({ label, value, bad }: { label: string; value: number | string; bad?: boolean }) {
   return (
-    <div className={`border rounded-md p-3 ${bad ? "border-danger-edge bg-danger-bg/30" : "border-border bg-base"}`}>
+    <div className={`border rounded-md p-3 ${bad ? "border-danger-edge bg-danger-bg/30" : "border-border bg-canvas"}`}>
       <p className={`font-mono text-xl font-bold ${bad ? "text-danger" : "text-text"}`}>
         {typeof value === "number" ? value.toLocaleString() : value}
       </p>
@@ -226,7 +226,7 @@ export default function AuditDashboard({
           )}
 
           {dups && dups.groups > 0 && (
-            <div className="border border-border rounded-md p-3 mb-4 bg-base">
+            <div className="border border-border rounded-md p-3 mb-4 bg-canvas">
               <p className="font-mono text-sm text-text mb-1">
                 {dups.extra.toLocaleString()} exact copy row{dups.extra === 1 ? "" : "s"} in {dups.groups.toLocaleString()} group
                 {dups.groups === 1 ? "" : "s"} — kept for now.
@@ -246,7 +246,7 @@ export default function AuditDashboard({
                 <button
                   onClick={removeDupes}
                   disabled={dupBusy}
-                  className="px-3 py-1 rounded bg-accent text-base font-mono text-sm font-semibold disabled:opacity-50"
+                  className="px-3 py-1 rounded bg-accent text-canvas font-mono text-sm font-semibold disabled:opacity-50"
                 >
                   {dupBusy ? "Removing…" : `Remove ${dups.extra.toLocaleString()} duplicate rows`}
                 </button>
@@ -270,7 +270,7 @@ export default function AuditDashboard({
                 {summary.byRule.map((r, i) => (
                   <tr
                     key={i}
-                    className="border-t border-border cursor-pointer hover:bg-base"
+                    className="border-t border-border cursor-pointer hover:bg-canvas"
                     onClick={() => {
                       setRule(r.rule);
                       setColumn(r.column ?? "");
@@ -290,7 +290,7 @@ export default function AuditDashboard({
           </div>
 
           <div className="flex flex-wrap gap-2 mb-3">
-            <select value={action} onChange={(e) => setAction(e.target.value)} className="bg-base border border-border rounded px-2 py-1 font-mono text-sm">
+            <select value={action} onChange={(e) => setAction(e.target.value)} className="bg-canvas border border-border rounded px-2 py-1 font-mono text-sm">
               <option value="">all actions</option>
               {ACTIONS.map((a) => (
                 <option key={a} value={a}>
@@ -298,7 +298,7 @@ export default function AuditDashboard({
                 </option>
               ))}
             </select>
-            <select value={rule} onChange={(e) => setRule(e.target.value)} className="bg-base border border-border rounded px-2 py-1 font-mono text-sm">
+            <select value={rule} onChange={(e) => setRule(e.target.value)} className="bg-canvas border border-border rounded px-2 py-1 font-mono text-sm">
               <option value="">all fixes</option>
               {rules.map((r) => (
                 <option key={r} value={r}>
@@ -306,7 +306,7 @@ export default function AuditDashboard({
                 </option>
               ))}
             </select>
-            <select value={column} onChange={(e) => setColumn(e.target.value)} className="bg-base border border-border rounded px-2 py-1 font-mono text-sm">
+            <select value={column} onChange={(e) => setColumn(e.target.value)} className="bg-canvas border border-border rounded px-2 py-1 font-mono text-sm">
               <option value="">all columns</option>
               {columns.map((c) => (
                 <option key={c} value={c}>
@@ -318,7 +318,7 @@ export default function AuditDashboard({
               value={q}
               onChange={(e) => setQ(e.target.value)}
               placeholder="search a value or row id"
-              className="bg-base border border-border rounded px-2 py-1 font-mono text-sm flex-1 min-w-[160px]"
+              className="bg-canvas border border-border rounded px-2 py-1 font-mono text-sm flex-1 min-w-[160px]"
             />
             {(action || rule || column || q) && (
               <button

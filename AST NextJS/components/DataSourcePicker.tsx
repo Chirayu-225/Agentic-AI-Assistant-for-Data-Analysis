@@ -34,10 +34,10 @@ const ENGINES: Record<Engine, {
 };
 
 const inputCls =
-  "w-full bg-base border border-border rounded-md px-3 py-2 font-mono text-sm text-text placeholder:text-muted focus:outline-none focus:border-accent disabled:opacity-50";
+  "w-full bg-canvas border border-border rounded-md px-3 py-2 font-mono text-sm text-text placeholder:text-muted focus:outline-none focus:border-accent disabled:opacity-50";
 const labelCls = "font-mono text-xs text-muted tracking-widest mb-1 block";
 const buttonCls =
-  "px-4 py-2 rounded-md bg-accent text-base font-mono text-sm font-semibold disabled:opacity-40";
+  "px-4 py-2 rounded-md bg-accent text-canvas font-mono text-sm font-semibold disabled:opacity-40";
 
 /** Where a dataset comes from: a local file, a Google Drive link, or a PostgreSQL / MySQL table.
  * Whatever the source, the backend stores it and hands back the same {url, filename} an upload

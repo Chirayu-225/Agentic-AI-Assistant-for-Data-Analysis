@@ -129,12 +129,12 @@ function FollowUpSection({
           onKeyDown={(e) => e.key === "Enter" && handleAsk()}
           disabled={asking}
           placeholder="Ask about an insight or recommended action..."
-          className="flex-1 bg-base border border-border rounded-md px-3 py-2 font-mono text-sm text-text placeholder:text-muted focus:outline-none focus:border-accent disabled:opacity-50"
+          className="flex-1 bg-canvas border border-border rounded-md px-3 py-2 font-mono text-sm text-text placeholder:text-muted focus:outline-none focus:border-accent disabled:opacity-50"
         />
         <button
           onClick={handleAsk}
           disabled={asking || !question.trim()}
-          className="px-4 py-2 rounded-md bg-accent text-base font-mono text-sm font-semibold disabled:opacity-40"
+          className="px-4 py-2 rounded-md bg-accent text-canvas font-mono text-sm font-semibold disabled:opacity-40"
         >
           {asking ? "Asking..." : "Ask"}
         </button>

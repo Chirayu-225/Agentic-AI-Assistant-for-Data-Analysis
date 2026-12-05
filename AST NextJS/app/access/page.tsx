@@ -54,12 +54,12 @@ function AccessForm() {
         onChange={(e) => setCode(e.target.value)}
         placeholder="Access code"
         aria-label="Access code"
-        className="w-full bg-base border border-border rounded-md px-3 py-2 font-mono text-base text-text placeholder:text-muted focus:outline-none focus:border-accent mb-3"
+        className="w-full bg-canvas border border-border rounded-md px-3 py-2 font-mono text-base text-text placeholder:text-muted focus:outline-none focus:border-accent mb-3"
       />
       <button
         type="submit"
         disabled={checking || !code.trim()}
-        className="w-full px-4 py-2 rounded-md bg-accent text-base font-mono text-base font-semibold disabled:opacity-40"
+        className="w-full px-4 py-2 rounded-md bg-accent text-canvas font-mono text-base font-semibold disabled:opacity-40"
       >
         {checking ? "Checking..." : "Enter"}
       </button>

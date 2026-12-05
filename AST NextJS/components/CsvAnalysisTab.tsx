@@ -373,7 +373,7 @@ export default function CsvAnalysisTab({ file }: { file: UploadedFile | null }) 
               <div className="flex gap-3">
                 <button
                   onClick={handleConfirmClean}
-                  className="px-4 py-2 rounded-md bg-accent text-base font-mono text-base font-semibold"
+                  className="px-4 py-2 rounded-md bg-accent text-canvas font-mono text-base font-semibold"
                 >
                   Review cleaning
                 </button>
@@ -414,7 +414,7 @@ export default function CsvAnalysisTab({ file }: { file: UploadedFile | null }) 
               </p>
               <button
                 onClick={handleRunAgent}
-                className="px-4 py-2 rounded-md bg-accent text-base font-mono text-base font-semibold"
+                className="px-4 py-2 rounded-md bg-accent text-canvas font-mono text-base font-semibold"
               >
                 Run Data Quality Agent
               </button>
@@ -467,7 +467,7 @@ export default function CsvAnalysisTab({ file }: { file: UploadedFile | null }) 
               </p>
               <button
                 onClick={handleRunAutoAnalyze}
-                className="px-4 py-2 rounded-md bg-accent text-base font-mono text-base font-semibold"
+                className="px-4 py-2 rounded-md bg-accent text-canvas font-mono text-base font-semibold"
               >
                 Run Auto-Analyze
               </button>
