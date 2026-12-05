@@ -41,7 +41,7 @@ html.light {
   --c-panel: 255 255 255;      /* cards */
   --c-panel-2: 248 250 252;    /* chart plot area */
   --c-border: 217 222 231;
-  --c-accent: 13 148 136;      /* teal-600: same hue, readable on white */
+  --c-accent: 17 94 89;        /* teal-800: same hue, 4.5:1 on light even at 80% opacity */
   --c-text: 26 31 43;
   --c-muted: 64 73 92;         /* darker slate: clear on white */
   --c-finding: 79 70 229;      /* indigo-600 */
