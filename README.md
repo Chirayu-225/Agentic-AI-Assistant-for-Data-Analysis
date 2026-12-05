@@ -20,15 +20,50 @@ Ask plain-English questions about a spreadsheet and get numbers you can check. T
 
 ---
 
+## Screenshots
+
+All screenshots use the sample file `AST 2.0/eval_data/sample_sales.csv`.
+
+<img src="docs/screenshots/01-home.png" width="900" alt="Home page with upload sidebar and tabs">
+
+*The home page: load a spreadsheet from the sidebar, then ask about it.*
+
+<img src="docs/screenshots/02-upload-profile.png" width="900" alt="Dataset profile after upload">
+
+*After upload you see row and column counts, a preview and each column's type.*
+
+<img src="docs/screenshots/03-answer.png" width="900" alt="Answer to a revenue by region question with its verification label">
+
+*A plain-English question, answered with a note saying how the numbers were checked.*
+
+<img src="docs/screenshots/04-how-computed.png" width="900" alt="How this was computed panel showing the SQL">
+
+*Open "How this was computed" to see the exact code that produced the answer.*
+
+<img src="docs/screenshots/05-auto-analyze.png" width="900" alt="Auto-Analyze verified findings and charts">
+
+*Auto-Analyze lists findings whose numbers were checked, with supporting charts.*
+
+<img src="docs/screenshots/06-cleaning-audit.png" width="900" alt="Cleaning report and audit trail">
+
+*The cleaning report and audit trail account for every change made to your data.*
+
+<img src="docs/screenshots/07-light-mode.png" width="900" alt="Answer view in light mode">
+
+*The same answer in light mode.*
+
+---
+
 ## Contents
-1. [Design: five hazards and their controls](#design-five-hazards-and-their-controls)
-2. [Features](#features)
-3. [Architecture](#architecture)
-4. [Getting started (Windows)](#getting-started-windows)
-5. [Configuration](#configuration)
-6. [Testing and evaluation](#testing-and-evaluation)
-7. [API](#api)
-8. [Known limitations](#known-limitations)
+1. [Screenshots](#screenshots)
+2. [Design: five hazards and their controls](#design-five-hazards-and-their-controls)
+3. [Features](#features)
+4. [Architecture](#architecture)
+5. [Getting started (Windows)](#getting-started-windows)
+6. [Configuration](#configuration)
+7. [Testing and evaluation](#testing-and-evaluation)
+8. [API](#api)
+9. [Known limitations](#known-limitations)
 
 ---
 
