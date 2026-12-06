@@ -1,0 +1,60 @@
+"""
+test_frontend_timeouts.py - the web app must not give up on a model-backed route before the Python service's own
+request budget for it runs out; otherwise the user sees a generic client abort instead of the plain message.
+
+Run from the "AST 2.0" folder:   python -m tests.llm.test_frontend_timeouts
+"""
+import os
+import re
+
+from llm import resilience as rs
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+TS = os.path.normpath(os.path.join(HERE, "..", "..", "..", "AST NextJS", "lib", "pythonClient.ts"))
+
+FAIL = []
+
+
+def check(label, cond, detail=""):
+    print(f"[{'OK' if cond else 'FAIL'}] {label}" + (f" - {detail}" if detail and not cond else ""))
+    if not cond:
+        FAIL.append(label)
+
+
+def main():
+    if not os.path.exists(TS):
+        print("SKIP - the web app is not next to the Python service in this checkout")
+        return
+    src = open(TS, encoding="utf-8").read()
+
+    def num(name):
+        m = re.search(rf"const {name}\s*=\s*([\d_]+)", src)
+        return int(m.group(1).replace("_", "")) if m else None
+
+    # Route -> (frontend timeout constant used by that route, backend budget kind)
+    routes = {
+        "/analyze": ("MODEL_TIMEOUT_MS", "default"),
+        "/rag/query": ("MODEL_TIMEOUT_MS", "default"),
+        "/rag/insights": ("MODEL_TIMEOUT_MS", "default"),
+        "/auto-analyze/follow-up": ("MODEL_TIMEOUT_MS", "default"),
+        "/multi-table/query": ("MODEL_TIMEOUT_MS", "default"),
+        "/clean/agent": ("CLEAN_AGENT_MODEL_TIMEOUT_MS", "cleaning_agent"),
+        "/auto-analyze": ("AUTO_ANALYZE_MODEL_TIMEOUT_MS", "auto_analyze"),
+    }
+    for route, (const, kind) in routes.items():
+        front = num(const)
+        back = rs.default_request_seconds(kind) * 1000
+        check(f"{route}: frontend waits longer than the {kind} backend budget ({back/1000:.0f} s)",
+              front is not None and back < front <= back + 30_000, f"{const}={front}")
+
+    # Each route really passes (directly or through a named constant) one of those timeouts.
+    for route in routes:
+        m = re.search(rf'callPythonService<\w+>\("{re.escape(route)}",\s*req,\s*(\w+)\)', src)
+        check(f"{route}: call passes an explicit timeout", bool(m), "no timeout argument")
+
+    print("\n" + ("DONE - all passed" if not FAIL else f"DONE - {len(FAIL)} FAILURE(S): {FAIL}"))
+    raise SystemExit(1 if FAIL else 0)
+
+
+if __name__ == "__main__":
+    main()

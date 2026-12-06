@@ -53,6 +53,14 @@ const FETCH_TIMEOUT_MS = 35_000;
 // actually meant: our own client-side abort firing, not a Python error.
 const INDEX_TIMEOUT_MS = 90_000;
 
+// Every route that calls a language model gets a little more time than the Python service's own request
+// budget for it (REQUEST_DEADLINE_S 120 s, CLEANING_AGENT_DEADLINE_S 180 s, AUTO_ANALYZE_DEADLINE_S 300 s),
+// so the backend gives up first and the user sees its plain message instead of a generic client abort.
+// Keep these about 10 s above the backend numbers if those are changed.
+const MODEL_TIMEOUT_MS = 130_000;
+const CLEAN_AGENT_MODEL_TIMEOUT_MS = 190_000;
+const AUTO_ANALYZE_MODEL_TIMEOUT_MS = 310_000;
+
 export interface AnalyzeRequest {
   fileUrl: string; // "local://<id>" from /api/upload (or any http(s) URL) — the Python service loads the file from here
   filename: string;
@@ -365,7 +373,7 @@ export async function uploadToPython(
 }
 
 export function analyzeCsv(req: AnalyzeRequest): Promise<AnalyzeResponse> {
-  return callPythonService<AnalyzeResponse>("/analyze", req);
+  return callPythonService<AnalyzeResponse>("/analyze", req, MODEL_TIMEOUT_MS);
 }
 
 export function indexDocument(req: RagIndexRequest): Promise<RagIndexResponse> {
@@ -377,11 +385,11 @@ export function scanPii(req: PiiScanRequest): Promise<PiiScanResponse> {
 }
 
 export function queryDocument(req: RagQueryRequest): Promise<RagQueryResponse> {
-  return callPythonService<RagQueryResponse>("/rag/query", req);
+  return callPythonService<RagQueryResponse>("/rag/query", req, MODEL_TIMEOUT_MS);
 }
 
 export function getDocumentInsights(req: RagInsightsRequest): Promise<RagInsightsResponse> {
-  return callPythonService<RagInsightsResponse>("/rag/insights", req);
+  return callPythonService<RagInsightsResponse>("/rag/insights", req, MODEL_TIMEOUT_MS);
 }
 
 // /profile and /clean both do real work before any LLM call: read_tabular_file()
@@ -676,7 +684,7 @@ export function removeDuplicates(req: { fileUrl: string; filename: string; sessi
 // sandbox timeout) with headroom, same order of magnitude as this app's
 // other worst-case budget (FETCH_TIMEOUT_SECONDS on the Python side is
 // already 120s for exactly this class of large-file cost).
-const CLEAN_AGENT_TIMEOUT_MS = 120_000;
+const CLEAN_AGENT_TIMEOUT_MS = CLEAN_AGENT_MODEL_TIMEOUT_MS;
 
 export function runCleaningAgent(req: CleanAgentRequest): Promise<CleanAgentResponse> {
   return callPythonService<CleanAgentResponse>("/clean/agent", req, CLEAN_AGENT_TIMEOUT_MS);
@@ -723,7 +731,7 @@ export interface AutoAnalyzeResponse {
 // chart plan, then up to 3 more LLM calls + sandboxed execs (one per
 // chart), all sequential. Give it more room than the cleaning agent's
 // single LLM call + single sandbox exec.
-const AUTO_ANALYZE_TIMEOUT_MS = 75_000;
+const AUTO_ANALYZE_TIMEOUT_MS = AUTO_ANALYZE_MODEL_TIMEOUT_MS;
 
 export function runAutoAnalyze(req: AutoAnalyzeRequest): Promise<AutoAnalyzeResponse> {
   return callPythonService<AutoAnalyzeResponse>("/auto-analyze", req, AUTO_ANALYZE_TIMEOUT_MS);
@@ -769,7 +777,7 @@ export interface FollowUpResponse {
 // file's own read cost. 90s gives room for the read plus that full
 // LLM/sandbox chain, mirroring the /clean/agent fix above for the
 // same reason.
-const FOLLOWUP_TIMEOUT_MS = 90_000;
+const FOLLOWUP_TIMEOUT_MS = MODEL_TIMEOUT_MS;
 
 export function askFollowUp(req: FollowUpRequest): Promise<FollowUpResponse> {
   return callPythonService<FollowUpResponse>("/auto-analyze/follow-up", req, FOLLOWUP_TIMEOUT_MS);
@@ -832,7 +840,7 @@ export interface MultiTableQueryResponse {
 // 45s was sized like the other endpoints were, without that cost in
 // mind. Matching the other fixes' order of magnitude rather than
 // waiting for this to also 502 in the field.
-const MULTI_TABLE_TIMEOUT_MS = 90_000;
+const MULTI_TABLE_TIMEOUT_MS = MODEL_TIMEOUT_MS;
 
 export function runMultiTableQuery(req: MultiTableQueryRequest): Promise<MultiTableQueryResponse> {
   return callPythonService<MultiTableQueryResponse>("/multi-table/query", req, MULTI_TABLE_TIMEOUT_MS);
