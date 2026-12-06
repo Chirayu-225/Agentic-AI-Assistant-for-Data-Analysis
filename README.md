@@ -125,7 +125,7 @@ Every answer has a **"How this was computed"** panel with the exact plan, SQL or
 - **Tamper-evident audit log**: JSONL chained with SHA-256; stores no request bodies, prompts or data values.
 - **Rate limits** per session and per IP, upload size caps, a daily model-call budget, and an **access code** gate in the web app.
 - **Versioned datasets** (optional, PostgreSQL or SQLite): every upload and cleaned table is stored as a numbered, SHA-256-addressed version with its parent; every answer records which version it was computed from.
-- **Resilience**: a circuit breaker per provider (opens after 3 failures in a row, 60 s cooldown, one trial call), automatic failover from Groq to Gemini, and one deadline per request (120 s) that caps every model call. Answers from the second provider are flagged `llmFallbackUsed`.
+- **Resilience**: a circuit breaker per provider (opens after 3 failures in a row, 60 s cooldown, one trial call), automatic failover from Groq to Gemini, and one time budget per request that caps every model call (120 s; 180 s for the cleaning agent, 300 s for Auto-Analyze). The backup call gets one short retry on a 502/503/504 or a 429 that asks for a brief wait, never more. Error messages name the real cause for each provider in plain words and never include raw HTTP text. Every model-backed endpoint marks an answer from the second provider with `llmFallbackUsed`, and the web app shows "Answered by the backup model, so this may be slower or less detailed". Backup calls count against the daily cap like any other.
 
 ---
 
@@ -223,7 +223,9 @@ All settings are environment variables in `AST 2.0\.env` (see `.env.example`).
 | `FALLBACK_LLM_BASE_URL`, `FALLBACK_LLM_API_KEY`, `FALLBACK_CODE_MODEL`, `FALLBACK_CHAT_MODEL` | unset | Any OpenAI-compatible second provider; wins over the Gemini preset |
 | `LLM_BREAKER_FAILURES` / `LLM_BREAKER_COOLDOWN_S` | 3 / 60 | Circuit breaker |
 | `REQUEST_DEADLINE_S` | 120 | Time budget per request across all model calls |
-| `LLM_DAILY_CALL_LIMIT` | 400 | Model calls per day before refusing |
+| `CLEANING_AGENT_DEADLINE_S` / `AUTO_ANALYZE_DEADLINE_S` | 180 / 300 | Time budget for the two requests that make several model calls in a row |
+| `FALLBACK_TIMEOUT_S` | 60 | Longest one backup-provider call may take (always cut down to what the request has left) |
+| `LLM_DAILY_CALL_LIMIT` | 400 | Model calls per day (both providers together) before refusing |
 | `AST_QUERY_PLAN` | 1 | `0` turns off the typed-plan route |
 | `DATABASE_URL` / `AST_DATASET_DB` | unset | Versioned dataset store: PostgreSQL URL, or a SQLite file path |
 | `DATASET_STORE_MAX_MB` | 50 | Largest table stored as a version |
@@ -311,7 +313,7 @@ All routes are `POST` unless noted, take JSON, and require the `X-Service-Secret
 | `/multi-table/query` | Question across several aliased datasets |
 | `/rag/index`, `/rag/query`, `/rag/insights` | Document indexing, cited Q&A, key insights |
 | `GET /health` | Liveness |
-| `GET /admin/stats` | Cache hit rates, limiter counters, audit-chain status, circuit breakers, dataset store status |
+| `GET /admin/stats` | Cache hit rates, limiter counters, audit-chain status, circuit breakers, model calls today and how many the backup answered or failed, dataset store status |
 
 ---
 
