@@ -275,7 +275,12 @@ export default function AutoAnalyzeReport({
           </div>
         </>
       )}
-      {charts.length === 0 && report.chartsError && (
+      {report.timedOut && report.chartsError && (
+        <p role="status" className="font-mono text-[13px] text-warn border border-warn-border bg-warn-bg/20 rounded-lg px-3 py-2 mt-4">
+          {report.chartsError}
+        </p>
+      )}
+      {charts.length === 0 && report.chartsError && !report.timedOut && (
         <div className="border border-warn-border bg-warn-bg/20 rounded-lg p-3">
           <p className="font-mono text-[13px] text-warn tracking-widest mb-1">
             VISUALIZATIONS UNAVAILABLE

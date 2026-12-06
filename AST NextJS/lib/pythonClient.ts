@@ -723,6 +723,7 @@ export interface AutoAnalyzeResponse {
   droppedUnverified?: number;
   charts?: AutoAnalyzeChart[];
   chartsError?: string | null;
+  timedOut?: boolean; // the request ran out of time part-way: what finished is returned, chartsError says how far it got
   error?: string;
   llmFallbackUsed?: boolean;
 }

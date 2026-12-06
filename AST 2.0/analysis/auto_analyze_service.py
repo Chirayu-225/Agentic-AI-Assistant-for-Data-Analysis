@@ -42,6 +42,7 @@ import pandas as pd
 
 from data_cleaning.cleaning import rule_based_clean
 from storage.cache_layer import cached_rule_clean
+from llm.resilience import DeadlineExceeded
 from ingestion.file_reader import read_tabular_file
 
 UNREADABLE_FILE_ERROR = "This file could not be read as a table. Check that it is a valid CSV or Excel file."
@@ -224,6 +225,8 @@ def _run_one_chart(plan: dict, schema_text: str, df: pd.DataFrame, session_id: s
             }
 
         return {**base, "resultType": "error", "resultData": None, "error": last_error, "code": code}
+    except DeadlineExceeded:
+        raise   # the request's time is spent: the caller stops and reports how far it got
     except Exception as e:
         return {**base, "resultType": "error", "resultData": None, "error": f"Chart generation failed: {e}"}
 
@@ -287,6 +290,7 @@ def run_auto_analyze(csv_bytes: bytes, filename: str, session_id: str) -> dict:
 
         charts: list[dict] = []
         charts_error = None
+        timed_out = False
         try:
             # Same fix as the insights call above — this plans WHICH
             # charts to draw (title/spec text), it doesn't write chart
@@ -310,10 +314,19 @@ def run_auto_analyze(csv_bytes: bytes, filename: str, session_id: str) -> dict:
                 charts_error = "Could not parse a chart plan from the model's response."
             else:
                 schema_text = ", ".join(df.columns.tolist())
-                charts = [
-                    _run_one_chart(plan, schema_text, df, session_id)
-                    for plan in chart_plans
-                ]
+                try:
+                    for plan in chart_plans:
+                        charts.append(_run_one_chart(plan, schema_text, df, session_id))
+                except DeadlineExceeded:
+                    # Keep every chart that finished; do not add an error card for the ones that never started.
+                    timed_out = True
+                    done = sum(1 for c in charts if c.get("resultType") == "chart")
+                    charts_error = (f"Ran out of time after drawing {done} of {len(chart_plans)} charts. "
+                                    "The findings and charts shown are complete; run Auto-Analyze again for the rest.")
+        except DeadlineExceeded:
+            timed_out = True
+            charts_error = ("Ran out of time before the charts could be drawn. "
+                            "The findings above are complete; run Auto-Analyze again for the charts.")
         except Exception as e:
             # Chart planning itself failed (not an individual chart) —
             # insights are still good, return them without charts rather
@@ -328,8 +341,12 @@ def run_auto_analyze(csv_bytes: bytes, filename: str, session_id: str) -> dict:
             "droppedUnverified": dropped,
             "charts": charts,
             "chartsError": charts_error,
+            **({"timedOut": True} if timed_out else {}),
             "error": None,
         }
+    except DeadlineExceeded as e:
+        # Out of time before any finding was verified: nothing to show, so say so plainly.
+        return {"success": False, "error": str(e)}
     except Exception as e:
         return {"success": False, "error": f"Auto-analyze failed: {e}"}
 
