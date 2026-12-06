@@ -474,11 +474,7 @@ def _within_deadline(fn) -> dict:
     a slow model cannot hold it open, and a note on the response when the
     second provider had to answer."""
     from llm import resilience
-    with resilience.request_deadline(resilience.default_request_seconds()) as scope:
-        result = fn()
-    if scope.fallback_used and isinstance(result, dict):
-        result["llmFallbackUsed"] = True
-    return result
+    return resilience.run_with_deadline(fn)
 
 
 def run_analysis_from_cleaned_df(cleaned_df: pd.DataFrame, query: str, session_id: str,

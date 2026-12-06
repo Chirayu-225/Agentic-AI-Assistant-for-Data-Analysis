@@ -62,6 +62,7 @@ from security import rate_limiter
 from storage import local_store
 from ingestion import data_connectors
 from llm.llm_provider import usage_stats as llm_usage_stats
+from llm import llm_provider, resilience
 
 SERVICE_SECRET = os.environ.get("PYTHON_SERVICE_SECRET", "")
 
@@ -124,6 +125,16 @@ def _safe_error_text(exc: BaseException) -> str:
     trace = "".join(traceback.format_exception(type(exc), exc, exc.__traceback__))
     print(f"[api] unexpected error ref={ref}\n{trace}", flush=True)
     return f"{SAFE_ERROR_MESSAGE} Reference: {ref}"
+
+
+def _model_request(fn, kind: str = "default"):
+    """Runs one model-backed request inside its time budget (llm/resilience.py), marks the result with
+    llmFallbackUsed when the backup model answered, and turns a spent budget or a spent daily cap into its own
+    clear message instead of the generic "Something went wrong"."""
+    try:
+        return resilience.run_with_deadline(fn, kind)
+    except (resilience.DeadlineExceeded, resilience.ProviderUnavailable, llm_provider.DailyLimitReached) as e:
+        return {"success": False, "error": str(e)}
 
 
 def _server_error(exc: BaseException, **shape) -> dict:
@@ -491,10 +502,10 @@ def health():
     # deliberately requires no secret, since it reveals nothing sensitive.
     # Model names are reported so the UI shows what is really configured
     # (they can be changed via GROQ_CODE_MODEL / GROQ_CHAT_MODEL).
-    from llm import llm_provider
     return {
         "status": "ok",
         "models": {"code": llm_provider._CODE_MODEL, "chat": llm_provider._CHAT_MODEL},
+        "fallbackConfigured": llm_provider.fallback_configured(),
         "sandboxMemoryCap": _SANDBOX_HAS_MEMORY_CAP,
     }
 
@@ -556,7 +567,7 @@ def rag_query(req: RagQueryRequest, x_service_secret: str = Header(default="")):
     _limit("medium", req.docId, filename=req.filename)
 
     try:
-        return scrub_result(answer_question(req.docId, req.query, req.filename))
+        return scrub_result(_model_request(lambda: answer_question(req.docId, req.query, req.filename)))
     except Exception as e:
         return _server_error(e)
 
@@ -567,7 +578,7 @@ def rag_insights(req: RagInsightsRequest, x_service_secret: str = Header(default
     _limit("medium", req.docId, filename=req.filename)
 
     try:
-        return scrub_result(get_insights(req.docId, req.filename))
+        return scrub_result(_model_request(lambda: get_insights(req.docId, req.filename)))
     except Exception as e:
         return _server_error(e)
 
@@ -688,7 +699,8 @@ def clean_agent(req: CleanAgentRequest, x_service_secret: str = Header(default="
         session_cache.put(req.sessionId, req.fileUrl, req.filename, content, table)
 
     try:
-        return scrub_result(run_cleaning_agent(content, req.filename, req.sessionId, on_applied=_keep_agent_table))
+        return scrub_result(_model_request(
+            lambda: run_cleaning_agent(content, req.filename, req.sessionId, on_applied=_keep_agent_table), "cleaning_agent"))
     except Exception as e:
         return _server_error(e)
 
@@ -793,7 +805,7 @@ def auto_analyze(req: AutoAnalyzeRequest, x_service_secret: str = Header(default
         return err
 
     try:
-        return scrub_result(run_auto_analyze(content, req.filename, req.sessionId))
+        return scrub_result(_model_request(lambda: run_auto_analyze(content, req.filename, req.sessionId), "auto_analyze"))
     except Exception as e:
         return _server_error(e)
 
@@ -808,13 +820,13 @@ def auto_analyze_followup(req: FollowUpRequest, x_service_secret: str = Header(d
         return err
 
     try:
-        return scrub_result(answer_followup(
+        return scrub_result(_model_request(lambda: answer_followup(
             content, req.filename,
             [i.model_dump() for i in req.insights],
             req.question,
             [qa.model_dump() for qa in req.priorQa],
             req.sessionId,
-        ))
+        )))
     except Exception as e:
         return _server_error(e)
 
@@ -835,7 +847,7 @@ def multi_table_query(req: MultiTableQueryRequest, x_service_secret: str = Heade
         datasets.append({"alias": ds.alias, "csv_bytes": content, "filename": ds.filename})
 
     try:
-        return scrub_result(run_multi_table_query(datasets, req.query, req.sessionId))
+        return scrub_result(_model_request(lambda: run_multi_table_query(datasets, req.query, req.sessionId)))
     except Exception as e:
         return _server_error(e)
 
@@ -861,7 +873,6 @@ def admin_stats(x_service_secret: str = Header(default="")):
 
 
 def _breaker_stats() -> dict:
-    from llm import resilience
     return resilience.breaker_stats()
 
 

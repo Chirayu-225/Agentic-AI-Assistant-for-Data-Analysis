@@ -208,8 +208,29 @@ def note_fallback_used() -> None:
         scope.fallback_used = True
 
 
-def default_request_seconds() -> float:
+# Time budget per kind of request: (environment variable, default seconds). Most requests make one or two
+# model calls. Auto-Analyze makes about eight in a row (126 s measured on Groq) and the cleaning agent a
+# diagnosis plus a fix pass, so each gets a larger budget, but still a hard one.
+_DEADLINES = {
+    "default": ("REQUEST_DEADLINE_S", 120.0),
+    "auto_analyze": ("AUTO_ANALYZE_DEADLINE_S", 300.0),
+    "cleaning_agent": ("CLEANING_AGENT_DEADLINE_S", 180.0),
+}
+
+
+def default_request_seconds(kind: str = "default") -> float:
+    env, default = _DEADLINES.get(kind, _DEADLINES["default"])
     try:
-        return max(5.0, float(os.environ.get("REQUEST_DEADLINE_S", "120")))
+        return max(5.0, float(os.environ.get(env, default)))
     except ValueError:
-        return 120.0
+        return default
+
+
+def run_with_deadline(fn, kind: str = "default"):
+    """Runs one model-backed request inside its time budget and, when the backup provider answered any part of
+    it, marks the result dict with llmFallbackUsed so the UI can say so. Used by every model-backed endpoint."""
+    with request_deadline(default_request_seconds(kind)) as scope:
+        result = fn()
+    if scope.fallback_used and isinstance(result, dict):
+        result["llmFallbackUsed"] = True
+    return result
