@@ -94,8 +94,10 @@ def main():
         lp.llm_uncached_code_call("p")
         check("when both providers fail, the call fails", False)
     except RuntimeError as e:
+        # The message names the real cause for each provider in plain words; the raw error text stays in the log.
         check("when both providers fail, the call fails with both reasons",
-              "primary failed" in str(e) and "fallback failed" in str(e), str(e)[:160])
+              "main model" in str(e) and "backup model" in str(e)
+              and "refused" not in str(e) and "unreachable" not in str(e), str(e)[:160])
 
     print("\n" + "=" * 70 + "\nPART 3 - circuit breaker\n" + "=" * 70)
     reset(primary_mode="down")

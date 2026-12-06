@@ -48,6 +48,7 @@ import hashlib
 import json
 import math
 import os
+import random
 import re
 import threading
 import time
@@ -179,6 +180,43 @@ def _fallback_config(slot: str) -> tuple[str, str, str] | None:
     return None
 
 
+_FALLBACK_RETRIES = 1            # one short retry, never more
+_FALLBACK_SHORT_429_S = 5.0      # a 429 is retried only when the provider asks for a wait this small
+_FALLBACK_RETRY_STATUSES = (502, 503, 504)
+
+
+def _fallback_timeout() -> float:
+    """Seconds one fallback call may take (FALLBACK_TIMEOUT_S, default 60). It is always cut down to what the
+    request has left, so a hung provider can never hold a request past its deadline."""
+    try:
+        return max(5.0, float(os.environ.get("FALLBACK_TIMEOUT_S", "60")))
+    except ValueError:
+        return 60.0
+
+
+def _fallback_retry_wait(resp) -> float | None:
+    """How long to wait before the one retry, or None when this response must not be retried.
+    502/503/504: a transient provider hiccup, wait about a second. 429: only when the provider itself asks for
+    a short wait (Retry-After header or Google's retryDelay). Every other status, 4xx included, is final."""
+    jitter = random.uniform(0.0, 0.5)
+    if resp.status_code in _FALLBACK_RETRY_STATUSES:
+        return 1.0 + jitter
+    if resp.status_code == 429:
+        asked = None
+        try:
+            header = resp.headers.get("retry-after")
+            if header:
+                asked = float(header)
+        except (TypeError, ValueError):
+            pass
+        if asked is None:
+            m = re.search(r'"retryDelay"\s*:\s*"([0-9.]+)s"', getattr(resp, "text", "") or "")
+            asked = float(m.group(1)) if m else None
+        if asked is not None and asked <= _FALLBACK_SHORT_429_S:
+            return asked + jitter
+    return None
+
+
 def _call_fallback(prompt: str, temperature: float, slot: str, max_tokens: int) -> str:
     import requests
     base, key, model = _fallback_config(slot)  # type: ignore[misc]
@@ -190,12 +228,21 @@ def _call_fallback(prompt: str, temperature: float, slot: str, max_tokens: int) 
         effort = os.environ.get("GEMINI_REASONING_EFFORT", "low")
         if effort:
             body["reasoning_effort"] = effort
-    resp = requests.post(
-        f"{base}/chat/completions",
-        headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"},
-        json=body,
-        timeout=resilience.call_timeout(90),
-    )
+    attempt = 0
+    while True:
+        resp = requests.post(
+            f"{base}/chat/completions",
+            headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"},
+            json=body,
+            timeout=resilience.call_timeout(_fallback_timeout()),
+        )
+        wait = _fallback_retry_wait(resp) if resp.status_code >= 400 else None
+        # One short retry only, and only if the wait still fits inside the request's deadline.
+        if wait is None or attempt >= _FALLBACK_RETRIES or wait + 1.0 >= resilience.remaining():
+            break
+        attempt += 1
+        print(f"[llm] fallback returned HTTP {resp.status_code}; retrying once in {wait:.1f}s", flush=True)
+        time.sleep(wait)
     resp.raise_for_status()
     body = resp.json()
     usage = body.get("usage") or {}
@@ -237,7 +284,9 @@ _usage_path = os.environ.get(
     "LLM_USAGE_PATH",
     os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "logs", "llm_usage.json"),
 )
-_usage = {"day": "", "calls": 0}
+# calls: every model call counted against the daily cap, whichever provider answered it.
+# fallbackCalls / fallbackFailures: how many of today's calls the backup provider answered / failed to answer.
+_usage = {"day": "", "calls": 0, "fallbackCalls": 0, "fallbackFailures": 0}
 
 
 def _daily_limit() -> int:
@@ -256,8 +305,10 @@ def _load_usage() -> None:
         with open(_usage_path, encoding="utf-8") as f:
             data = json.load(f)
         if isinstance(data, dict) and isinstance(data.get("calls"), int):
-            _usage.update(day=str(data.get("day", "")), calls=data["calls"])
-    except (OSError, ValueError):
+            _usage.update(day=str(data.get("day", "")), calls=data["calls"],
+                          fallbackCalls=int(data.get("fallbackCalls") or 0),
+                          fallbackFailures=int(data.get("fallbackFailures") or 0))
+    except (OSError, ValueError, TypeError):
         pass  # missing or unreadable file = start counting from zero
 
 
@@ -280,7 +331,7 @@ def _reserve_call() -> None:
             _load_usage()
         today = _today()
         if _usage["day"] != today:
-            _usage.update(day=today, calls=0)
+            _usage.update(day=today, calls=0, fallbackCalls=0, fallbackFailures=0)
         if limit and _usage["calls"] >= limit:
             raise DailyLimitReached(
                 "The daily AI usage limit for this demo has been reached. "
@@ -299,15 +350,29 @@ def _refund_call() -> None:
             _save_usage()
 
 
+def _count_fallback(answered: bool) -> None:
+    """Counts one backup-provider call for /admin/stats: answered, or failed."""
+    with _usage_lock:
+        if _usage["day"] == _today():
+            key = "fallbackCalls" if answered else "fallbackFailures"
+            _usage[key] = int(_usage.get(key, 0)) + 1
+            _save_usage()
+
+
 def usage_stats() -> dict:
-    """For /admin/stats."""
+    """For /admin/stats. `calls` is every counted call (both providers); `fallbackCalls` is how many of
+    them the backup provider answered, `fallbackFailures` how many times it was tried and failed."""
     with _usage_lock:
         if not _usage["day"]:
             _load_usage()
-        calls = _usage["calls"] if _usage["day"] == _today() else 0
+        today = _usage["day"] == _today()
+        calls = _usage["calls"] if today else 0
+        fb = _usage.get("fallbackCalls", 0) if today else 0
+        fb_failed = _usage.get("fallbackFailures", 0) if today else 0
     limit = _daily_limit()
     return {"day": _today(), "calls": calls, "limit": limit or None,
-            "remaining": (limit - calls) if limit else None}
+            "remaining": (limit - calls) if limit else None,
+            "fallbackCalls": fb, "fallbackFailures": fb_failed}
 
 
 # ── Provider rate limits (HTTP 429) ───────────────────────────────────────────
@@ -361,6 +426,65 @@ def _rate_limit_message(daily: bool, wait: float | None) -> str:
     return "The AI provider is rate-limiting requests. Please try again shortly."
 
 
+_URL_RE = re.compile(r"https?://\S+")
+_ERROR_BODY_RE = re.compile(r"Error code:\s*(\d{3})\s*-\s*[\{\[].*", re.DOTALL)
+
+
+def scrub_provider_text(text: object) -> str:
+    """Text safe to show a user: no URLs and no provider response body (which can carry an organisation id).
+    The full technical detail is printed to the server log, never returned."""
+    s = _ERROR_BODY_RE.sub(lambda m: f"HTTP {m.group(1)}", str(text))
+    s = re.sub(r"\bfor url:?\s*", "", s)
+    return _URL_RE.sub("", s).strip()
+
+
+def _failure_kind(exc: BaseException) -> str:
+    """Which real cause a provider error stands for: quota, rate, busy, timeout, network, auth, rejected,
+    skipped or other. Decided from the exception type and status code, never from user-visible wording."""
+    if isinstance(exc, ProviderRateLimited):
+        return "quota" if exc.daily else "rate"
+    text = str(exc).lower()
+    if text.startswith("skipped:"):
+        return "skipped"
+    resp = getattr(exc, "response", None)
+    status = getattr(resp, "status_code", None) or getattr(exc, "status_code", None)
+    if status == 429:
+        return "quota" if "per day" in text or "quota" in str(getattr(resp, "text", "")).lower() else "rate"
+    if status in (500, 502, 503, 504, 529):
+        return "busy"
+    if status in (401, 403):
+        return "auth"
+    if status in (400, 404, 422):
+        return "rejected"
+    name = type(exc).__name__.lower()
+    if "timeout" in name or "timed out" in text or "timeout" in text:
+        return "timeout"
+    if "connection" in name or "connect" in text:
+        return "network"
+    return "other"
+
+
+_FAILURE_PHRASE = {
+    "quota": "has used up its daily quota",
+    "rate": "is rate-limiting requests",
+    "busy": "is busy or temporarily unavailable",
+    "timeout": "took too long to respond",
+    "network": "could not be reached",
+    "auth": "is not set up correctly",
+    "rejected": "could not process this request",
+    "skipped": "was skipped because it kept failing",
+    "other": "ran into an error",
+}
+
+
+def _both_failed_message(primary_error: BaseException, fallback_error: BaseException) -> str:
+    """One short plain sentence that names the real cause for each provider. Groq's quota wording is used
+    only for Groq; the backup provider's own failure is described as its own."""
+    return ("The AI service could not answer right now: the main model "
+            f"{_FAILURE_PHRASE[_failure_kind(primary_error)]}, and the backup model "
+            f"{_FAILURE_PHRASE[_failure_kind(fallback_error)]}. Please try again in a minute.")
+
+
 def _call_primary(prompt: str, temperature: float, model: str, max_tokens: int) -> str:
     """The primary provider with bounded retry on short 429s. Any other error
     is re-raised untouched; a 429 that will not clear soon becomes
@@ -392,6 +516,7 @@ def _call(prompt: str, temperature: float, model: str, max_tokens: int = 2048) -
     every configured provider failed — callers handle that."""
     resilience.check_deadline()          # an expired request starts no new model call
     _reserve_call()
+    reserved = True                      # whether this call currently holds a place in today's count
     slot = "chat" if model == _CHAT_MODEL else "code"
     primary = resilience.breaker("primary")
     primary_error: Exception
@@ -416,6 +541,7 @@ def _call(prompt: str, temperature: float, model: str, max_tokens: int = 2048) -
             primary_error = e
             if isinstance(e, ProviderRateLimited):
                 _refund_call()  # the provider rejected it; nothing was spent
+                reserved = False
                 primary.record_failure(cooldown=max(e.retry_after or 900.0, 60.0) if e.daily else None)
             elif squeezed:
                 primary.release_trial()   # neither a success nor a failure
@@ -426,16 +552,29 @@ def _call(prompt: str, temperature: float, model: str, max_tokens: int = 2048) -
     print(f"[llm] primary ({model}) failed: {primary_error} — trying fallback provider", flush=True)
     resilience.check_deadline()
     secondary = resilience.breaker("fallback")
+    if not reserved:
+        _reserve_call()   # the backup answers this call, so it counts against the daily cap like any other
+        reserved = True
     if not secondary.allow():
-        raise RuntimeError(f"primary failed ({primary_error}); fallback failed (skipped: its circuit is open)")
+        _refund_call()
+        skipped = RuntimeError("skipped: its circuit is open")
+        print(f"[llm] both providers unavailable: primary: {scrub_provider_text(primary_error)}; fallback: skipped (circuit open)",
+              flush=True)
+        raise RuntimeError(_both_failed_message(primary_error, skipped))
     try:
         text = _call_fallback(prompt, temperature, slot, max_tokens)
+    except resilience.DeadlineExceeded:
+        _refund_call()
+        raise
     except Exception as fallback_error:
         secondary.record_failure()
-        raise RuntimeError(
-            f"primary failed ({primary_error}); fallback failed ({fallback_error})"
-        ) from fallback_error
+        _refund_call()    # nothing was answered, so nothing is spent
+        _count_fallback(answered=False)
+        print(f"[llm] both providers failed: primary: {scrub_provider_text(primary_error)}; "
+              f"fallback: {type(fallback_error).__name__}: {scrub_provider_text(fallback_error)}", flush=True)
+        raise RuntimeError(_both_failed_message(primary_error, fallback_error)) from fallback_error
     secondary.record_success()
+    _count_fallback(answered=True)
     resilience.note_fallback_used()
     return text
 
@@ -491,7 +630,7 @@ def llm_code_call(prompt_text: str, temperature: float = 0.1, session_id: str = 
     except (resilience.DeadlineExceeded, resilience.ProviderUnavailable):
         raise   # already a clear, user-safe message
     except Exception as e:
-        raise RuntimeError(f"LLM code call failed: {e}") from e
+        raise RuntimeError(f"LLM code call failed: {scrub_provider_text(e)}") from e
 
 
 def llm_chat_call(prompt_text: str, temperature: float = 0.3) -> str:
@@ -501,7 +640,7 @@ def llm_chat_call(prompt_text: str, temperature: float = 0.3) -> str:
     except (resilience.DeadlineExceeded, resilience.ProviderUnavailable):
         raise
     except Exception as e:
-        raise RuntimeError(f"LLM chat call failed: {e}") from e
+        raise RuntimeError(f"LLM chat call failed: {scrub_provider_text(e)}") from e
 
 
 def llm_with_fallback(prompt_text: str, temperature: float = 0.1,
@@ -524,7 +663,7 @@ def llm_uncached_code_call(prompt_text: str, temperature: float = 0.0, max_token
     except (resilience.DeadlineExceeded, resilience.ProviderUnavailable):
         raise
     except Exception as e:
-        raise RuntimeError(f"LLM uncached code call failed: {e}") from e
+        raise RuntimeError(f"LLM uncached code call failed: {scrub_provider_text(e)}") from e
 
 
 def _clear_code_cache() -> None:
