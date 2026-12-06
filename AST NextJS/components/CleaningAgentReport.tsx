@@ -1,6 +1,8 @@
 "use client";
 
+import type { ComponentProps } from "react";
 import type { CleanAgentResponse, DataQualityDefect, ScaleReviewItem } from "@/lib/pythonClient";
+import FallbackNotice from "@/components/FallbackNotice";
 
 // The user's answer to one question from the agent: fill that column's blanks with "Unknown", or leave them empty.
 export type FillChoice = "unknown" | "empty" | "working" | "failed";
@@ -254,7 +256,7 @@ function ScaleReviewSection({
   );
 }
 
-export default function CleaningAgentReport({
+function CleaningAgentReportBody({
   report,
   choices,
   onChoose,
@@ -398,5 +400,14 @@ export default function CleaningAgentReport({
         })}
       </div>
     </div>
+  );
+}
+
+export default function CleaningAgentReport(props: ComponentProps<typeof CleaningAgentReportBody>) {
+  return (
+    <>
+      <FallbackNotice used={props.report.llmFallbackUsed} />
+      <CleaningAgentReportBody {...props} />
+    </>
   );
 }

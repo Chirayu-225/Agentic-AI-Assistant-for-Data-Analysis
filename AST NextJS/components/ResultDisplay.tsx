@@ -3,6 +3,7 @@
 import dynamic from "next/dynamic";
 import type { AnalyzeResponse } from "@/lib/pythonClient";
 import ShowWork from "@/components/ShowWork";
+import FallbackNotice from "@/components/FallbackNotice";
 import type { FormatNote } from "@/lib/formatNotes";
 import { useChartTheme, type ChartTheme } from "@/lib/theme";
 
@@ -76,6 +77,7 @@ export default function ResultDisplay({ result, notes }: { result: AnalyzeRespon
 
   return (
     <div className="border border-border rounded-lg p-6 bg-panel">
+      <FallbackNotice used={result.llmFallbackUsed} />
       <div className="flex items-center justify-between mb-4">
         <p className="font-mono text-base text-muted">// RESULT</p>
         {result.basis && (

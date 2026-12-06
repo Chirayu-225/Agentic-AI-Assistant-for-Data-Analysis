@@ -2,12 +2,14 @@
 
 import type { RagSource } from "@/lib/pythonClient";
 import MiniMarkdown from "@/components/MiniMarkdown";
+import FallbackNotice from "@/components/FallbackNotice";
 
 interface RagResultDisplayProps {
   kind: "answer" | "insights";
   text?: string;
   error?: string;
   sources?: RagSource[];
+  fallbackUsed?: boolean;
 }
 
 function Sources({ sources }: { sources: RagSource[] }) {
@@ -75,7 +77,7 @@ function InsightLines({ text }: { text: string }) {
   );
 }
 
-export default function RagResultDisplay({ kind, text, error, sources }: RagResultDisplayProps) {
+export default function RagResultDisplay({ kind, text, error, sources, fallbackUsed }: RagResultDisplayProps) {
   if (error || !text) {
     return (
       <div className="border border-danger-border bg-danger-bg/30 rounded-lg p-4">
@@ -87,6 +89,7 @@ export default function RagResultDisplay({ kind, text, error, sources }: RagResu
 
   return (
     <div className="border border-border rounded-lg p-6 bg-panel">
+      <FallbackNotice used={fallbackUsed} />
       <p className="font-mono text-base text-muted mb-4">
         {kind === "insights" ? "// KEY INSIGHTS" : "// ANSWER"}
       </p>

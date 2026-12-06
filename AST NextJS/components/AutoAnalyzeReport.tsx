@@ -7,6 +7,7 @@ import { Plot, themeTraces, themedLayout } from "@/components/ResultDisplay";
 import { useChartTheme } from "@/lib/theme";
 import ShowWork from "@/components/ShowWork";
 import MiniMarkdown from "@/components/MiniMarkdown";
+import FallbackNotice from "@/components/FallbackNotice";
 
 function ChartPanel({
   chart,
@@ -90,7 +91,7 @@ function FollowUpSection({
       });
       const res = (await response.json()) as FollowUpResponse;
       if (res.success && res.answer) {
-        const updated = [...qaHistory, { question: q, answer: res.answer! }];
+        const updated = [...qaHistory, { question: q, answer: res.answer!, fallbackUsed: res.llmFallbackUsed }];
         setQaHistory(updated);
         onHistoryChange(updated);
         setQuestion("");
@@ -115,6 +116,7 @@ function FollowUpSection({
           {qaHistory.map((qa, i) => (
             <div key={i} className="border border-border rounded-lg bg-panel p-3">
               <p className="font-mono text-sm text-text mb-2">Q: {qa.question}</p>
+              <FallbackNotice used={qa.fallbackUsed} className="mb-2" />
               <MiniMarkdown text={qa.answer} className="text-muted text-base leading-relaxed" />
             </div>
           ))}
@@ -199,6 +201,7 @@ export default function AutoAnalyzeReport({
 
   return (
     <div className="border border-accent/40 rounded-lg bg-panel p-5 mb-6">
+      <FallbackNotice used={report.llmFallbackUsed} />
       <div className="flex items-center justify-between mb-4">
         <p className="font-mono text-sm text-accent tracking-widest">
           // AUTO-ANALYZE REPORT — {report.filename}

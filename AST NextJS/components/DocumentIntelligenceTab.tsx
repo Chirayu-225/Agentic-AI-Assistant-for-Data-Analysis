@@ -15,8 +15,8 @@ type IndexState =
   | { status: "error"; message: string };
 
 type ResultState =
-  | { kind: "answer"; text?: string; error?: string; question: string; sources?: RagSource[] }
-  | { kind: "insights"; text?: string; error?: string }
+  | { kind: "answer"; text?: string; error?: string; question: string; sources?: RagSource[]; fallbackUsed?: boolean }
+  | { kind: "insights"; text?: string; error?: string; fallbackUsed?: boolean }
   | null;
 
 export default function DocumentIntelligenceTab({
@@ -96,7 +96,7 @@ export default function DocumentIntelligenceTab({
         }),
       });
       const data = (await res.json()) as RagQueryResponse;
-      setResult({ kind: "answer", text: data.answer, error: data.error, question: query, sources: data.sources });
+      setResult({ kind: "answer", text: data.answer, error: data.error, question: query, sources: data.sources, fallbackUsed: data.llmFallbackUsed });
     } catch (err) {
       setResult({ kind: "answer", error: (err as Error).message, question: query });
     } finally {
@@ -119,7 +119,7 @@ export default function DocumentIntelligenceTab({
         }),
       });
       const data = (await res.json()) as RagInsightsResponse;
-      setResult({ kind: "insights", text: data.insights, error: data.error });
+      setResult({ kind: "insights", text: data.insights, error: data.error, fallbackUsed: data.llmFallbackUsed });
     } catch (err) {
       setResult({ kind: "insights", error: (err as Error).message });
     } finally {
@@ -203,11 +203,11 @@ export default function DocumentIntelligenceTab({
       {result && result.kind === "answer" && (
         <div>
           <p className="font-mono text-[13px] text-muted mb-2">Q: {result.question}</p>
-          <RagResultDisplay kind="answer" text={result.text} error={result.error} sources={result.sources} />
+          <RagResultDisplay kind="answer" text={result.text} error={result.error} sources={result.sources} fallbackUsed={result.fallbackUsed} />
         </div>
       )}
       {result && result.kind === "insights" && (
-        <RagResultDisplay kind="insights" text={result.text} error={result.error} />
+        <RagResultDisplay kind="insights" text={result.text} error={result.error} fallbackUsed={result.fallbackUsed} />
       )}
     </div>
   );

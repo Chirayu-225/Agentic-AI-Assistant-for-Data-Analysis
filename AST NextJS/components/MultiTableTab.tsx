@@ -5,6 +5,7 @@ import type { UploadedFile } from "@/components/FileUpload";
 import DataSourcePicker, { ImportedDataset } from "@/components/DataSourcePicker";
 import { TableResult } from "@/components/ResultDisplay";
 import ShowWork from "@/components/ShowWork";
+import FallbackNotice from "@/components/FallbackNotice";
 import { getOrCreateSessionId } from "@/lib/sessionId";
 import { TablePiiNotice } from "@/components/PiiNotice";
 import type { MultiTableQueryResponse, TableRelationships, PiiReport, PiiScanResponse } from "@/lib/pythonClient";
@@ -314,6 +315,7 @@ export default function MultiTableTab() {
 
       {result && result.success && (
         <div className="border border-accent/40 rounded-lg bg-panel p-5">
+          <FallbackNotice used={result.llmFallbackUsed} />
           {result.reasoning && (
             <p className="font-mono text-sm text-finding mb-3">{result.reasoning}</p>
           )}

@@ -23,6 +23,7 @@ function StatRow({ label, value, valueClassName = "text-accent" }: StatRowProps)
 interface Health {
   online: boolean;
   models?: { code?: string; chat?: string } | null;
+  fallbackConfigured?: boolean;
   sandboxMemoryCap?: boolean | null;
 }
 
@@ -113,7 +114,7 @@ export default function Sidebar({
         />
         <StatRow label="CODE_MODEL" value={health?.online ? prettyModel(health.models?.code) : "—"} />
         <StatRow label="CHAT_MODEL" value={health?.online ? prettyModel(health.models?.chat) : "—"} />
-        <StatRow label="INFERENCE" value="GROQ API" />
+        <StatRow label="INFERENCE" value={health?.online ? (health.fallbackConfigured ? "GROQ + BACKUP" : "GROQ API") : "—"} />
         <StatRow label="EMBEDDINGS" value="LOCAL · CPU" />
       </div>
 

@@ -72,6 +72,7 @@ export interface AnalyzeResponse {
   basis?: string;
   rowsAnalyzed?: number | null;
   resultRows?: number | null;
+  llmFallbackUsed?: boolean; // true when the backup model produced this answer
 }
 
 export interface RagIndexRequest {
@@ -134,6 +135,7 @@ export interface RagQueryResponse {
   answer?: string;
   sources?: RagSource[];
   error?: string;
+  llmFallbackUsed?: boolean;
 }
 
 export interface RagInsightsRequest {
@@ -145,6 +147,7 @@ export interface RagInsightsResponse {
   success: boolean;
   insights?: string;
   error?: string;
+  llmFallbackUsed?: boolean;
 }
 
 export interface SchemaColumn {
@@ -435,6 +438,7 @@ export interface CleanAgentResponse {
   fill?: AgentFillSummary; // what the agent filled first, and the questions it could not answer itself
   validators?: AgentValidatorSummary; // the deterministic value repairs that ran after the fill (no model involved)
   scaleReview?: ScaleReviewItem[]; // columns with a few values exactly 1000x too large: a question, never a change
+  llmFallbackUsed?: boolean; // true when the backup model produced (part of) this report
 }
 
 export interface ScaleReviewItem {
@@ -712,6 +716,7 @@ export interface AutoAnalyzeResponse {
   charts?: AutoAnalyzeChart[];
   chartsError?: string | null;
   error?: string;
+  llmFallbackUsed?: boolean;
 }
 
 // Costs the most of any endpoint here: 1 LLM call for insights, 1 for the
@@ -727,6 +732,7 @@ export function runAutoAnalyze(req: AutoAnalyzeRequest): Promise<AutoAnalyzeResp
 export interface FollowUpQaPair {
   question: string;
   answer: string;
+  fallbackUsed?: boolean; // the backup model wrote this answer (display only)
 }
 
 export interface FollowUpRequest {
@@ -742,6 +748,7 @@ export interface FollowUpResponse {
   success: boolean;
   answer?: string;
   error?: string;
+  llmFallbackUsed?: boolean;
 }
 
 // LIVE BUG: same file as the /clean/agent and /profile bugs above
@@ -809,6 +816,7 @@ export interface MultiTableQueryResponse {
   rowCount?: number;
   columns?: string[];
   error?: string;
+  llmFallbackUsed?: boolean;
 }
 
 // Not live-bug-confirmed yet, but bumped preemptively for the same

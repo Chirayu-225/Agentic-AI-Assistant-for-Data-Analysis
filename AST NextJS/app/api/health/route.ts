@@ -16,9 +16,10 @@ export async function GET() {
     if (!res.ok) return NextResponse.json({ online: false, reason: `backend returned ${res.status}` });
     const data = (await res.json()) as {
       models?: { code?: string; chat?: string };
+      fallbackConfigured?: boolean;
       sandboxMemoryCap?: boolean;
     };
-    return NextResponse.json({ online: true, models: data.models ?? null, sandboxMemoryCap: data.sandboxMemoryCap ?? null });
+    return NextResponse.json({ online: true, models: data.models ?? null, fallbackConfigured: data.fallbackConfigured ?? false, sandboxMemoryCap: data.sandboxMemoryCap ?? null });
   } catch {
     return NextResponse.json({ online: false, reason: "backend unreachable" });
   }
