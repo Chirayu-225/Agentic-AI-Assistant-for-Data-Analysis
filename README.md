@@ -89,6 +89,22 @@ The system was designed hazard-first: name what must never happen, state the rul
 
 Every calculated spreadsheet answer has a **"How this was computed"** panel with the plan, SQL or code that ran. Documents and Join Datasets answers are beta and are not cross-checked.
 
+### When there is nothing to calculate
+
+- **Describe-the-data questions** ("What is the dataset about?", "describe the data", "what columns are there") show a **dataset profile**: row count and each column's name, type, missing count and sample values, read from the table with no model call. It is not a cross-checked computation. Only a fixed set of English phrasings is recognised.
+- **Row counts in query-plan answers** are named `row_count` unless the question names what is being counted. Names chosen by model-written code or SQL are not rewritten.
+- **A question that can't be turned into a calculation** gets a short message with two or three suggested questions built from your column names. This covers a bare row count or table dump that wasn't asked for, and a code fallback that fails after the plan language could not express the question. Other wrong substitutes can still get through.
+
+### Which results say "cross-checked"
+
+| Result | Cross-checked label |
+|---|---|
+| Typed query plan where both computations agree | **Yes** |
+| Typed query plan the second computation could not confirm | No: shown as *"NOT cross-checked"* with the reason |
+| Shortcut, Python fallback, large-file SQL | No |
+| Dataset profile, "couldn't turn that into a calculation" | No |
+| Auto-analyze and follow-ups, cleaning, Documents, Join Datasets | No (Auto-analyze marks a finding *verified* when its numbers match a computation, which is a different check) |
+
 ---
 
 ## Features
