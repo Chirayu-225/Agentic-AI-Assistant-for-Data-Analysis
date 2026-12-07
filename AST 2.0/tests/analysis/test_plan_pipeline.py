@@ -32,7 +32,7 @@ PLAN_OK = json.dumps({
     "group_by": ["region"], "order_by": [{"by": "total", "dir": "desc"}],
 })
 PLAN_BAD = json.dumps({"select": [{"column": "regoin"}]})
-PY_CODE = "result = len(df)"
+PY_CODE = "result = len(df) * 10"   # not a bare row count: that is refused as a substitute answer
 
 
 def main():
@@ -106,7 +106,7 @@ def main():
         print("=" * 70)
         install([PLAN_BAD, PLAN_BAD, PY_CODE])
         r = ask("some question")
-        check("two bad plans -> Python route answers", r.get("method") == "generated_python" and r.get("resultData") == 5,
+        check("two bad plans -> Python route answers", r.get("method") == "generated_python" and r.get("resultData") == 50,
               repr(r)[:160])
         check("the fallback reason is reported", bool(r.get("planFallback")), repr(r.get("planFallback")))
         check("the sandbox ran", state["sandbox"] == 1)

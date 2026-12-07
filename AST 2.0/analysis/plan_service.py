@@ -16,6 +16,7 @@ from typing import Callable, Optional
 
 import pandas as pd
 
+from analysis import answer_guard
 from analysis import query_plan as qp
 
 PLAN_PROMPT_MARKER = "JSON QUERY PLAN"
@@ -84,6 +85,7 @@ class PlanAttempt:
     llm_calls: int
     fallback_reason: Optional[str]
     retried: bool = False
+    unmappable: bool = False  # the plan was only a stand-in for the question: do not answer
 
 
 def _unsupported(raw: str) -> bool:
@@ -120,6 +122,10 @@ def answer_with_plan(df: pd.DataFrame, question: str, schema_text: str,
             plan = qp.parse_plan(raw2, df)
         except qp.PlanError as second_error:
             return PlanAttempt(None, calls, f"invalid plan after repair: {second_error}", True)
+
+    if answer_guard.plan_is_substitute(plan, question, qp.DEFAULT_LIMIT):
+        return PlanAttempt(None, calls, "the plan did not answer the question", retried, unmappable=True)
+    plan = answer_guard.honest_plan(plan, question, df)
 
     try:
         result = qp.execute_plan(plan, df)

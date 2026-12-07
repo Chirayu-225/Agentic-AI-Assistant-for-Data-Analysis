@@ -65,6 +65,16 @@ export function themeTraces(traces: any[], palette: readonly string[] = CHART_CO
 
 export default function ResultDisplay({ result, notes }: { result: AnalyzeResponse; notes?: FormatNote[] }) {
   const chartTheme = useChartTheme(); // before the early return: hooks must run every render
+  if (result.unmappable) {
+    return (
+      <div className="border border-border rounded-lg p-6 bg-panel">
+        <FallbackNotice used={result.llmFallbackUsed} />
+        <p className="font-mono text-base text-muted mb-2">// NOT ANSWERED</p>
+        <p className="text-text text-base">{result.error}</p>
+      </div>
+    );
+  }
+
   if (!result.success || result.resultType === "error") {
     return (
       <div className="border border-danger-border bg-danger-bg/30 rounded-lg p-4">
@@ -79,7 +89,9 @@ export default function ResultDisplay({ result, notes }: { result: AnalyzeRespon
     <div className="border border-border rounded-lg p-6 bg-panel">
       <FallbackNotice used={result.llmFallbackUsed} />
       <div className="flex items-center justify-between mb-4">
-        <p className="font-mono text-base text-muted">// RESULT</p>
+        <p className="font-mono text-base text-muted">
+          {result.method === "profile" ? "// DATASET PROFILE" : "// RESULT"}
+        </p>
         {result.basis && (
           <span className="font-mono text-[13px] text-muted text-right">
             {result.basis}
@@ -87,6 +99,8 @@ export default function ResultDisplay({ result, notes }: { result: AnalyzeRespon
           </span>
         )}
       </div>
+
+      {result.description && <p className="text-text text-base mb-4">{result.description}</p>}
 
       {result.resultType === "scalar" && (
         <p className="text-2xl font-mono text-text">{String(result.resultData)}</p>

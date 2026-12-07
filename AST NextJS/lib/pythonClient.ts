@@ -76,8 +76,10 @@ export interface AnalyzeResponse {
   // How the answer was produced — replaces the old HIGH/MEDIUM/LOW
   // "confidence", which only measured whether code ran, not correctness.
   code?: string;
-  method?: "shortcut" | "generated_python" | "generated_sql";
+  method?: "shortcut" | "generated_python" | "generated_sql" | "query_plan" | "profile";
   basis?: string;
+  description?: string; // method "profile": a plain description assembled from the table's own facts
+  unmappable?: boolean; // the question could not be turned into a calculation; `error` suggests others
   rowsAnalyzed?: number | null;
   resultRows?: number | null;
   llmFallbackUsed?: boolean; // true when the backup model produced this answer

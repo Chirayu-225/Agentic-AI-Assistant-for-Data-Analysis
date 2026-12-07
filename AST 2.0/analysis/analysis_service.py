@@ -165,6 +165,15 @@ def _run_large_csv_analysis(csv_bytes: bytes, filename: str, query: str, session
     from analysis.multi_table_service import _parse_sql_response  # same REASONING + ```python parser, no need to duplicate it
     from analysis.query_engine import build_large_csv_sql_prompt, llm_with_fallback
 
+    from analysis import dataset_profile
+    if dataset_profile.is_describe_question(query):
+        try:
+            return dataset_profile.profile_large_csv(csv_bytes, _file_reader.detect_delimiter(csv_bytes))
+        except Exception as e:
+            print(f"[analysis] large-file profile failed: {type(e).__name__}", flush=True)
+            return {"success": False, "resultType": "error", "resultData": None,
+                    "error": "This file could not be read as a table. Check that it is a valid CSV file."}
+
     ext = filename.lower().rsplit(".", 1)[-1] if "." in filename else "csv"
     tmp_path = None
     try:
@@ -269,6 +278,12 @@ def _execute_query_against_df(df: pd.DataFrame, query: str, session_id: str) -> 
             "error": "The file has no data rows, so there is nothing to analyze. "
                      "Check that it is a valid table with a header row followed by data.",
         }
+    # A question about what the data IS has no computation to plan: answer it
+    # from the table itself, with no model call (analysis/dataset_profile.py).
+    from analysis import answer_guard, dataset_profile
+    if dataset_profile.is_describe_question(query):
+        return dataset_profile.profile_frame(df)
+
     retried = False
     try:
         from analysis.query_engine import (
@@ -293,6 +308,9 @@ def _execute_query_against_df(df: pd.DataFrame, query: str, session_id: str) -> 
             # code validates and compiles it. See analysis/plan_service.py.
             from analysis import plan_service
             attempt = plan_service.answer_with_plan(df, query, schema_text, llm_with_fallback, session_id)
+            if attempt.unmappable:
+                # Never swap in a different computation, and do not try the code route either.
+                return answer_guard.unmappable_response(df)
             if attempt.result is not None:
                 res = attempt.result
                 # Hazard H1: compute the same plan a second, independent way and
@@ -390,6 +408,13 @@ def _execute_query_against_df(df: pd.DataFrame, query: str, session_id: str) -> 
         }
 
     method = "shortcut" if shortcut_used else "generated_python"
+    # The plan language could not express it and the code route then either
+    # failed or returned a stand-in: say so plainly instead.
+    if not shortcut_used and (
+            (not sbr.success and plan_fallback and plan_fallback.startswith(("model reported", "invalid plan")))
+            or (sbr.success and answer_guard.result_is_substitute(sbr.value, query, df))):
+        return {**answer_guard.unmappable_response(df), "retried": retried,
+                **({"planFallback": plan_fallback} if plan_fallback else {})}
     if not sbr.success:
         return {
             "success": False, "resultType": "error", "resultData": None,
