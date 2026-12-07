@@ -4,7 +4,7 @@ import { ThemeProvider, themeInitScript } from "@/lib/theme";
 
 export const metadata: Metadata = {
   title: "Analyst Assistant",
-  description: "Verified answers from finance and operations spreadsheets — every number computed, every computation inspectable.",
+  description: "Spreadsheet analysis for finance and operations: numbers computed from your data, with the computation shown. Documents and joined datasets are beta and not cross-checked.",
 };
 
 export default function RootLayout({

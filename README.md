@@ -1,6 +1,6 @@
 # AI Assistant for Data Analysis
 
-Ask plain-English questions about a spreadsheet and get numbers you can check. The assistant is built around one rule: **a wrong number must never be shown as verified.** A language model decides *what* to compute; code that our side controls computes it, a second independent computation checks it, and every answer says how it was produced.
+Ask plain-English questions about a spreadsheet and get numbers you can check. The assistant is built around one rule: **a wrong number must never be shown as verified.** In spreadsheet analysis a language model decides *what* to compute and the computation runs on your data; most answers go through a typed query plan that a second independent computation checks, and each answer says how it was produced. Documents and Join Datasets are beta: their answers are not cross-checked.
 
 <p>
   <img alt="Next.js" src="https://img.shields.io/badge/Next.js-15-black">
@@ -87,7 +87,7 @@ The system was designed hazard-first: name what must never happen, state the rul
 4. **Guards on the plan** — group columns are always included in grouped results, and a question that says "excluding" / "except" / "without" is never called cross-checked if the plan has no filter.
 5. **Python fallback** — questions the plan language cannot express go to model-written pandas code run in the sandbox. Those answers are labelled *"Computed by AI-written pandas code, run in the sandbox"* and are never called cross-checked.
 
-Every answer has a **"How this was computed"** panel with the exact plan, SQL or code that ran.
+Every calculated spreadsheet answer has a **"How this was computed"** panel with the plan, SQL or code that ran. Documents and Join Datasets answers are beta and are not cross-checked.
 
 ---
 
@@ -124,7 +124,7 @@ Every answer has a **"How this was computed"** panel with the exact plan, SQL or
 - **PII protection**: checksum-validated detection (cards, Aadhaar, PAN, UPI, SSN, email, phone); columns named like personal data are withheld from every prompt by default.
 - **Tamper-evident audit log**: JSONL chained with SHA-256; stores no request bodies, prompts or data values.
 - **Rate limits** per session and per IP, upload size caps, a daily model-call budget, and an **access code** gate in the web app.
-- **Versioned datasets** (optional, PostgreSQL or SQLite): every upload and cleaned table is stored as a numbered, SHA-256-addressed version with its parent; every answer records which version it was computed from.
+- **Versioned datasets** (optional, PostgreSQL or SQLite): every upload and cleaned table is stored as a numbered, SHA-256-addressed version with its parent; every spreadsheet-analysis answer records which version it was computed from.
 - **Resilience**: a circuit breaker per provider (opens after 3 failures in a row, 60 s cooldown, one trial call), automatic failover from Groq to Gemini, and one time budget per request that caps every model call (120 s; 180 s for the cleaning agent, 300 s for Auto-Analyze). The backup call gets one short retry on a 502/503/504 or a 429 that asks for a brief wait, never more. Error messages name the real cause for each provider in plain words and never include raw HTTP text. Every model-backed endpoint marks an answer from the second provider with `llmFallbackUsed`, and the web app shows "Answered by the backup model, so this may be slower or less detailed". Backup calls count against the daily cap like any other.
 
 ---

@@ -15,7 +15,7 @@ const CAPABILITIES = [
   },
   {
     title: "Show the work",
-    description: "Open “How this was computed” on any answer to see the exact code and result",
+    description: "Open “How this was computed” on a calculated spreadsheet answer to see the SQL or code that ran",
   },
 ];
 

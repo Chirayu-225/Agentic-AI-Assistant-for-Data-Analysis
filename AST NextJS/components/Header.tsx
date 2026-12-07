@@ -25,12 +25,13 @@ export default function Header() {
         ANALYST<span className="text-accent">_</span>ASSISTANT
       </h1>
       <p className="text-muted mt-1 mb-4">
-        Verified answers from your spreadsheets. Every number is computed from your data, and you can see exactly how.
+        Spreadsheet analysis computes numbers from your data and shows how. Documents and Join Datasets are marked beta,
+        and their answers are not cross-checked.
       </p>
 
       <div className="flex flex-wrap gap-3">
-        <Badge label="EVERY NUMBER COMPUTED" />
-        <Badge label="CODE SHOWN FOR EVERY ANSWER" />
+        <Badge label="SPREADSHEET NUMBERS COMPUTED" />
+        <Badge label="SPREADSHEET CODE SHOWN" />
         <Badge label="PERSONAL COLUMNS WITHHELD FROM THE AI" />
       </div>
     </header>

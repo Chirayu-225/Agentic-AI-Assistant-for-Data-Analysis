@@ -27,7 +27,7 @@ import { getOrCreateSessionId } from "@/lib/sessionId";
 const STEPS = [
   { number: "01", label: "INGEST", description: "Upload a file, or connect Google Drive, PostgreSQL or MySQL, in the sidebar" },
   { number: "02", label: "QUERY", description: "Enter a natural language analytical question" },
-  { number: "03", label: "VERIFY", description: "Every answer is computed by sandboxed code you can inspect" },
+  { number: "03", label: "VERIFY", description: "Spreadsheet calculations show the SQL or code that ran. Documents and Join Datasets are beta and not cross-checked" },
 ];
 
 const EXAMPLE_QUERIES = [
