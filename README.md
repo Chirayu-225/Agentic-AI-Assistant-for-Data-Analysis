@@ -13,7 +13,7 @@ Ask plain-English questions about a spreadsheet and get numbers you can check. T
 
 | | |
 |---|---|
-| Automated test modules | **95**, all offline (no network, no API key) |
+| Automated test modules | **96**, all offline (no network, no API key) |
 | Eval gate | **56** hand-checked questions over 4 datasets: 56 correct, **0 wrong answers shown as verified** |
 | Adversarial suite | **91** attack checks: query-plan, sandbox, prompt injection, hijacked model, cross-session, resource |
 | Double computation | **10 of 10** injected engine faults caught; no false alarms over **2,500** random plans |
@@ -139,7 +139,7 @@ Every calculated spreadsheet answer has a **"How this was computed"** panel with
 - **Prompt-injection fence**: uploaded text sits between randomly tagged markers, and marker look-alikes in the data are removed, including Unicode disguises (zero-width spaces, full-width letters, soft hyphens).
 - **PII protection**: checksum-validated detection (cards, Aadhaar, PAN, UPI, SSN, email, phone); columns named like personal data are withheld from every prompt by default.
 - **Tamper-evident audit log**: JSONL chained with SHA-256; stores no request bodies, prompts or data values.
-- **Rate limits** per session and per IP, upload size caps, a daily model-call budget, and an **access code** gate in the web app.
+- **Rate limits** per session and per IP, upload size caps, a daily model-call budget, and an optional **access code** gate in the web app.
 - **Versioned datasets** (optional, PostgreSQL or SQLite): every upload and cleaned table is stored as a numbered, SHA-256-addressed version with its parent; every spreadsheet-analysis answer records which version it was computed from.
 - **Resilience**: a circuit breaker per provider (opens after 3 failures in a row, 60 s cooldown, one trial call), automatic failover from Groq to Gemini, and one time budget per request that caps every model call (120 s; 180 s for the cleaning agent, 300 s for Auto-Analyze). The backup call gets one short retry on a 502/503/504 or a 429 that asks for a brief wait, never more. Error messages name the real cause for each provider in plain words and never include raw HTTP text. Every model-backed endpoint marks an answer from the second provider with `llmFallbackUsed`, and the web app shows "Answered by the backup model, so this may be slower or less detailed". Backup calls count against the daily cap like any other.
 
@@ -214,7 +214,9 @@ npm install
 copy .env.example .env.local
 npm run dev
 ```
-Edit `.env.local`: `PYTHON_SERVICE_URL=http://localhost:8000`, the **same** `PYTHON_SERVICE_SECRET` as the backend, and an `ACCESS_CODE` (the gate is off locally when it is unset, and locked in production when it is unset). Open http://localhost:3000.
+Edit `.env.local`: `PYTHON_SERVICE_URL=http://localhost:8000` and the **same** `PYTHON_SERVICE_SECRET` as the backend. Open http://localhost:3000.
+
+**Access gate (optional).** The gate is off by default: while `ACCESS_CODE` is unset or empty, the app opens straight to the main page. Set `ACCESS_CODE` and every visitor must enter it first. You must set it on any hosted deployment, because without it anyone who has the address can use the app and spend your model quota.
 
 **Versioned datasets (optional).** Create a database (for example `ast` in pgAdmin) and add to `AST 2.0\.env`:
 ```
@@ -262,7 +264,7 @@ All settings are environment variables in `AST 2.0\.env` (see `.env.example`).
 | `APP_ENV` | — | `production` applies hosted-mode rules |
 | `SANDBOX_LOCAL_FAST_MODE` | off | Skips the sandbox subprocess. **Local debugging only**; prints a warning |
 
-Web app (`AST NextJS\.env.local`): `PYTHON_SERVICE_URL`, `PYTHON_SERVICE_SECRET`, `ACCESS_CODE`.
+Web app (`AST NextJS\.env.local`): `PYTHON_SERVICE_URL`, `PYTHON_SERVICE_SECRET`, and optionally `ACCESS_CODE` (turns the access gate on).
 
 ---
 
@@ -271,7 +273,7 @@ Web app (`AST NextJS\.env.local`): `PYTHON_SERVICE_URL`, `PYTHON_SERVICE_SECRET`
 From `AST 2.0` with the virtual environment active:
 
 ```bat
-python run_tests.py                          :: all 95 test modules, offline
+python run_tests.py                          :: all 96 test modules, offline
 python run_tests.py storage llm              :: only modules whose name contains these words
 python -m tests.security.test_adversarial_suite
 python -m evaluation.eval_gate               :: release gate (replays recorded model answers)

@@ -1,8 +1,10 @@
 /**
  * lib/accessGate.ts — shared pieces of the access-code gate.
  *
- * The gate keeps strangers from using the deployed app (and spending the
- * Groq quota). The visitor enters ACCESS_CODE once on /access; the server
+ * The gate is OPTIONAL: it is active only when ACCESS_CODE is set to a
+ * non-empty value. Set it on any hosted deployment, to keep strangers from
+ * using the app (and spending the Groq quota). With the gate on, the
+ * visitor enters ACCESS_CODE once on /access; the server
  * sets an httpOnly cookie holding a hash of the code, and middleware.ts
  * checks that cookie on every page and API request. Changing ACCESS_CODE
  * signs everyone out, because old cookies no longer match.
@@ -18,12 +20,12 @@ export function configuredAccessCode(): string {
   return (process.env.ACCESS_CODE ?? "").trim();
 }
 
-/** Gate is OFF only in local development with no code set. In production
- * a missing ACCESS_CODE fails closed, so forgetting it can't leave a
- * deployment open to everyone. */
+/** "on" when ACCESS_CODE is set, otherwise "off", in development and in
+ * production alike. A hosted deployment without ACCESS_CODE is open to
+ * everyone. "misconfigured" is not returned at present; the callers still
+ * handle it, so a fail-closed rule can be restored here alone. */
 export function gateMode(): "off" | "on" | "misconfigured" {
-  if (configuredAccessCode()) return "on";
-  return process.env.NODE_ENV === "production" ? "misconfigured" : "off";
+  return configuredAccessCode() ? "on" : "off";
 }
 
 export async function tokenFor(code: string): Promise<string> {
