@@ -218,6 +218,8 @@ Edit `.env.local`: `PYTHON_SERVICE_URL=http://localhost:8000` and the **same** `
 
 **Access gate (optional).** The gate is off by default: while `ACCESS_CODE` is unset or empty, the app opens straight to the main page. Set `ACCESS_CODE` and every visitor must enter it first. You must set it on any hosted deployment, because without it anyone who has the address can use the app and spend your model quota.
 
+> **Warning:** do not host this app publicly without `ACCESS_CODE` set. Without it, anyone who has the address can use your model quota.
+
 **Versioned datasets (optional).** Create a database (for example `ast` in pgAdmin) and add to `AST 2.0\.env`:
 ```
 DATABASE_URL=postgresql://postgres:<password>@localhost:5432/ast
