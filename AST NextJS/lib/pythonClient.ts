@@ -15,20 +15,10 @@
  *   dependency for the corresponding check.
  */
 
-import { createHash } from "crypto";
 import { NextResponse } from "next/server";
 
 const PYTHON_SERVICE_URL = process.env.PYTHON_SERVICE_URL?.replace(/\/+$/, "");
 const PYTHON_SERVICE_SECRET = process.env.PYTHON_SERVICE_SECRET;
-
-// Non-reversible fingerprint (first 8 hex chars of SHA-256) so you can confirm the
-// frontend and backend hold the same secret without printing it.
-console.log(
-  "[pythonClient] PYTHON_SERVICE_SECRET fingerprint:",
-  PYTHON_SERVICE_SECRET
-    ? createHash("sha256").update(PYTHON_SERVICE_SECRET).digest("hex").slice(0, 8)
-    : "NOT SET"
-);
 
 if (!PYTHON_SERVICE_URL || !PYTHON_SERVICE_SECRET) {
   // Fails loudly at import time in dev rather than silently 500ing later.
