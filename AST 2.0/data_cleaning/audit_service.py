@@ -102,6 +102,8 @@ def build_audit(content: bytes, filename: str, session_id: str, file_url: str, s
     summary = ledger.summary(final, dup_columns=[c for c in clean.columns if c in final.columns])
     summary["scope"] = scope
     summary["filename"] = filename
+    from datetime import datetime, timezone
+    summary["builtAt"] = datetime.now(timezone.utc).isoformat(timespec="seconds")   # one pass records every step
     ledger.release()
     al.store_put(key, ledger, summary)
     return ledger, summary

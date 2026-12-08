@@ -1,38 +1,12 @@
 "use client";
 
-import type { ComponentProps } from "react";
-import type { CleanAgentResponse, DataQualityDefect, ScaleReviewItem } from "@/lib/pythonClient";
+import type { ComponentProps, ReactNode } from "react";
+import type { AgentSummary, CleanAgentResponse, DataQualityDefect, ScaleReviewItem } from "@/lib/pythonClient";
 import FallbackNotice from "@/components/FallbackNotice";
 
 // The user's answer to one question from the agent: fill that column's blanks with "Unknown", or leave them empty.
 export type FillChoice = "unknown" | "empty" | "working" | "failed";
 export type ScaleChoice = "fixed" | "kept" | "working" | "failed";
-
-function DeltaStat({
-  label,
-  before,
-  after,
-}: {
-  label: string;
-  before: number;
-  after: number;
-}) {
-  const improved = after < before;
-  return (
-    <div className="border border-border rounded-lg bg-panel px-5 py-4">
-      <p className="font-mono text-[13px] text-muted tracking-widest mb-1">{label}</p>
-      <div className="flex items-baseline gap-2">
-        <p className="font-mono text-lg text-muted line-through opacity-60">
-          {before.toLocaleString()}
-        </p>
-        <span className="text-muted text-base">→</span>
-        <p className={`font-mono text-xl font-bold ${improved ? "text-accent" : "text-text"}`}>
-          {after.toLocaleString()}
-        </p>
-      </div>
-    </div>
-  );
-}
 
 const DEFECT_TYPE_LABELS: Record<string, string> = {
   missing_values: "MISSING VALUES",
@@ -62,13 +36,15 @@ function AgentFillSection({
   fill,
   choices,
   onChoose,
+  hideFilled = false,
 }: {
   fill: CleanAgentResponse["fill"];
   choices?: Record<string, FillChoice>;
   onChoose?: (column: string, choice: "unknown" | "empty") => void;
+  hideFilled?: boolean; // the summary table already lists what was filled
 }) {
   if (!fill) return null;
-  const filled = fill.filled ?? [];
+  const filled = hideFilled ? [] : fill.filled ?? [];
   const skipped = fill.skipped ?? [];
   const questions = skipped.filter((s) => s.kind === "no_evidence" && !s.numeric);
   // number columns cannot be "Unknown": no question, just an honest note that they stay empty
@@ -256,6 +232,79 @@ function ScaleReviewSection({
   );
 }
 
+function plural(n: number, one: string, many: string) {
+  return `${n.toLocaleString()} ${n === 1 ? one : many}`;
+}
+
+// One line of counts. "kept for N minutes" is said here and nowhere else in the report.
+export function summaryLine(s: AgentSummary): string {
+  const bits: string[] = [];
+  if (s.repaired) bits.push(`${plural(s.repaired, "value", "values")} repaired`);
+  if (s.filled) bits.push(`${plural(s.filled, "missing value", "missing values")} filled`);
+  if (s.duplicatesRemoved) bits.push(`${plural(s.duplicatesRemoved, "duplicate", "duplicates")} removed`);
+  if (s.flagColumns) bits.push(`${plural(s.flagColumns, "flag column", "flag columns")} added`);
+  if (bits.length === 0) bits.push("No values changed");
+  if (s.keptMinutes) bits.push(`kept for ${s.keptMinutes} minutes`);
+  return bits.join(" · ");
+}
+
+function AgentSummaryView({ summary, children }: { summary: AgentSummary; children?: ReactNode }) {
+  return (
+    <div className="mb-5">
+      <p className="font-mono text-base text-text mb-3" data-testid="agent-summary-line">
+        {summaryLine(summary)}
+      </p>
+      {summary.columns.length > 0 && (
+        <table className="w-full font-mono text-sm mb-3 border-collapse">
+          <thead>
+            <tr className="text-muted text-[13px] tracking-widest text-left">
+              <th className="py-1 pr-4 font-normal">COLUMN</th>
+              <th className="py-1 pr-4 font-normal">WHAT CHANGED</th>
+              <th className="py-1 font-normal text-right">ROWS AFFECTED</th>
+            </tr>
+          </thead>
+          <tbody>
+            {summary.columns.map((c, i) => (
+              <tr key={`${c.column}-${i}`} className="border-t border-border/60">
+                <td className="py-1.5 pr-4 text-text">{c.column}</td>
+                <td className="py-1.5 pr-4 text-text">{c.change}</td>
+                <td className="py-1.5 text-right text-text">{c.rows.toLocaleString()}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+      {summary.flags.length > 0 && (
+        <div className="flex flex-wrap items-center gap-2 mb-3">
+          <span className="font-mono text-[13px] text-muted tracking-widest">FLAG COLUMNS</span>
+          {summary.flags.map((f) => (
+            <span
+              key={f.column}
+              title={f.meaning}
+              className="font-mono text-xs px-2 py-0.5 rounded border border-border text-text cursor-help"
+            >
+              {f.column}
+            </span>
+          ))}
+        </div>
+      )}
+      {(summary.details.length > 0 || children) && (
+        <details className="font-mono text-sm">
+          <summary className="cursor-pointer text-muted text-[13px] tracking-widest">DETAILS</summary>
+          <div className="mt-2 flex flex-col gap-2">
+            {summary.details.map((d, i) => (
+              <p key={`${d.column}-${i}`} className="text-muted">
+                <span className="text-text">{d.column}:</span> {d.text}
+              </p>
+            ))}
+            {children}
+          </div>
+        </details>
+      )}
+    </div>
+  );
+}
+
 function CleaningAgentReportBody({
   report,
   choices,
@@ -300,19 +349,20 @@ function CleaningAgentReportBody({
     return (
       <>
         <div className="border border-border rounded-lg bg-panel p-4 mb-6">
-          {report.message && <p className="font-mono text-sm text-text mb-2">{report.message}</p>}
-          <p className="font-mono text-sm text-accent">
-            ✓ No data quality defects found — rule-based cleaning and the agent&apos;s own audit
-            both came back clean.
-          </p>
+          {report.summary ? (
+            <AgentSummaryView summary={report.summary} />
+          ) : (
+            report.message && <p className="font-mono text-sm text-text mb-2">{report.message}</p>
+          )}
+          <p className="font-mono text-sm text-accent">✓ The agent found no other defects.</p>
         </div>
-        <AgentRepairSection validators={report.validators} />
-        <AgentFillSection fill={report.fill} choices={choices} onChoose={onChoose} />
+        {!report.summary && <AgentRepairSection validators={report.validators} />}
+        <AgentFillSection fill={report.fill} choices={choices} onChoose={onChoose} hideFilled={!!report.summary} />
       </>
     );
   }
 
-  const { before, after, reasoning } = report;
+  const { reasoning } = report;
   const reverted = report.reverted ?? [];
   // Green: safe changes were applied and nothing was reverted. Amber: nothing was changed, or something was reverted.
   const filledSomething = (report.fill?.totalFilled ?? 0) > 0 || (report.validators?.entries?.length ?? 0) > 0;
@@ -324,81 +374,57 @@ function CleaningAgentReportBody({
         // DATA QUALITY AGENT REPORT — {report.filename}
       </p>
 
-      {report.message && (
-        <div
-          className={`rounded-lg border px-4 py-3 mb-5 ${
-            bannerIsGreen
-              ? "border-accent/40 bg-accent/10 text-accent"
-              : "border-action/40 bg-action/10 text-action"
-          }`}
-        >
-          <p className="text-base">{report.message}</p>
-          {reverted.length > 0 && (
-            <ul className="mt-2 list-disc pl-5 font-mono text-sm space-y-0.5">
-              {reverted.map((line, i) => (
-                <li key={i}>{line}</li>
+      {report.summary ? (
+        <AgentSummaryView summary={report.summary}>
+          {defects.length > 0 && (
+            <>
+              <p className="text-[13px] text-muted tracking-widest mt-2">DIAGNOSED DEFECTS</p>
+              {defects.map((d, i) => (
+                <DefectCard key={i} defect={d} />
               ))}
-            </ul>
+            </>
           )}
-        </div>
-      )}
-
-      {(report.newColumns ?? []).length > 0 && (
-        <p className="font-mono text-sm text-muted -mt-3 mb-5">
-          {(report.newColumns ?? []).length} flag column{(report.newColumns ?? []).length === 1 ? "" : "s"} added
-          {": "}
-          {(report.newColumns ?? []).join(", ")}
-        </p>
-      )}
-
-      {before && after && (
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-5">
-          <DeltaStat label="NULL VALUES (before agent)" before={before.nullValues} after={after.nullValues} />
-          <div className="border border-border rounded-lg bg-panel px-5 py-4">
-            <p className="font-mono text-[13px] text-muted tracking-widest mb-1">DEFECTS DIAGNOSED</p>
-            <p className="font-mono text-xl font-bold text-accent">{defects.length}</p>
+          {(reasoning ?? []).length > 0 && (
+            <>
+              <p className="text-[13px] text-muted tracking-widest mt-2">METHOD (THE AGENT&apos;S FIX REASONING)</p>
+              {(reasoning ?? []).map((line: string, i: number) => (
+                <p key={i} className="text-muted">
+                  {line.replace(/^-\s*/, "")}
+                </p>
+              ))}
+            </>
+          )}
+        </AgentSummaryView>
+      ) : (
+        report.message && (
+          <div className={`rounded-lg border px-4 py-3 mb-5 ${bannerIsGreen ? "border-accent/40 bg-accent/10 text-accent" : "border-action/40 bg-action/10 text-action"}`}>
+            <p className="text-base">{report.message}</p>
           </div>
+        )
+      )}
+
+      {reverted.length > 0 && (
+        <div className="rounded-lg border border-action/40 bg-action/10 text-action px-4 py-3 mb-5">
+          <p className="font-mono text-[13px] tracking-widest mb-1">⚠ CHANGES THE AGENT WAS NOT ALLOWED TO MAKE (UNDONE)</p>
+          <ul className="list-disc pl-5 font-mono text-sm space-y-0.5">
+            {reverted.map((line, i) => (
+              <li key={i}>{line}</li>
+            ))}
+          </ul>
         </div>
       )}
 
-      <AgentRepairSection validators={report.validators} />
-      <AgentFillSection fill={report.fill} choices={choices} onChoose={onChoose} />
+      {!report.summary && <AgentRepairSection validators={report.validators} />}
+      <AgentFillSection fill={report.fill} choices={choices} onChoose={onChoose} hideFilled={!!report.summary} />
       <ScaleReviewSection items={report.scaleReview} choices={scaleChoices} onChoose={onScaleChoose} />
 
-      {defects.length > 0 && (
-        <>
-          <p className="font-mono text-[13px] text-muted tracking-widest mb-2">
-            DIAGNOSED DEFECTS
-          </p>
-          <div className="flex flex-col gap-2 mb-5">
-            {defects.map((d, i) => (
-              <DefectCard key={i} defect={d} />
-            ))}
-          </div>
-        </>
+      {!report.summary && defects.length > 0 && (
+        <div className="flex flex-col gap-2 mb-5">
+          {defects.map((d, i) => (
+            <DefectCard key={i} defect={d} />
+          ))}
+        </div>
       )}
-
-      <p className="font-mono text-[13px] text-muted tracking-widest mb-2">AGENT FIX REASONING</p>
-      <div className="flex flex-col gap-2 font-mono text-sm">
-        {(reasoning ?? []).map((line: string, i: number) => {
-          const text = line.replace(/^-\s*/, "");
-          // "proposal only" lines are display text: something a person should decide. They are never executed.
-          const isProposal = /proposal only\s*:/i.test(text);
-          return (
-            <p
-              key={i}
-              className={`border-b border-border/50 pb-2 ${isProposal ? "text-muted italic" : "text-text"}`}
-            >
-              {isProposal && (
-                <span className="not-italic text-xs tracking-widest mr-2 px-1.5 py-0.5 rounded bg-border/40">
-                  PROPOSAL ONLY
-                </span>
-              )}
-              {text}
-            </p>
-          );
-        })}
-      </div>
     </div>
   );
 }

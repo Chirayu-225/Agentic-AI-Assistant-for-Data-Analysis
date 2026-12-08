@@ -29,6 +29,7 @@ WHAT THIS IS NOT
 
 from __future__ import annotations
 
+import importlib.util
 import pandas as pd
 import types as _types
 
@@ -472,7 +473,18 @@ class _FigureProxy:
                 f"'{name}' is blocked in the sandbox for security "
                 f"(figures cannot be written to disk or displayed externally)"
             )
-        return getattr(object.__getattribute__(self, "_obj"), name)
+        attr = getattr(object.__getattribute__(self, "_obj"), name)
+        if not callable(attr):
+            return attr
+
+        # fig.add_trace(go.Scatter(...)): the trace was built in the sandbox and is itself proxied, so it is unwrapped
+        # before plotly sees it. What comes back (usually the figure) is wrapped again, so the blocked methods above
+        # stay blocked on it.
+        def _call(*args, **kwargs):
+            args, kwargs = _unwrap_args(args, kwargs)
+            return _wrap(attr(*args, **kwargs))
+
+        return _call
 
     def __repr__(self):
         return repr(object.__getattribute__(self, "_obj"))
@@ -516,14 +528,115 @@ class _ModuleProxy:
         if not callable(attr):
             return attr  # constants: np.nan, np.pi, pd.NaT, ...
 
+        target = _chart_safe(mod, name, attr)
+
         def _call(*args, **kwargs):
             args, kwargs = _unwrap_args(args, kwargs)
-            return _wrap(attr(*args, **kwargs))
+            return _wrap(target(*args, **kwargs))
 
         return _call
 
     def __setattr__(self, name, value):
         raise AttributeError("assigning module attributes is not permitted in the sandbox")
+
+
+# ── chart helpers that must not see blanks ────────────────────────────────────
+# A trend line fitted over a column with blanks comes out as NaN (np.polyfit returns NaN coefficients or fails), and
+# Plotly then rejects the whole figure. Every chart gets the same treatment here, not one chart at a time: the rows
+# where x or y is blank (or infinite) are left out of the FIT only. The data shown in the chart is not changed.
+
+def _as_float(values):
+    if isinstance(values, (pd.Series, pd.Index)):
+        return pd.Series(values).to_numpy(dtype="float64", na_value=np.nan)
+    return np.asarray(values, dtype="float64")
+
+
+def _polyfit_without_blanks(fn):
+    def polyfit(x, y, deg, *args, **kwargs):
+        try:
+            xa, ya = _as_float(x), _as_float(y)
+        except (TypeError, ValueError):
+            return fn(x, y, deg, *args, **kwargs)        # not plain numbers (dates...): numpy decides, as before
+        if xa.ndim != 1 or xa.shape != ya.shape:
+            return fn(x, y, deg, *args, **kwargs)
+        keep = np.isfinite(xa) & np.isfinite(ya)
+        w = kwargs.get("w")
+        if w is not None:
+            wa = _as_float(w)
+            if wa.shape == xa.shape:
+                keep &= np.isfinite(wa)
+                kwargs["w"] = wa[keep]
+        return fn(xa[keep], ya[keep], deg, *args, **kwargs)
+    return polyfit
+
+
+def _trendline_without_blanks(fn):
+    def chart(*args, **kwargs):
+        if kwargs.get("trendline"):
+            frame = kwargs.get("data_frame", args[0] if args else None)
+            cols = [c for c in (kwargs.get("x"), kwargs.get("y")) if isinstance(c, str)]
+            if isinstance(frame, pd.DataFrame) and cols and all(c in frame.columns for c in cols):
+                frame = frame.dropna(subset=cols)
+                if "data_frame" in kwargs or not args:
+                    kwargs["data_frame"] = frame
+                else:
+                    args = (frame,) + tuple(args[1:])
+        if kwargs.get("trendline") == "ols" and not _has_statsmodels():
+            return _ols_with_numpy(fn, args, kwargs)
+        return fn(*args, **kwargs)
+    return chart
+
+
+# Plotly's trendline="ols" needs statsmodels, which this service does not install. The same straight line is a numpy
+# least-squares fit, so the chart is drawn without it and one fitted line is added per group of points. Options this
+# cannot reproduce raise, so the chart fails like any other instead of showing a different line from the one asked for.
+
+def _has_statsmodels() -> bool:
+    return importlib.util.find_spec("statsmodels") is not None
+
+
+def _ols_with_numpy(fn, args, kwargs):
+    kwargs = dict(kwargs)
+    kwargs.pop("trendline")
+    options = kwargs.pop("trendline_options", None)
+    scope = kwargs.pop("trendline_scope", None)
+    color = kwargs.pop("trendline_color_override", None)
+    if options or scope not in (None, "trace") or kwargs.get("animation_frame") is not None:
+        raise ValueError("this kind of trend line is not available here")
+    fig = fn(*args, **kwargs)
+    lines = []
+    for trace in fig.data:
+        if trace.type not in ("scatter", "scattergl") or "markers" not in (trace.mode or "") or trace.x is None:
+            continue
+        x, y = pd.Series(list(trace.x)), pd.Series(list(trace.y))
+        dates = pd.api.types.is_datetime64_any_dtype(x)
+        xa = _as_float(x.astype("int64").where(x.notna()) if dates else x)      # text x raises here, as it should
+        ya = _as_float(y)
+        keep = np.isfinite(xa) & np.isfinite(ya)
+        if len(np.unique(xa[keep])) < 2:
+            continue                                                             # one point: no line to draw
+        origin = xa[keep].mean()                                                 # keeps the fit stable for dates
+        slope, base = np.polyfit(xa[keep] - origin, ya[keep], 1)
+        order = np.argsort(xa[keep], kind="stable")
+        lines.append((go.Scatter(
+            x=x[keep].iloc[order], y=slope * (xa[keep][order] - origin) + base, mode="lines",
+            name=f"{trace.name} trend" if trace.name else "trend", legendgroup=trace.legendgroup, showlegend=False,
+            line={"color": color or trace.marker.color}, xaxis=trace.xaxis, yaxis=trace.yaxis,
+        )))
+    if not lines:
+        raise ValueError("a trend line needs at least two different numeric x values")
+    for line in lines:
+        fig.add_trace(line)
+    return fig
+
+
+def _chart_safe(mod, name: str, attr):
+    mod_name = getattr(mod, "__name__", "")
+    if name == "polyfit" and mod_name == "numpy":
+        return _polyfit_without_blanks(attr)
+    if mod_name.startswith("plotly.express") and name in ALLOWED_PX_FUNCS:
+        return _trendline_without_blanks(attr)
+    return attr
 
 
 def _pandas_fallbacks():

@@ -34,6 +34,7 @@ from __future__ import annotations
 
 import io
 import json
+import sys
 import re
 from typing import Any
 
@@ -42,7 +43,10 @@ import pandas as pd
 
 from data_cleaning.cleaning import rule_based_clean
 from storage.cache_layer import cached_rule_clean
-from llm.resilience import DeadlineExceeded
+from collections import OrderedDict
+
+from llm.llm_provider import DailyLimitReached
+from llm.resilience import DeadlineExceeded, ProviderUnavailable
 from ingestion.file_reader import read_tabular_file
 
 UNREADABLE_FILE_ERROR = "This file could not be read as a table. Check that it is a valid CSV or Excel file."
@@ -183,6 +187,13 @@ def _build_chart_repair_prompt(schema_text: str, spec: str, bad_code: str, error
     )
 
 
+def _log(text: str) -> None:
+    """print() that cannot fail: model code and error text may hold characters a redirected Windows log cannot encode,
+    and losing the line (or the request) over that would hide the very error being logged."""
+    enc = getattr(sys.stdout, "encoding", None) or "utf-8"
+    print(text.encode(enc, "backslashreplace").decode(enc), flush=True)
+
+
 def _run_one_chart(plan: dict, schema_text: str, df: pd.DataFrame, session_id: str) -> dict:
     """Turns one chart plan entry into a rendered chart or a clean,
     isolated error — never raises, so one bad chart can't take the
@@ -205,7 +216,7 @@ def _run_one_chart(plan: dict, schema_text: str, df: pd.DataFrame, session_id: s
                 prompt = build_chart_code_prompt(schema_text, plan["spec"])
             else:
                 prompt = _build_chart_repair_prompt(schema_text, plan["spec"], code, last_error)
-                print(f"[auto-analyze] chart '{plan['title']}' attempt 1 failed ({last_error}); retrying once", flush=True)
+                _log(f"[auto-analyze] chart '{plan['title']}' attempt 1 failed ({last_error}); retrying once")
 
             raw = llm_with_fallback(prompt, temperature=0.1, session_id=session_id)
             code = extract_and_clean_code(raw)
@@ -224,11 +235,52 @@ def _run_one_chart(plan: dict, schema_text: str, df: pd.DataFrame, session_id: s
                 "code": code,
             }
 
-        return {**base, "resultType": "error", "resultData": None, "error": last_error, "code": code}
+        return _failed_chart(base, plan, last_error, code)
     except DeadlineExceeded:
         raise   # the request's time is spent: the caller stops and reports how far it got
+    except (DailyLimitReached, ProviderUnavailable):
+        raise   # the caller shows the plain cap / provider message
     except Exception as e:
-        return {**base, "resultType": "error", "resultData": None, "error": f"Chart generation failed: {e}"}
+        import traceback
+        return _failed_chart(base, plan, f"{type(e).__name__}: {e}\n{traceback.format_exc()}", code)
+
+
+def _failed_chart(base: dict, plan: dict, detail: str, code: str) -> dict:
+    """A chart that could not be drawn. The user gets its title and a "Redo analysis" button, never the error or the
+    code: the detail goes to the server log only. `spec` is what the redo sends back to draw this one chart again."""
+    _log(f"[auto-analyze] chart '{plan.get('title')}' could not be drawn: {detail}\n--- code was:\n{code}")
+    return {**base, "resultType": "error", "resultData": None, "error": None, "failed": True,
+            "spec": str(plan.get("spec", ""))}
+
+
+MAX_CHART_REDOS = 2
+_redo_counts: "OrderedDict[tuple, int]" = OrderedDict()
+_REDO_MEMORY = 2000
+
+
+def redo_chart(csv_bytes: bytes, filename: str, session_id: str, title: str, spec: str, why: str = "",
+               file_key: str = "") -> dict:
+    """Draw ONE chart again (the "Redo analysis" button). The other charts and the insights are not touched.
+    At most MAX_CHART_REDOS redos per chart; each one makes model calls, so it counts against the daily cap and runs
+    inside the request deadline like any other request (the caller wraps it). A refused redo makes no model call."""
+    key = (session_id, file_key or filename, title.strip().lower())
+    used = _redo_counts.get(key, 0)
+    if used >= MAX_CHART_REDOS:
+        return {"success": True, "redosLeft": 0, "chart": {"title": title, "why": why, "resultType": "error",
+                                                          "resultData": None, "error": None, "failed": True,
+                                                          "spec": spec, "limitReached": True}}
+    df = _read_csv(csv_bytes, filename)
+    df, _log = cached_rule_clean(df, csv_bytes, rule_based_clean)
+    chart = _run_one_chart({"title": title, "supports": why, "spec": spec}, ", ".join(map(str, df.columns)), df,
+                           session_id)
+    _redo_counts[key] = used + 1          # only a redo that ran is counted (a spent cap raises before this line)
+    _redo_counts.move_to_end(key)
+    while len(_redo_counts) > _REDO_MEMORY:
+        _redo_counts.popitem(last=False)
+    left = MAX_CHART_REDOS - used - 1
+    if chart.get("failed") and left <= 0:
+        chart["limitReached"] = True
+    return {"success": True, "redosLeft": left, "chart": chart}
 
 
 def run_auto_analyze(csv_bytes: bytes, filename: str, session_id: str) -> dict:
@@ -317,6 +369,8 @@ def run_auto_analyze(csv_bytes: bytes, filename: str, session_id: str) -> dict:
                 try:
                     for plan in chart_plans:
                         charts.append(_run_one_chart(plan, schema_text, df, session_id))
+                except (DailyLimitReached, ProviderUnavailable) as e:
+                    charts_error = str(e)       # the plain cap / provider message; finished charts are kept
                 except DeadlineExceeded:
                     # Keep every chart that finished; do not add an error card for the ones that never started.
                     timed_out = True
@@ -332,7 +386,7 @@ def run_auto_analyze(csv_bytes: bytes, filename: str, session_id: str) -> dict:
             # insights are still good, return them without charts rather
             # than failing the whole request, but say why.
             print(f"[auto-analyze] chart planning raised: {e}", flush=True)
-            charts_error = f"Chart planning failed: {e}"
+            charts_error = "The charts could not be planned. The findings above are complete."
 
         return {
             "success": True,

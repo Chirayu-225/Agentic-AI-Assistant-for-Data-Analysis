@@ -37,9 +37,13 @@ def main():
 
     calls.clear()
     query_engine.llm_with_fallback = lambda p, temperature=0.1, session_id="": (calls.append(p) or bad)
-    r = svc._run_one_chart(plan, "region, units", df, "s2")
+    import contextlib, io
+    log = io.StringIO()
+    with contextlib.redirect_stdout(log):
+        r = svc._run_one_chart(plan, "region, units", df, "s2")
     check("gives up after one retry (no infinite loop)", r["resultType"] == "error" and len(calls) == 2)
-    check("error is surfaced, not swallowed", bool(r["error"]))
+    check("the error is not swallowed: it is in the server log", "blocked" in log.getvalue().lower(), log.getvalue()[-200:])
+    check("... and not in the response (no error text, no code)", not r.get("error") and not r.get("code") and r.get("failed") is True, str(r))
 
     calls.clear()
     query_engine.llm_with_fallback = lambda p, temperature=0.1, session_id="": (calls.append(p) or good)

@@ -1,13 +1,56 @@
 "use client";
 
-import { useRef, useState } from "react";
-import type { AutoAnalyzeResponse, AutoAnalyzeChart, FollowUpQaPair, FollowUpResponse } from "@/lib/pythonClient";
+import { useEffect, useRef, useState } from "react";
+import type { AutoAnalyzeResponse, AutoAnalyzeChart, ChartRedoResponse, FollowUpQaPair, FollowUpResponse } from "@/lib/pythonClient";
 import { getOrCreateSessionId } from "@/lib/sessionId";
 import { Plot, themeTraces, themedLayout } from "@/components/ResultDisplay";
 import { useChartTheme } from "@/lib/theme";
 import ShowWork from "@/components/ShowWork";
 import MiniMarkdown from "@/components/MiniMarkdown";
 import FallbackNotice from "@/components/FallbackNotice";
+import { CHECK_TOOLTIPS } from "@/lib/checkTooltips";
+
+export const MAX_REDOS = 2;
+export const FAILED_TEXT = "This chart could not be drawn.";
+export const GAVE_UP_TEXT = "Could not be drawn. Try asking for this chart in the chat.";
+
+// A chart that could not be drawn: its title, one short line and a "Redo analysis" button. No error text and no
+// code are shown here; the detail is in the server log only.
+function FailedChartCard({
+  chart,
+  redosUsed,
+  busy,
+  notice,
+  onRedo,
+}: {
+  chart: AutoAnalyzeChart;
+  redosUsed: number;
+  busy: boolean;
+  notice: string | null;
+  onRedo: () => void;
+}) {
+  const gaveUp = chart.limitReached || redosUsed >= MAX_REDOS || !chart.spec;
+  return (
+    <div className="border border-border rounded-lg bg-panel p-4" data-testid="failed-chart">
+      <p className="font-mono text-base text-text mb-1">{chart.title}</p>
+      {chart.why && <p className="font-mono text-[13px] text-muted mb-3">supports insight {chart.why}</p>}
+      <div className="border border-border rounded-md bg-canvas p-4 flex flex-col items-start gap-3">
+        <p className="text-muted text-sm">{gaveUp ? GAVE_UP_TEXT : FAILED_TEXT}</p>
+        {!gaveUp && (
+          <button
+            onClick={onRedo}
+            disabled={busy}
+            aria-busy={busy}
+            className="px-3 py-1.5 rounded-md border border-accent/60 text-accent font-mono text-sm disabled:opacity-50"
+          >
+            {busy ? "Redoing…" : "Redo analysis"}
+          </button>
+        )}
+        {notice && <p className="text-muted text-sm">{notice}</p>}
+      </div>
+    </div>
+  );
+}
 
 function ChartPanel({
   chart,
@@ -23,31 +66,28 @@ function ChartPanel({
       {chart.why && (
         <p className="font-mono text-[13px] text-muted mb-3">supports insight {chart.why}</p>
       )}
-
-      {chart.resultType === "error" || !chart.resultData ? (
-        <div className="border border-danger-border bg-danger-bg/30 rounded-lg p-3">
-          <p className="text-danger-soft text-sm">{chart.error ?? "This chart could not be generated."}</p>
-        </div>
-      ) : (
-        <Plot
-          data={themeTraces((chart.resultData as { data: any[] }).data, chartTheme.colors)}
-          layout={themedLayout((chart.resultData as any).layout, chartTheme, {
-            font: { color: chartTheme.font, size: 13 },
-            margin: { t: 28, l: 60, r: 20, b: 64 },
-          })}
-          style={{ width: "100%", height: "340px" }}
-          config={{ displayModeBar: false }}
-          // Captures the actual rendered chart DOM node so the PDF
-          // export (lib/pdfReport.ts) can turn it into a PNG via
-          // Plotly.toImage() — see that file's docstring for why this
-          // runs client-side instead of a backend render.
-          onInitialized={(_figure: unknown, graphDiv: HTMLElement) => onGraphDiv(graphDiv)}
-          onUpdate={(_figure: unknown, graphDiv: HTMLElement) => onGraphDiv(graphDiv)}
-        />
-      )}
+      <Plot
+        data={themeTraces((chart.resultData as { data: any[] }).data, chartTheme.colors)}
+        layout={themedLayout((chart.resultData as any).layout, chartTheme, {
+          font: { color: chartTheme.font, size: 13 },
+          margin: { t: 28, l: 60, r: 20, b: 64 },
+        })}
+        style={{ width: "100%", height: "340px" }}
+        config={{ displayModeBar: false }}
+        // Captures the actual rendered chart DOM node so the PDF
+        // export (lib/pdfReport.ts) can turn it into a PNG via
+        // Plotly.toImage() — see that file's docstring for why this
+        // runs client-side instead of a backend render.
+        onInitialized={(_figure: unknown, graphDiv: HTMLElement) => onGraphDiv(graphDiv)}
+        onUpdate={(_figure: unknown, graphDiv: HTMLElement) => onGraphDiv(graphDiv)}
+      />
       <ShowWork code={chart.code} label="Chart code" />
     </div>
   );
+}
+
+export function chartFailed(chart: AutoAnalyzeChart): boolean {
+  return chart.resultType === "error" || !chart.resultData || chart.failed === true;
 }
 
 function FollowUpSection({
@@ -158,6 +198,51 @@ export default function AutoAnalyzeReport({
   const graphDivsRef = useRef<Map<number, HTMLElement>>(new Map());
   const [qaHistory, setQaHistory] = useState<FollowUpQaPair[]>([]);
   const [downloading, setDownloading] = useState(false);
+  // Charts are kept here so one redone chart can replace its failed card; the others stay as they are.
+  const [charts, setCharts] = useState<AutoAnalyzeChart[]>(report.charts ?? []);
+  const [redos, setRedos] = useState<Record<number, number>>({});
+  const [redoing, setRedoing] = useState<Record<number, boolean>>({});
+  const [redoNotice, setRedoNotice] = useState<Record<number, string | null>>({});
+  useEffect(() => {
+    setCharts(report.charts ?? []);
+    setRedos({});
+    setRedoing({});
+    setRedoNotice({});
+  }, [report]);
+
+  async function handleRedo(i: number) {
+    const chart = charts[i];
+    if (!chart?.spec || redoing[i] || (redos[i] ?? 0) >= MAX_REDOS) return;
+    setRedoing((r) => ({ ...r, [i]: true }));
+    setRedoNotice((n) => ({ ...n, [i]: null }));
+    try {
+      const response = await fetch("/api/auto-analyze/chart", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          fileUrl,
+          filename,
+          sessionId: getOrCreateSessionId(),
+          title: chart.title,
+          spec: chart.spec,
+          why: chart.why ?? "",
+        }),
+      });
+      const res = (await response.json()) as ChartRedoResponse;
+      if (res.success && res.chart) {
+        const next = res.chart;
+        setRedos((r) => ({ ...r, [i]: MAX_REDOS - (res.redosLeft ?? 0) }));
+        setCharts((cs) => cs.map((c, j) => (j === i ? { ...next, spec: next.spec ?? chart.spec } : c)));
+      } else {
+        // The daily cap or the time limit: its own plain message, and the redo is not used up.
+        setRedoNotice((n) => ({ ...n, [i]: res.error ?? FAILED_TEXT }));
+      }
+    } catch {
+      setRedoNotice((n) => ({ ...n, [i]: FAILED_TEXT }));
+    } finally {
+      setRedoing((r) => ({ ...r, [i]: false }));
+    }
+  }
 
   if (!report.success) {
     return (
@@ -169,7 +254,6 @@ export default function AutoAnalyzeReport({
   }
 
   const insights = report.insights ?? [];
-  const charts = report.charts ?? [];
 
   async function handleDownloadReport() {
     setDownloading(true);
@@ -226,7 +310,7 @@ export default function AutoAnalyzeReport({
               {ins.verified && (
                 <span
                   className="font-mono text-xs text-accent border border-accent/50 rounded px-1.5 py-0.5 shrink-0"
-                  title="Every number in this finding matched a computation run on your data"
+                  title={CHECK_TOOLTIPS.insightVerified}
                 >
                   ✓ VERIFIED
                 </span>
@@ -262,16 +346,27 @@ export default function AutoAnalyzeReport({
             VISUALIZATIONS
           </p>
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-            {charts.map((chart, i) => (
-              <ChartPanel
-                key={i}
-                chart={chart}
-                onGraphDiv={(el) => {
-                  if (el) graphDivsRef.current.set(i, el);
-                  else graphDivsRef.current.delete(i);
-                }}
-              />
-            ))}
+            {charts.map((chart, i) =>
+              chartFailed(chart) ? (
+                <FailedChartCard
+                  key={i}
+                  chart={chart}
+                  redosUsed={redos[i] ?? 0}
+                  busy={!!redoing[i]}
+                  notice={redoNotice[i] ?? null}
+                  onRedo={() => void handleRedo(i)}
+                />
+              ) : (
+                <ChartPanel
+                  key={i}
+                  chart={chart}
+                  onGraphDiv={(el) => {
+                    if (el) graphDivsRef.current.set(i, el);
+                    else graphDivsRef.current.delete(i);
+                  }}
+                />
+              ),
+            )}
           </div>
         </>
       )}

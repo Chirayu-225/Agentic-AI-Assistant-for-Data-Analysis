@@ -5,7 +5,8 @@
  * Loads on demand (the first build can take 10–30 s on a large file), then pages the change list from the server.
  */
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useRef, useState } from "react";
+import { CHECK_TOOLTIPS } from "@/lib/checkTooltips";
 import type { AuditEntry, AuditResponse, AuditSummary, RemoveDuplicatesResponse } from "@/lib/pythonClient";
 
 const PAGE = 50;
@@ -18,9 +19,17 @@ const ACTION_STYLE: Record<string, string> = {
   removed: "text-danger",
 };
 
-function Tile({ label, value, bad }: { label: string; value: number | string; bad?: boolean }) {
+// What each action left in the working table.
+const STATUS_OF: Record<string, string> = {
+  changed: "applied",
+  blanked: "applied, cell left blank",
+  filled: "applied",
+  removed: "row removed",
+};
+
+function Tile({ label, value, bad, tip }: { label: string; value: number | string; bad?: boolean; tip?: string }) {
   return (
-    <div className={`border rounded-md p-3 ${bad ? "border-danger-edge bg-danger-bg/30" : "border-border bg-canvas"}`}>
+    <div title={tip} className={`border rounded-md p-3 ${bad ? "border-danger-edge bg-danger-bg/30" : "border-border bg-canvas"}`}>
       <p className={`font-mono text-xl font-bold ${bad ? "text-danger" : "text-text"}`}>
         {typeof value === "number" ? value.toLocaleString() : value}
       </p>
@@ -55,6 +64,7 @@ export default function AuditDashboard({
   const [q, setQ] = useState("");
   const [dupBusy, setDupBusy] = useState(false);
   const [dupMsg, setDupMsg] = useState<string | null>(null);
+  const [showDetails, setShowDetails] = useState(false);
   const reqId = useRef(0);
 
   const load = useCallback(
@@ -177,6 +187,7 @@ export default function AuditDashboard({
   const columns = summary ? Array.from(new Set(summary.byRule.map((r) => r.column).filter((c): c is string => !!c))) : [];
   const unexplained = summary?.unexplained.count ?? 0;
   const dups = summary?.duplicates;
+  const builtTime = summary?.builtAt ? new Date(summary.builtAt).toLocaleTimeString() : "—";
 
   return (
     <div className="border border-accent/40 rounded-lg bg-panel p-5 mb-6">
@@ -205,7 +216,7 @@ export default function AuditDashboard({
             <Tile label="CELLS FILLED" value={t.cellsFilled} />
             <Tile label="ROWS REMOVED" value={t.rowsRemoved} />
             <Tile label="ROWS TOUCHED" value={t.rowsTouched} />
-            <Tile label="UNEXPLAINED" value={unexplained} bad={unexplained > 0} />
+            <Tile label="UNEXPLAINED" value={unexplained} bad={unexplained > 0} tip={CHECK_TOOLTIPS.auditExplained} />
           </div>
           <p className="font-mono text-[13px] text-muted mb-4">
             {t.rowsRaw.toLocaleString()} rows in your file → {t.rowsFinal.toLocaleString()} after cleaning. Row numbers are as
@@ -255,40 +266,60 @@ export default function AuditDashboard({
             </div>
           )}
 
-          <div className="overflow-x-auto mb-4">
+          <div className="overflow-x-auto mb-3">
             <table className="w-full font-mono text-[13px]">
               <thead>
                 <tr className="text-muted text-left">
-                  <th className="pr-3 py-1">FIX</th>
+                  <th className="pr-3 py-1">TIME</th>
                   <th className="pr-3">ACTION</th>
-                  <th className="pr-3">COLUMN</th>
-                  <th className="pr-3 text-right">CELLS / ROWS</th>
-                  <th>EVIDENCE</th>
+                  <th className="pr-3">COLUMNS</th>
+                  <th className="pr-3 text-right">ROWS</th>
+                  <th>STATUS</th>
                 </tr>
               </thead>
               <tbody>
                 {summary.byRule.map((r, i) => (
-                  <tr
-                    key={i}
-                    className="border-t border-border cursor-pointer hover:bg-canvas"
-                    onClick={() => {
-                      setRule(r.rule);
-                      setColumn(r.column ?? "");
-                      setAction(r.action);
-                    }}
-                  >
-                    <td className="pr-3 py-1 text-text">{r.rule}</td>
-                    <td className={`pr-3 ${ACTION_STYLE[r.action] ?? ""}`}>{r.action}</td>
-                    <td className="pr-3 text-muted">{r.column ?? "—"}</td>
-                    <td className="pr-3 text-right text-text">{r.count.toLocaleString()}</td>
-                    <td className="text-muted">{r.evidence}</td>
-                  </tr>
+                  <Fragment key={i}>
+                    <tr
+                      className="border-t border-border cursor-pointer hover:bg-canvas align-top"
+                      onClick={() => {
+                        setRule(r.rule);
+                        setColumn(r.column ?? "");
+                        setAction(r.action);
+                        setShowDetails(true);
+                      }}
+                    >
+                      <td className="pr-3 py-1 text-muted whitespace-nowrap">{builtTime}</td>
+                      <td className="pr-3 text-text">
+                        {r.rule} <span className={ACTION_STYLE[r.action] ?? ""}>({r.action})</span>
+                      </td>
+                      <td className="pr-3 text-muted">{r.column ?? "whole rows"}</td>
+                      <td className="pr-3 text-right text-text">{r.count.toLocaleString()}</td>
+                      <td className="text-muted">{STATUS_OF[r.action] ?? "applied"}</td>
+                    </tr>
+                    {showDetails && (
+                      <tr>
+                        <td colSpan={5} className="pb-2 pl-3">
+                          {r.evidence && <p className="text-muted">{r.evidence}</p>}
+                          <pre className="text-xs text-muted whitespace-pre-wrap break-all">{JSON.stringify(r)}</pre>
+                        </td>
+                      </tr>
+                    )}
+                  </Fragment>
                 ))}
               </tbody>
             </table>
-            <p className="text-xs text-muted mt-1">Click a line to list just those rows.</p>
           </div>
-
+          <button
+            onClick={() => setShowDetails((v) => !v)}
+            aria-expanded={showDetails}
+            className="mb-3 px-3 py-1 rounded border border-border font-mono text-sm text-muted"
+          >
+            {showDetails ? "Hide details" : "Show details"}
+          </button>
+          {showDetails && (
+          <>
+          <p className="text-xs text-muted mb-2">Evidence and the raw record are shown under each action. Click an action to list its cells.</p>
           <div className="flex flex-wrap gap-2 mb-3">
             <select value={action} onChange={(e) => setAction(e.target.value)} className="bg-canvas border border-border rounded px-2 py-1 font-mono text-sm">
               <option value="">all actions</option>
@@ -393,6 +424,8 @@ export default function AuditDashboard({
             </div>
           </div>
 
+          </>
+          )}
           {unexplained > 0 && summary.unexplained.examples.length > 0 && (
             <div className="mt-4 border border-danger-edge rounded-md p-3 bg-danger-bg/30">
               <p className="font-mono text-sm text-danger mb-1">

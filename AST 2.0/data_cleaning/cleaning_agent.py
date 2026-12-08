@@ -276,6 +276,89 @@ def _validators_message(v: dict, suffix: str = "") -> str:
     return f"Repaired {n:,} value{'s' if n != 1 else ''} ({'; '.join(bits)}){suffix}"
 
 
+def _after_facts(df: pd.DataFrame, n_original: int) -> dict:
+    """Counts on the table the user ends up with: blanks left per original column, and how many rows each added flag
+    column marks. The report shows these instead of counts from an earlier step."""
+    missing = {str(c): int(df[c].isna().sum()) for c in df.columns[:n_original]}
+    flags = {}
+    for c in df.columns[n_original:]:
+        s = df[c]
+        if pd.api.types.is_bool_dtype(s):
+            flags[str(c)] = int(s.fillna(False).astype(bool).sum())
+        else:
+            flags[str(c)] = int(s.notna().sum())
+    return {"missingAfter": missing, "flagRows": flags}
+
+
+_CHANGE_WORDS = {
+    "unit_in_text": "{n} values read as numbers in one unit",
+    "percent_scale": "{n} whole numbers rescaled to %",
+    "magnitude_outlier": "{n} values 100x too large restored",
+    "impossible_negative": "{n} impossible negatives blanked",
+    "future_date": "{n} future dates blanked",
+    "end_before_start": "{n} end dates before their start blanked",
+    "mixed_date_formats": "{n} dates in other formats read",
+    "swapped_values": "{n} swapped values put back",
+    "near_duplicate_rows": "{n} near-duplicate rows removed",
+}
+
+
+def _fill_words(f: dict) -> str:
+    n = f"{int(f['count']):,}"
+    if f.get("method") == "inferred":
+        return f"{n} blanks filled from rows with the same {f.get('from') or 'key'}"
+    if f.get("method") == "derived":
+        return f"{n} blanks filled by exact arithmetic ({str(f.get('from') or '').replace(', ', ' x ')})"
+    if f.get("method") == "median":
+        return f"{n} blanks filled with the column median"
+    return f"{n} blanks filled with \"{f.get('value')}\""
+
+
+def _flag_meaning(name: str, marked: int, rows: int) -> str:
+    words = re.sub(r"[_\s]+", " ", str(name)).strip()
+    return f"Added by the agent ({words}). Marks {marked:,} of {rows:,} rows. Original values are not changed."
+
+
+def build_summary(out: dict, report: dict, v, kept) -> dict:
+    """The report's scan-first layout: one line of counts, one row per changed column, the flag columns, and the long
+    text (evidence, examples, method) kept for a closed Details section. Every number comes from the steps' own reports
+    and the final table, never from the model's wording."""
+    entries = (v or {}).get("entries") or []
+    filled = report.get("filled") or [] if report else []
+    rows_dropped = int((v or {}).get("rowsDropped") or 0)
+    flags = list(out.get("newColumns") or [])
+    n_rows = int((out.get("after") or {}).get("rows") or 0)
+    flag_rows = out.get("flagRows") or {}
+    table, details = [], []
+    for e in entries:
+        if e.get("rule") == "near_duplicate_rows":
+            continue
+        table.append({"column": e["column"], "change": _CHANGE_WORDS.get(e["rule"], "{n} " + str(e.get("action", "changed")))
+                      .format(n=f"{int(e['count']):,}"), "rows": int(e["count"])})
+        ex = "; ".join(f"{x.get('before')} → {'blank' if x.get('after') is None else x.get('after')}"
+                       for x in (e.get("examples") or [])[:3])
+        details.append({"column": e["column"], "text": str(e.get("evidence", "")).rstrip(". ") + "." + (f" Examples: {ex}." if ex else "")})
+    for f in filled:
+        table.append({"column": f["column"], "change": _fill_words(f), "rows": int(f["count"])})
+        details.append({"column": f["column"], "text": f"How it was filled: {str(f.get('value', '')).rstrip('.')}."})
+    for k in out.get("keptChanges") or []:
+        if k.get("kind") == "tidied":
+            table.append({"column": k["column"], "change": f"{int(k['count']):,} values tidied (spaces, case)",
+                          "rows": int(k["count"])})
+    missing_after = out.get("missingAfter") or {}
+    return {
+        "repaired": int((v or {}).get("changed") or 0),
+        "filled": int(report.get("total_filled") or 0) if report else 0,
+        "duplicatesRemoved": rows_dropped,
+        "flagColumns": len(flags),
+        "keptMinutes": _kept_minutes() if (kept is True or out.get("usedForQuestions") is True) else None,
+        "missingLeft": int(sum(missing_after.values())),
+        "columns": table,
+        "flags": [{"column": c, "meaning": _flag_meaning(c, int(flag_rows.get(c, 0)), n_rows)} for c in flags],
+        "details": details,
+    }
+
+
 def run_cleaning_agent(
     csv_bytes: bytes, filename: str, session_id: str, preview_rows: int = 10, on_applied=None
 ) -> dict:
@@ -303,6 +386,12 @@ def run_cleaning_agent(
                 suffix = (f", used for your questions for the next {_kept_minutes()} minutes" if kept is True
                           else ", but not kept for your questions" if kept is False else "")
             out["message"] = f"{_validators_message(v, suffix)}. {out.get('message') or ''}".strip()
+    if out.get("success"):
+        tail = f"; kept for the next {_kept_minutes()} minutes"
+        msg = str(out.get("message") or "")
+        if msg.endswith(tail) and f"for the next {_kept_minutes()} minutes" in msg[: -len(tail)]:
+            out["message"] = msg[: -len(tail)]          # say how long the table is kept once, not twice
+        out["summary"] = build_summary(out, report, v, state.get("kept"))
     return out
 
 
@@ -428,6 +517,7 @@ def _run_cleaning_agent(
                 "previewCount": min(preview_rows, len(df_rule_cleaned)),
                 **_NOTHING_APPLIED,
                 "message": "No data was changed. No defects were found.",
+                **_after_facts(df_rule_cleaned, len(df_rule_cleaned.columns)),
             }
 
         schema_text = ", ".join(df_rule_cleaned.columns.tolist())
@@ -518,6 +608,7 @@ def _run_cleaning_agent(
             "preview": _records(df_used.head(preview_rows)),
             "previewCount": min(preview_rows, len(df_used)),
             **verdict,
+            **_after_facts(df_used, len(df_rule_cleaned.columns)),
         }
         # Only now, with the response fully built, does the verified table become the working table: had building the
         # response failed, the user would have seen an error while a table was already stored.

@@ -37,6 +37,7 @@ def main():
         "/rag/query": ("MODEL_TIMEOUT_MS", "default"),
         "/rag/insights": ("MODEL_TIMEOUT_MS", "default"),
         "/auto-analyze/follow-up": ("MODEL_TIMEOUT_MS", "default"),
+        "/auto-analyze/chart": ("MODEL_TIMEOUT_MS", "default"),
         "/multi-table/query": ("MODEL_TIMEOUT_MS", "default"),
         "/clean/agent": ("CLEAN_AGENT_MODEL_TIMEOUT_MS", "cleaning_agent"),
         "/auto-analyze": ("AUTO_ANALYZE_MODEL_TIMEOUT_MS", "auto_analyze"),

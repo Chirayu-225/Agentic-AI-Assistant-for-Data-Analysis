@@ -7,7 +7,7 @@ import ResultDisplay from "@/components/ResultDisplay";
 import InfoCards from "@/components/InfoCards";
 import SystemCapabilities from "@/components/SystemCapabilities";
 import DatasetProfile from "@/components/DatasetProfile";
-import CleaningReport, { type LiveStats } from "@/components/CleaningReport";
+import CleaningReport, { type AgentBlanks, type LiveStats } from "@/components/CleaningReport";
 import CleaningAgentReport, { type FillChoice, type ScaleChoice } from "@/components/CleaningAgentReport";
 import AutoAnalyzeReport from "@/components/AutoAnalyzeReport";
 import AuditDashboard from "@/components/AuditDashboard";
@@ -41,6 +41,25 @@ const EXAMPLE_QUERIES = [
 
 type PipelineStage = "idle" | "profiling" | "awaiting-clean-consent" | "cleaning" | "ready";
 type AgentState = "idle" | "running" | "done";
+
+// The agent's fills, per column, for the cleaning report (see AgentBlanks there).
+function agentBlanks(r: CleanAgentResponse | null): AgentBlanks | null {
+  if (!r?.success || !r.missingAfter) return null;
+  const filled: AgentBlanks["filled"] = {};
+  for (const f of r.fill?.filled ?? []) {
+    const how =
+      f.method === "inferred"
+        ? `from rows with the same ${f.from ?? "key"}`
+        : f.method === "derived"
+          ? "by exact arithmetic"
+          : f.method === "median"
+            ? "with the column median"
+            : `with "${String(f.value)}"`;
+    const prev = filled[f.column];
+    filled[f.column] = { count: (prev?.count ?? 0) + f.count, how: prev ? `${prev.how}; ${how}` : how };
+  }
+  return { missingNow: r.missingAfter, filled };
+}
 
 export default function CsvAnalysisTab({ file }: { file: UploadedFile | null }) {
   const [stage, setStage] = useState<PipelineStage>("idle");
@@ -175,13 +194,23 @@ export default function CsvAnalysisTab({ file }: { file: UploadedFile | null }) 
   }
 
   // Records one user choice's effect on the table: the new row / null counts and a plain-language line about it.
-  function applyLive(after: { rows: number; nullValues: number } | undefined, describe: (rowsDelta: number, nullsDelta: number) => string) {
+  function applyLive(
+    after: { rows: number; nullValues: number } | undefined,
+    describe: (rowsDelta: number, nullsDelta: number) => string,
+    fill?: FillMissingResponse,
+  ) {
     if (!after) return;
     setLive((prev) => {
       const baseRows = prev?.rows ?? cleaning?.after?.rows ?? after.rows;
       const baseNulls = prev?.nullValues ?? cleaning?.after?.nullValues ?? after.nullValues;
       const line = describe(after.rows - baseRows, after.nullValues - baseNulls);
-      return { rows: after.rows, nullValues: after.nullValues, events: [...(prev?.events ?? []), line] };
+      return {
+        rows: after.rows,
+        nullValues: after.nullValues,
+        events: [...(prev?.events ?? []), line],
+        missingNow: fill?.missingAfter ?? prev?.missingNow,
+        filled: [...(prev?.filled ?? []), ...(fill?.filled ?? [])],
+      };
     });
   }
 
@@ -238,7 +267,7 @@ export default function CsvAnalysisTab({ file }: { file: UploadedFile | null }) 
       const data = (await res.json()) as FillMissingResponse;
       setFillChoices((prev) => ({ ...prev, [column]: data.success ? "unknown" : "failed" }));
       if (data.success) {
-        applyLive(data.after, (_r, n) => `Filled the blanks in '${column}' with "Unknown": null values ${signed(n)}`);
+        applyLive(data.after, (_r, n) => `Filled the blanks in '${column}' with "Unknown": null values ${signed(data.before ? data.after!.nullValues - data.before.nullValues : n)}`, data);
       }
     } catch {
       setFillChoices((prev) => ({ ...prev, [column]: "failed" }));
@@ -391,7 +420,7 @@ export default function CsvAnalysisTab({ file }: { file: UploadedFile | null }) 
               ▸ Running cleaning engine...
             </p>
           )}
-          {cleaning && <CleaningReport report={cleaning} live={live} />}
+          {cleaning && <CleaningReport report={cleaning} live={live} agent={agentBlanks(agentReport)} />}
 
           {/* Gated on reaching "ready" (post clean/skip decision), NOT on
               nulls remaining — the agent looks for general data quality

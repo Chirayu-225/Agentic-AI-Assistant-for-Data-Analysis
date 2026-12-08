@@ -3,6 +3,7 @@
 import dynamic from "next/dynamic";
 import type { AnalyzeResponse } from "@/lib/pythonClient";
 import ShowWork from "@/components/ShowWork";
+import { basisTooltip } from "@/lib/checkTooltips";
 import FallbackNotice from "@/components/FallbackNotice";
 import type { FormatNote } from "@/lib/formatNotes";
 import { useChartTheme, type ChartTheme } from "@/lib/theme";
@@ -93,7 +94,7 @@ export default function ResultDisplay({ result, notes }: { result: AnalyzeRespon
           {result.method === "profile" ? "// DATASET PROFILE" : "// RESULT"}
         </p>
         {result.basis && (
-          <span className="font-mono text-[13px] text-muted text-right">
+          <span className="font-mono text-[13px] text-muted text-right cursor-help" title={basisTooltip(result.basis)}>
             {result.basis}
             {typeof result.rowsAnalyzed === "number" && ` · ${result.rowsAnalyzed.toLocaleString()} rows`}
           </span>

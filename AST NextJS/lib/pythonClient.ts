@@ -213,12 +213,33 @@ export interface CleanResponse {
   success: boolean;
   filename?: string;
   log?: string[];
+  actions?: CleanAction[]; // the same log, one entry per action, each naming its column(s) and row count
   before?: { rows: number; columns: number; nullValues: number };
   after?: { rows: number; columns: number; nullValues: number };
   schema?: SchemaColumn[];
   preview?: Record<string, unknown>[];
   previewCount?: number;
   error?: string;
+}
+
+export interface CleanAction {
+  columns: string[]; // empty: an action on whole rows
+  text: string;
+  rows: number | null;
+  warn: boolean;
+  kind?: "missing" | "other"; // "missing": blanks left in the column by this step
+}
+
+export interface AgentSummary {
+  repaired: number;
+  filled: number;
+  duplicatesRemoved: number;
+  flagColumns: number;
+  keptMinutes: number | null;
+  missingLeft: number;
+  columns: { column: string; change: string; rows: number }[];
+  flags: { column: string; meaning: string }[];
+  details: { column: string; text: string }[];
 }
 
 export interface DataCheckCard {
@@ -438,6 +459,8 @@ export interface CleanAgentResponse {
   fill?: AgentFillSummary; // what the agent filled first, and the questions it could not answer itself
   validators?: AgentValidatorSummary; // the deterministic value repairs that ran after the fill (no model involved)
   scaleReview?: ScaleReviewItem[]; // columns with a few values exactly 1000x too large: a question, never a change
+  summary?: AgentSummary; // counts, per-column changes, flag columns and details, for the report layout
+  missingAfter?: Record<string, number>; // blanks left per original column in the table the agent produced
   llmFallbackUsed?: boolean; // true when the backup model produced (part of) this report
 }
 
@@ -541,6 +564,7 @@ export interface FillMissingResponse {
   remainingText?: number; // text blanks left because nothing in the file tells us the value
   message?: string;
   error?: string;
+  missingAfter?: Record<string, number>; // blanks left per column after this fill
 }
 
 // Deterministic fill of the remaining blanks (no model): the column median for numbers, "Unknown" for text.
@@ -597,6 +621,7 @@ export interface AuditSummary {
   entryCount: number;
   truncated: boolean;
   notes: string[];
+  builtAt?: string; // when the audit was recorded (ISO time); every step is recorded in that one pass
 }
 
 export interface AuditRequest {
@@ -704,8 +729,33 @@ export interface AutoAnalyzeChart {
   why: string;
   resultType: "chart" | "error";
   resultData: unknown; // Plotly figure JSON when resultType is "chart"
-  error?: string | null;
+  error?: string | null; // never set on a failed chart: the detail stays in the server log
   code?: string;
+  failed?: boolean; // could not be drawn: the report shows a neutral card with a "Redo analysis" button
+  spec?: string; // what "Redo analysis" sends back to draw this one chart again
+  limitReached?: boolean; // no redos left for this chart
+}
+
+export interface ChartRedoRequest {
+  fileUrl: string;
+  filename: string;
+  sessionId: string;
+  title: string;
+  spec: string;
+  why?: string;
+}
+
+export interface ChartRedoResponse {
+  success: boolean;
+  chart?: AutoAnalyzeChart;
+  redosLeft?: number;
+  error?: string; // the plain daily-cap / time-limit message
+  llmFallbackUsed?: boolean;
+}
+
+// One chart again ("Redo analysis"): the same request budget as any single model-backed request.
+export function redoChart(req: ChartRedoRequest): Promise<ChartRedoResponse> {
+  return callPythonService<ChartRedoResponse>("/auto-analyze/chart", req, MODEL_TIMEOUT_MS);
 }
 
 export interface AutoAnalyzeResponse {

@@ -1,5 +1,6 @@
 "use client";
 
+import { CHECK_TOOLTIPS } from "@/lib/checkTooltips";
 import type { PiiReport, DocumentPiiReport } from "@/lib/pythonClient";
 
 /**
@@ -62,7 +63,7 @@ export function DocumentPiiNotice({ report }: { report: DocumentPiiReport }) {
   if (report.risk === "none" || report.totalFound === 0) {
     // Still worth one quiet line: the user should know the check ran, and what it can't see.
     return (
-      <p className="font-mono text-[13px] text-muted">
+      <p className="font-mono text-[13px] text-muted cursor-help" title={CHECK_TOOLTIPS.piiPatterns}>
         ✓ Personal data check: no emails, phone numbers, card or ID numbers found.
         {!report.namesDetected && " Person names are not checked."}
         {report.truncated && ` Only the first ${report.scannedChars.toLocaleString()} characters were checked.`}

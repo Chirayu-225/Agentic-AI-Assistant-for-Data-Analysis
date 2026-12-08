@@ -1,5 +1,7 @@
 "use client";
 
+import { CHECK_TOOLTIPS } from "@/lib/checkTooltips";
+
 const CAPABILITIES = [
   {
     title: "Ask in plain English",
@@ -12,6 +14,7 @@ const CAPABILITIES = [
   {
     title: "Verified insights",
     description: "Auto-Analyze shows a finding only if every number in it matches a computation",
+    tip: CHECK_TOOLTIPS.insightVerified,
   },
   {
     title: "Show the work",
@@ -28,7 +31,9 @@ export default function SystemCapabilities() {
           <div key={cap.title} className="py-3 flex gap-3">
             <span className="text-accent mt-0.5" aria-hidden>▸</span>
             <div>
-              <p className="font-semibold text-text text-base">{cap.title}</p>
+              <p className="font-semibold text-text text-base" title={"tip" in cap ? cap.tip : undefined}>
+                {cap.title}
+              </p>
               <p className="text-muted text-sm mt-0.5">{cap.description}</p>
             </div>
           </div>

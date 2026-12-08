@@ -1,5 +1,6 @@
 "use client";
 
+import { CHECK_TOOLTIPS } from "@/lib/checkTooltips";
 import { useEffect, useState } from "react";
 import type { UploadedFile } from "@/components/FileUpload";
 import DataSourcePicker, { ImportedDataset } from "@/components/DataSourcePicker";
@@ -30,7 +31,11 @@ function DatasetPiiBadge({ state }: { state?: PiiState }) {
   const { report, sampledRows } = state;
   const sample = sampledRows ? ` (checked the first ${sampledRows.toLocaleString()} rows)` : "";
   if (report.risk === "none" || report.flaggedColumns.length === 0) {
-    return <p className="font-mono text-[13px] text-muted">✓ no personal data patterns found{sample}</p>;
+    return (
+      <p className="font-mono text-[13px] text-muted cursor-help" title={CHECK_TOOLTIPS.piiPatterns}>
+        ✓ no personal data patterns found{sample}
+      </p>
+    );
   }
   const n = report.flaggedColumns.length;
   const color = report.risk === "high" ? "text-danger" : "text-action";

@@ -176,6 +176,7 @@ def get_cleaning_report(csv_bytes: bytes, filename: str, preview_rows: int = 10)
 
     try:
         from data_cleaning.cleaning import rule_based_clean
+        from data_cleaning.clean_actions import build_actions
 
         from storage.cache_layer import cached_rule_clean
         df_clean, log = cached_rule_clean(df_raw, csv_bytes, rule_based_clean)
@@ -184,6 +185,7 @@ def get_cleaning_report(csv_bytes: bytes, filename: str, preview_rows: int = 10)
             "success": True,
             "filename": filename,
             "log": log,
+            "actions": build_actions(log, df_raw, df_clean),
             "before": {
                 "rows": len(df_raw),
                 "columns": len(df_raw.columns),

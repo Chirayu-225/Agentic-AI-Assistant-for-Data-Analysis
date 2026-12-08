@@ -54,4 +54,6 @@ def run_fill(content: bytes, filename: str, session_id: str, file_url: str, unkn
         message = "Nothing to fill from the data: the remaining blanks have no evidence in the file."
     return {"success": True, "filename": filename, "before": _stats(base), "after": _stats(filled_df),
             "filled": report["filled"], "skipped": report["skipped"], "remainingText": report["remaining_text"],
-            "message": message}
+            "message": message,
+            # blanks left per column now, so the cleaning report's lines match after a fill
+            "missingAfter": {str(c): int(filled_df.iloc[:, i].isna().sum()) for i, c in enumerate(filled_df.columns)}}

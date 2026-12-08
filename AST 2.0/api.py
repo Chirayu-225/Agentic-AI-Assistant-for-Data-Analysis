@@ -52,7 +52,7 @@ from data_cleaning.cleaning_agent import run_cleaning_agent
 from data_cleaning.fill_service import run_fill
 from data_cleaning import audit_service
 from data_cleaning import scale_service
-from analysis.auto_analyze_service import run_auto_analyze, answer_followup
+from analysis.auto_analyze_service import run_auto_analyze, answer_followup, redo_chart
 from analysis.multi_table_service import run_multi_table_query
 from storage import session_cache
 from security.error_scrub import scrub_result
@@ -251,6 +251,15 @@ class AutoAnalyzeRequest(BaseModel):
     fileUrl: str
     filename: str
     sessionId: str
+
+
+class ChartRedoRequest(BaseModel):
+    fileUrl: str
+    filename: str
+    sessionId: str
+    title: str = Field(max_length=300)
+    spec: str = Field(max_length=2000)
+    why: str = Field(default="", max_length=300)
 
 
 class InsightItem(BaseModel):
@@ -802,6 +811,24 @@ def auto_analyze(req: AutoAnalyzeRequest, x_service_secret: str = Header(default
 
     try:
         return scrub_result(_model_request(lambda: run_auto_analyze(content, req.filename, req.sessionId), "auto_analyze"))
+    except Exception as e:
+        return _server_error(e)
+
+
+@app.post("/auto-analyze/chart")
+def auto_analyze_chart(req: ChartRedoRequest, x_service_secret: str = Header(default="")):
+    # "Redo analysis" on one chart that could not be drawn: draws that chart only. Its model calls count against the
+    # daily cap and run inside the normal request deadline (_model_request); at most two redos per chart.
+    _check_secret(x_service_secret)
+    _limit("medium", req.sessionId, req.sessionId, req.filename)
+
+    content, err = _fetch_blob(req.fileUrl)
+    if err is not None:
+        return err
+
+    try:
+        return scrub_result(_model_request(lambda: redo_chart(
+            content, req.filename, req.sessionId, req.title, req.spec, req.why, file_key=req.fileUrl)))
     except Exception as e:
         return _server_error(e)
 
