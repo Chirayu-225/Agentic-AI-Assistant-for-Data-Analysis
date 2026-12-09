@@ -26,6 +26,7 @@ intentionally thin.
 
 from __future__ import annotations
 
+import contextlib
 import hmac
 import math
 import os
@@ -47,6 +48,8 @@ from pydantic import BaseModel, Field
 
 from analysis.analysis_service import run_analysis, run_analysis_from_cleaned_df
 from rag.rag_service import index_document, answer_question, get_insights
+from rag.index_deadline import run_with_index_deadline
+from rag.warmup import start_warmup
 from analysis.profile_service import get_profile, get_cleaning_report, get_pii_scan
 from data_cleaning.cleaning_agent import run_cleaning_agent
 from data_cleaning.fill_service import run_fill
@@ -78,7 +81,13 @@ print(f"[api] PYTHON_SERVICE_SECRET: {'set' if SERVICE_SECRET else 'NOT SET'}", 
 # hanging forever on a genuinely dead/unreachable blob URL.
 FETCH_TIMEOUT_SECONDS = 120
 
-app = FastAPI(title="Analyst Assistant API")
+@contextlib.asynccontextmanager
+async def _lifespan(_app):
+    start_warmup()      # in the background: startup does not wait for it
+    yield
+
+
+app = FastAPI(title="Analyst Assistant API", lifespan=_lifespan)
 
 # Say loudly, once, when generated code will run WITHOUT a memory cap.
 # The cap is Unix resource.setrlimit, or a Job Object on Windows (see
@@ -559,7 +568,7 @@ def rag_index(req: RagIndexRequest, x_service_secret: str = Header(default="")):
         return err
 
     try:
-        out = index_document(content, req.filename, req.sessionId)
+        out = run_with_index_deadline(lambda: index_document(content, req.filename, req.sessionId))
     except Exception as e:
         return _server_error(e)
     _audit_pii_scan("document", out)

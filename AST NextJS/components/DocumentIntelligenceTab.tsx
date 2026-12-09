@@ -29,6 +29,15 @@ export default function DocumentIntelligenceTab({
   const [indexState, setIndexState] = useState<IndexState>({ status: "idle" });
   const [result, setResult] = useState<ResultState>(null);
   const [asking, setAsking] = useState(false);
+  const [elapsed, setElapsed] = useState(0); // seconds spent indexing, shown while it runs
+
+  useEffect(() => {
+    if (indexState.status !== "indexing") return;
+    const started = Date.now();
+    setElapsed(0);
+    const timer = setInterval(() => setElapsed(Math.floor((Date.now() - started) / 1000)), 500);
+    return () => clearInterval(timer);
+  }, [indexState.status, file]);
 
   useEffect(() => {
     if (!file) {
@@ -137,7 +146,7 @@ export default function DocumentIntelligenceTab({
 
       {indexState.status === "indexing" && (
         <p className="font-mono text-sm text-accent animate-pulse">
-          ▸ Parsing, chunking, and embedding document...
+          ▸ Indexing… {elapsed} s
         </p>
       )}
       {indexState.status === "ready" && (

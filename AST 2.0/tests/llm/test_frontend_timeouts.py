@@ -53,6 +53,13 @@ def main():
         m = re.search(rf'callPythonService<\w+>\("{re.escape(route)}",\s*req,\s*(\w+)\)', src)
         check(f"{route}: call passes an explicit timeout", bool(m), "no timeout argument")
 
+    # Indexing makes no model call, so it has its own limit (rag/index_deadline.py).
+    from rag.index_deadline import INDEX_DEADLINE_S
+
+    front, back = num("INDEX_TIMEOUT_MS"), INDEX_DEADLINE_S * 1000
+    check(f"/rag/index: frontend waits longer than the indexing limit ({back/1000:.0f} s)",
+          front is not None and back < front <= back + 30_000, f"INDEX_TIMEOUT_MS={front}")
+
     print("\n" + ("DONE - all passed" if not FAIL else f"DONE - {len(FAIL)} FAILURE(S): {FAIL}"))
     raise SystemExit(1 if FAIL else 0)
 

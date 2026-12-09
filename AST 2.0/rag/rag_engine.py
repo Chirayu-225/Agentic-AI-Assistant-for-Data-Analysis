@@ -35,6 +35,7 @@ import os
 import re
 import hashlib
 import base64
+import threading
 from pathlib import Path
 from typing import Optional
 
@@ -64,7 +65,9 @@ try:
 except ImportError:
     DOCX_AVAILABLE = False
 
+from ingestion.pdf_text import parse_pdf      # its own light module: it runs in a separate process
 from llm.llm_provider import llm_chat_call
+from rag.index_deadline import stop_if_abandoned
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -87,20 +90,6 @@ def all_deps_ok() -> bool:
 # ─────────────────────────────────────────────────────────────────────────────
 # 1. PARSERS
 # ─────────────────────────────────────────────────────────────────────────────
-
-def parse_pdf(file_bytes: bytes) -> str:
-    """Extract text from a PDF byte stream."""
-    if not PYPDF_AVAILABLE:
-        raise ImportError("pypdf not installed. Run: pip install pypdf")
-    from io import BytesIO
-    reader = PdfReader(BytesIO(file_bytes))
-    pages = []
-    for i, page in enumerate(reader.pages):
-        text = page.extract_text() or ""
-        if text.strip():
-            pages.append(f"[Page {i + 1}]\n{text.strip()}")
-    return "\n\n".join(pages)
-
 
 def parse_docx(file_bytes: bytes) -> str:
     """Extract text from a DOCX byte stream."""
@@ -207,6 +196,17 @@ def chunk_text(
 # ─────────────────────────────────────────────────────────────────────────────
 
 _embed_model: Optional[object] = None
+_embed_lock = threading.Lock()          # the startup warm-up and a first upload must not load it twice
+_EMBED_NAME = "all-MiniLM-L6-v2"
+
+
+def _load_embed_model():
+    """From the local copy when there is one (no network round trip); otherwise download as before."""
+    try:
+        return SentenceTransformer(_EMBED_NAME, local_files_only=True)
+    except Exception:
+        return SentenceTransformer(_EMBED_NAME)
+
 
 def get_embed_model():
     """
@@ -220,7 +220,9 @@ def get_embed_model():
                 "sentence-transformers not installed.\n"
                 "Run: pip install sentence-transformers"
             )
-        _embed_model = SentenceTransformer("all-MiniLM-L6-v2")
+        with _embed_lock:
+            if _embed_model is None:
+                _embed_model = _load_embed_model()
     return _embed_model
 
 
@@ -242,6 +244,7 @@ def embed_chunks(chunks: list[dict], batch_size: int = 64) -> list[list[float]]:
 
     all_vecs = []
     for start in range(0, len(texts), batch_size):
+        stop_if_abandoned()
         batch = texts[start : start + batch_size]
         vecs = model.encode(batch, show_progress_bar=False, convert_to_numpy=True)
         all_vecs.extend(vecs.tolist())
@@ -578,6 +581,8 @@ def index_document(file_bytes: bytes, filename: str, namespace: str = "") -> dic
     # Embed
     embeddings = embed_chunks(chunks)
 
+    stop_if_abandoned()
+
     # Store — hash of namespace + filename as stable, per-user doc_id
     doc_id = hashlib.md5(f"{namespace}:{filename}".encode()).hexdigest()[:16]
     build_collection(doc_id, chunks, embeddings)
@@ -586,6 +591,7 @@ def index_document(file_bytes: bytes, filename: str, namespace: str = "") -> dic
     # extraction failure here should never break document indexing
     # itself; the document is still fully usable for RAG Q&A either way.
     tables: list[dict] = []
+    stop_if_abandoned()
     if filename.lower().endswith(".pdf"):
         try:
             from ingestion.table_extraction import extract_tables_from_pdf

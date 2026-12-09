@@ -34,14 +34,10 @@ if (!PYTHON_SERVICE_URL || !PYTHON_SERVICE_SECRET) {
 // generic timeout error here instead of Python's own, more specific one.
 const FETCH_TIMEOUT_MS = 35_000;
 
-// Document indexing (parse + chunk + embed) needs more room than a chart
-// query: embedding generation is CPU-bound, and the very first call after
-// any uvicorn restart pays a one-time cold-load cost for the
-// sentence-transformers model (plus, per the terminal warnings you've seen,
-// an unauthenticated Hugging Face Hub call). 35s was cutting this off
-// mid-request — this is what "The operation was aborted due to timeout"
-// actually meant: our own client-side abort firing, not a Python error.
-const INDEX_TIMEOUT_MS = 90_000;
+// Document indexing (parse + chunk + embed) needs more room than a chart query: embedding is CPU-bound, and a
+// request made just after a restart also waits for the embedding model to load. The Python service gives up at
+// 170 s with its own plain message (rag/index_deadline.py), so this stays about 10 s above that.
+const INDEX_TIMEOUT_MS = 180_000;
 
 // Every route that calls a language model gets a little more time than the Python service's own request
 // budget for it (REQUEST_DEADLINE_S 120 s, CLEANING_AGENT_DEADLINE_S 180 s, AUTO_ANALYZE_DEADLINE_S 300 s),
