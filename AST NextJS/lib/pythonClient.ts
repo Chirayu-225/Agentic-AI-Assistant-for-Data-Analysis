@@ -146,6 +146,7 @@ export interface RagInsightsRequest {
 export interface RagInsightsResponse {
   success: boolean;
   insights?: string;
+  sources?: RagSource[]; // the passages the insights were drawn from
   error?: string;
   llmFallbackUsed?: boolean;
 }

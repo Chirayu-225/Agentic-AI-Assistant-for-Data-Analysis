@@ -16,7 +16,7 @@ type IndexState =
 
 type ResultState =
   | { kind: "answer"; text?: string; error?: string; question: string; sources?: RagSource[]; fallbackUsed?: boolean }
-  | { kind: "insights"; text?: string; error?: string; fallbackUsed?: boolean }
+  | { kind: "insights"; text?: string; error?: string; sources?: RagSource[]; fallbackUsed?: boolean }
   | null;
 
 export default function DocumentIntelligenceTab({
@@ -119,7 +119,7 @@ export default function DocumentIntelligenceTab({
         }),
       });
       const data = (await res.json()) as RagInsightsResponse;
-      setResult({ kind: "insights", text: data.insights, error: data.error, fallbackUsed: data.llmFallbackUsed });
+      setResult({ kind: "insights", text: data.insights, error: data.error, sources: data.sources, fallbackUsed: data.llmFallbackUsed });
     } catch (err) {
       setResult({ kind: "insights", error: (err as Error).message });
     } finally {
@@ -207,7 +207,7 @@ export default function DocumentIntelligenceTab({
         </div>
       )}
       {result && result.kind === "insights" && (
-        <RagResultDisplay kind="insights" text={result.text} error={result.error} fallbackUsed={result.fallbackUsed} />
+        <RagResultDisplay kind="insights" text={result.text} error={result.error} sources={result.sources} fallbackUsed={result.fallbackUsed} />
       )}
     </div>
   );

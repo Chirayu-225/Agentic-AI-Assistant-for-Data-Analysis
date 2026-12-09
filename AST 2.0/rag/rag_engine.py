@@ -386,6 +386,11 @@ def retrieve(doc_id: str, query: str, top_k: int = 5) -> list[str]:
 # 6. GENERATION
 # ─────────────────────────────────────────────────────────────────────────────
 
+# How long an answer may be. Asked of the model in the prompt; the web app displays whatever comes back.
+MAX_BULLETS = 6
+MAX_WORDS_PER_BULLET = 25
+MAX_NARROW_SENTENCES = 2
+
 def build_rag_prompt(query: str, chunks: list[str], doc_name: str) -> str:
     # AI SECURITY: these chunks are raw text pulled straight from a
     # user-uploaded document — the single least controlled input this
@@ -414,8 +419,25 @@ USER QUESTION:
 Instructions:
 - Answer the question using ONLY the information in the passages above.
 - If the answer is not in the passages, say: "This information is not found in the document."
-- Be specific. Cite the passages you used as (Passage N) after each claim.
+- Be specific. Cite the passages you used as [Passage N], one pair of brackets per passage.
 - Keep the answer concise and factual. Plain English only.
+- Never guess. If the question asks for a point the passages do not cover, write "Not mentioned in the document" for that point, or leave it out.
+- Keep names, numbers and dates exactly as written in the passages.
+
+Answer format (choose by the kind of question):
+
+A) BROAD question (what the document is about, a summary, key points, recommendations, risks or concerns):
+First line: one plain sentence saying what the document is (its type, and who or what it is about).
+Then 4 to {MAX_BULLETS} bullets, one per line, each like this:
+- **Label:** the point in one or two lines [Passage N]
+Pick the labels that fit the document, for example: Main topics, Key details, People and organisations, Dates and numbers, Conclusions or recommendations, Risks or concerns.
+Leave out any label the passages have nothing for. Write fewer than 4 bullets rather than fill one with a guess.
+At most {MAX_BULLETS} bullets and at most about {MAX_WORDS_PER_BULLET} words per bullet. End each bullet with its passages.
+
+B) NARROW factual question (one date, name, number or fact):
+Answer in one or {MAX_NARROW_SENTENCES} short sentences with no bullets, ending with its passages.
+
+Write nothing else: no headings, tables or closing remarks.
 """
 
 
@@ -434,18 +456,21 @@ def build_insight_extraction_prompt(chunks: list[str], doc_name: str) -> str:
 DOCUMENT PASSAGES:
 {sample}
 
-Extract 5 key insights from this document, ranked by importance.
+Extract the key insights from this document, ranked by importance: 4 to {MAX_BULLETS} of them.
 
-Each insight MUST follow this exact format:
-[specific finding from the document] → [what it means or what action to take]
+Write one bullet per line, each exactly like this, with nothing before or after the list:
+- **Label:** specific finding from the document, then what it means or what action to take [Passage N]
 
 Rules:
+- Use only what is in the passages. Never guess; write fewer bullets rather than invent one
 - Reference specific facts, numbers, names, or claims from the passages
+- Keep names, numbers and dates exactly as written in the passages
 - Be direct — no filler phrases
 - If you see risks, flag them first
 - If data or statistics are present, include them
-
-Format: 1• finding → implication
+- The label is two to four words
+- At most {MAX_BULLETS} bullets and at most about {MAX_WORDS_PER_BULLET} words per bullet
+- End each bullet with the passages it came from, as [Passage N], one pair of brackets per passage
 """
 
 
@@ -499,6 +524,13 @@ def rag_answer_with_sources(doc_id: str, query: str, doc_name: str,
 def extract_document_insights(doc_id: str, doc_name: str,
                                temperature: float = 0.3) -> str:
     """Pull top chunks and ask the model to extract ranked insights."""
+    return extract_insights_with_sources(doc_id, doc_name, temperature)["insights"]
+
+
+def extract_insights_with_sources(doc_id: str, doc_name: str, temperature: float = 0.3) -> dict:
+    """Same, plus the passages the model was shown, numbered like its [Passage N] labels and PII-redacted exactly like
+    the prompt copy, so the user can open what a bullet cites. One model call, the same passages as before."""
+    from security.pii_redaction import redact_pii_logged
     collection = get_collection(doc_id)
     count      = collection.count()
     # Sample spread of chunks across the document for overview
@@ -509,7 +541,10 @@ def extract_document_insights(doc_id: str, doc_name: str,
     sample = all_chunks[::step][:8]
 
     prompt = build_insight_extraction_prompt(sample, doc_name)
-    return llm_chat_call(prompt, temperature).strip()
+    insights = llm_chat_call(prompt, temperature).strip()
+    sources = [{"passage": i, "text": redact_pii_logged(chunk, context=f"RAG insight source {i}"), "distance": None}
+               for i, chunk in enumerate(sample, start=1)]
+    return {"insights": insights, "sources": sources}
 
 
 # ─────────────────────────────────────────────────────────────────────────────

@@ -74,10 +74,10 @@ def get_insights(doc_id: str, doc_name: str) -> dict:
     """Auto-extracted ranked insights, same feature as the original app's
     'Extracts and ranks key insights' — no query needed from the user."""
     try:
-        from rag.rag_engine import extract_document_insights
+        from rag.rag_engine import extract_insights_with_sources
 
-        insights = extract_document_insights(doc_id, doc_name)
-        return {"success": True, "insights": insights}
+        out = extract_insights_with_sources(doc_id, doc_name)
+        return {"success": True, "insights": out["insights"], "sources": out["sources"]}
     except KeyError:
         return {
             "success": False,

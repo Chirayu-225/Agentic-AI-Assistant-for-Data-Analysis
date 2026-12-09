@@ -1,8 +1,10 @@
 "use client";
 
+import { useId, useState } from "react";
 import type { RagSource } from "@/lib/pythonClient";
 import MiniMarkdown from "@/components/MiniMarkdown";
 import FallbackNotice from "@/components/FallbackNotice";
+import { parseRagAnswer, type Cited, type RagAnswer } from "@/lib/ragAnswer";
 
 interface RagResultDisplayProps {
   kind: "answer" | "insights";
@@ -12,7 +14,7 @@ interface RagResultDisplayProps {
   fallbackUsed?: boolean;
 }
 
-function Sources({ sources }: { sources: RagSource[] }) {
+function Sources({ sources, idFor, active }: { sources: RagSource[]; idFor: (n: number) => string; active: number | null }) {
   return (
     <div className="mt-5 border-t border-border pt-4">
       <p className="font-mono text-[13px] text-muted tracking-widest mb-2">
@@ -20,7 +22,11 @@ function Sources({ sources }: { sources: RagSource[] }) {
       </p>
       <div className="flex flex-col gap-2">
         {sources.map((s) => (
-          <details key={s.passage} className="border border-border rounded-md bg-canvas px-3 py-2">
+          <details
+            key={s.passage}
+            id={idFor(s.passage)}
+            className={`border rounded-md bg-canvas px-3 py-2 ${active === s.passage ? "border-accent" : "border-border"}`}
+          >
             <summary className="font-mono text-sm text-accent cursor-pointer">
               Passage {s.passage}
               <span className="text-muted"> — {s.text.slice(0, 90)}{s.text.length > 90 ? "…" : ""}</span>
@@ -33,51 +39,76 @@ function Sources({ sources }: { sources: RagSource[] }) {
   );
 }
 
-// Insights come back formatted as "1• finding → implication" per line,
-// per rag_engine.py's build_insight_extraction_prompt — parse and style
-// that structure instead of dumping it as a flat paragraph. Same
-// indigo/amber split as AutoAnalyzeReport.tsx's finding/action cards,
-// for one consistent visual language across both insight-generating
-// features rather than two different treatments for the same pattern.
-function InsightLines({ text }: { text: string }) {
-  const lines = text.split("\n").map((l) => l.trim()).filter(Boolean);
+type ChipProps = { sources: RagSource[]; idFor: (n: number) => string; onOpen: (n: number) => void };
 
+// One chip per cited passage. A number with no passage below it is shown, but is not a link.
+function Chips({ passages, sources, idFor, onOpen }: { passages: number[] } & ChipProps) {
   return (
-    <div className="flex flex-col gap-3">
-      {lines.map((line, i) => {
-        const match = line.match(/^(\d+)[•.\-:]\s*(.*)/);
-        if (!match) {
-          return (
-            <p key={i} className="text-text text-base leading-relaxed">
-              {line}
-            </p>
-          );
-        }
-        const [, rank, body] = match;
-        const arrowIndex = body.indexOf("→");
-        const finding = arrowIndex === -1 ? body : body.slice(0, arrowIndex).trim();
-        const implication = arrowIndex === -1 ? null : body.slice(arrowIndex + 1).trim();
-
+    <>
+      {passages.map((n) => {
+        const look = "inline-block ml-1.5 align-baseline font-mono text-[12px] leading-5 px-1.5 rounded border";
+        if (!sources.some((s) => s.passage === n))
+          return <span key={n} className={`${look} border-border text-muted`}>Passage {n}</span>;
         return (
-          <div
-            key={i}
-            className="flex gap-3 items-start border-l-2 border-finding/40 pl-3 border-b border-b-border/50 pb-3"
+          <a
+            key={n}
+            href={`#${idFor(n)}`}
+            data-passage={n}
+            onClick={(e) => {
+              e.preventDefault();
+              onOpen(n);
+            }}
+            className={`${look} border-accent/40 text-accent hover:bg-accent/10`}
           >
-            <span className="font-mono text-accent font-bold text-base shrink-0">{rank}</span>
-            <div>
-              <span className="text-finding text-base leading-relaxed">{finding}</span>
-              {implication && (
-                <p className="font-mono text-sm text-action mt-1">→ {implication}</p>
-              )}
-            </div>
-          </div>
+            Passage {n}
+          </a>
         );
       })}
+    </>
+  );
+}
+
+function CitedText({ value, ...chips }: { value: Cited } & ChipProps) {
+  return (
+    <>
+      {value.text}
+      <Chips passages={value.passages} {...chips} />
+    </>
+  );
+}
+
+// The one bullet style for both document answers and insights.
+function Structured({ answer, ...chips }: { answer: RagAnswer } & ChipProps) {
+  return (
+    <div className="flex flex-col gap-3 text-text text-base leading-relaxed">
+      {answer.lead && (
+        <p>
+          <CitedText value={answer.lead} {...chips} />
+        </p>
+      )}
+      {answer.bullets.length > 0 && (
+        <ul className="list-disc pl-5 flex flex-col gap-2">
+          {answer.bullets.map((b, i) => (
+            <li key={i}>
+              {b.label && <strong className="font-semibold">{b.label}: </strong>}
+              <CitedText value={b} {...chips} />
+            </li>
+          ))}
+        </ul>
+      )}
+      {answer.note && (
+        <p>
+          <CitedText value={answer.note} {...chips} />
+        </p>
+      )}
     </div>
   );
 }
 
 export default function RagResultDisplay({ kind, text, error, sources, fallbackUsed }: RagResultDisplayProps) {
+  const uid = useId().replace(/[^a-zA-Z0-9_-]/g, "");
+  const [active, setActive] = useState<number | null>(null);
+
   if (error || !text) {
     return (
       <div className="border border-danger-border bg-danger-bg/30 rounded-lg p-4">
@@ -87,18 +118,30 @@ export default function RagResultDisplay({ kind, text, error, sources, fallbackU
     );
   }
 
+  const list = sources ?? [];
+  const idFor = (n: number) => `source-${uid}-${n}`;
+  const onOpen = (n: number) => {
+    setActive(n);
+    const el = document.getElementById(idFor(n)) as HTMLDetailsElement | null;
+    if (!el) return;
+    el.open = true;
+    el.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  };
+  const parsed = parseRagAnswer(text);
+
   return (
     <div className="border border-border rounded-lg p-6 bg-panel">
       <FallbackNotice used={fallbackUsed} />
       <p className="font-mono text-base text-muted mb-4">
         {kind === "insights" ? "// KEY INSIGHTS" : "// ANSWER"}
       </p>
-      {kind === "insights" ? (
-        <InsightLines text={text} />
+      {parsed ? (
+        <Structured answer={parsed} sources={list} idFor={idFor} onOpen={onOpen} />
       ) : (
+        // Not the shape asked for: show what the model wrote as ordinary text (never HTML, never an error).
         <MiniMarkdown text={text} className="text-text text-base leading-relaxed" />
       )}
-      {kind === "answer" && sources && sources.length > 0 && <Sources sources={sources} />}
+      {list.length > 0 && <Sources sources={list} idFor={idFor} active={active} />}
     </div>
   );
 }
