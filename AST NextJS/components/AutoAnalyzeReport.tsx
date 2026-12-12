@@ -81,7 +81,7 @@ function ChartPanel({
         onInitialized={(_figure: unknown, graphDiv: HTMLElement) => onGraphDiv(graphDiv)}
         onUpdate={(_figure: unknown, graphDiv: HTMLElement) => onGraphDiv(graphDiv)}
       />
-      <ShowWork code={chart.code} label="Chart code" />
+      <ShowWork code={chart.code} method="generated_python" label="Chart code" />
     </div>
   );
 }
@@ -317,7 +317,7 @@ export default function AutoAnalyzeReport({
               )}
             </div>
             <p className="font-mono text-sm text-action mt-1">→ {ins.action}</p>
-            <ShowWork code={ins.code} evidence={ins.evidence} question={ins.question} />
+            <ShowWork code={ins.code} method="generated_python" evidence={ins.evidence} question={ins.question} />
           </div>
         ))}
         {(report.droppedUnverified ?? 0) > 0 && (

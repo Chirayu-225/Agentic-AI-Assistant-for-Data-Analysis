@@ -81,7 +81,7 @@ export default function ResultDisplay({ result, notes }: { result: AnalyzeRespon
       <div className="border border-danger-border bg-danger-bg/30 rounded-lg p-4">
         <p className="font-mono text-sm text-danger mb-1">// ERROR</p>
         <p className="text-danger-soft text-base">{result.error ?? "Unknown error"}</p>
-        <ShowWork code={result.code} language={result.method === "generated_sql" ? "sql" : "python"} label="Code that failed" />
+        <ShowWork code={result.code} method={result.method} label="Code that failed" />
       </div>
     );
   }
@@ -143,7 +143,7 @@ export default function ResultDisplay({ result, notes }: { result: AnalyzeRespon
         </div>
       )}
 
-      <ShowWork code={result.code} language={result.method === "generated_sql" ? "sql" : "python"} />
+      <ShowWork code={result.code} method={result.method} />
     </div>
   );
 }

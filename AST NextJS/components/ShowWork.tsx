@@ -2,6 +2,23 @@
 
 import { useState } from "react";
 
+// The heading over the code says how the answer was really computed. A query plan runs as DuckDB SQL in the app's own
+// process, not in the sandbox, so it must not say "sandbox". With no method, or one not listed here, claim nothing.
+export function computedHeading(method?: string | null): string {
+  switch (method) {
+    case "query_plan":
+      return "COMPUTED FROM A VALIDATED QUERY PLAN (DUCKDB SQL)";
+    case "generated_python":
+      return "CODE RUN IN SANDBOX";
+    case "generated_sql":
+      return "SQL RUN IN SANDBOX";
+    case "shortcut":
+      return "FIXED BUILT-IN CODE, NO AI MODEL (RUN IN SANDBOX)";
+    default:
+      return "HOW THIS WAS COMPUTED";
+  }
+}
+
 /**
  * "How this was computed" — the product's core promise is that answers
  * come from real computation, so the computation has to be inspectable.
@@ -10,13 +27,14 @@ import { useState } from "react";
  */
 export default function ShowWork({
   code,
-  language = "python",
+  method,
   evidence,
   question,
   label = "How this was computed",
 }: {
   code?: string | null;
-  language?: "python" | "sql";
+  language?: "python" | "sql"; // still passed by some callers; the heading comes from `method` only
+  method?: string | null;
   evidence?: string | null;
   question?: string | null;
   label?: string;
@@ -56,7 +74,7 @@ export default function ShowWork({
             <div>
               <div className="flex items-center justify-between mb-1">
                 <p className="font-mono text-xs text-muted tracking-widest">
-                  {language === "sql" ? "SQL RUN IN SANDBOX" : "CODE RUN IN SANDBOX"}
+                  {computedHeading(method)}
                 </p>
                 <button onClick={copy} className="font-mono text-xs text-muted hover:text-accent">
                   {copied ? "copied" : "copy"}

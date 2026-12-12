@@ -314,7 +314,7 @@ export default function MultiTableTab() {
           <p className="font-mono text-sm text-danger mb-1">// QUERY ERROR</p>
           <p className="text-danger-soft text-base mb-3">{result.error ?? "Query failed."}</p>
           <RelationshipMap rel={result.relationships} notes={result.notes} />
-          <ShowWork code={result.code} language="sql" label="Query that failed" />
+          <ShowWork code={result.code} language="sql" method="generated_sql" label="Query that failed" />
         </div>
       )}
 
@@ -329,7 +329,7 @@ export default function MultiTableTab() {
             {result.rowCount} ROW(S)
           </p>
           <TableResult data={result.resultData} />
-          <ShowWork code={result.code} language="sql" />
+          <ShowWork code={result.code} language="sql" method="generated_sql" />
         </div>
       )}
     </div>
