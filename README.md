@@ -13,7 +13,7 @@ Ask plain-English questions about a spreadsheet and get numbers you can check. T
 
 | | |
 |---|---|
-| Automated test modules | **103**, all offline (no network, no API key) |
+| Automated test modules | **104**, all offline (no network, no API key) |
 | Eval gate | **56** hand-checked questions over 4 datasets: 56 correct, **0 wrong answers shown as verified** |
 | Adversarial suite | **91** attack checks: query-plan, sandbox, prompt injection, hijacked model, cross-session, resource |
 | Double computation | **10 of 10** injected engine faults caught; no false alarms over **2,500** random plans |
@@ -36,9 +36,9 @@ All screenshots use the sample file `AST 2.0/eval_data/sample_sales.csv`.
 
 *A plain-English question, answered with a note saying how the numbers were checked.*
 
-<img src="docs/screenshots/04-how-computed.png" width="900" alt="How this was computed panel showing the SQL">
+<img src="docs/screenshots/04-how-computed.png" width="900" alt="How this was computed panel for a query plan, showing its DuckDB SQL">
 
-*Open "How this was computed" to see the exact code that produced the answer.*
+*Open "How this was computed" to see the SQL or code behind the answer, and how it was run.*
 
 <img src="docs/screenshots/05-auto-analyze.png" width="900" alt="Auto-Analyze verified findings and charts">
 
@@ -87,7 +87,7 @@ The system was designed hazard-first: name what must never happen, state the rul
 4. **Guards on the plan** — group columns are always included in grouped results, and a question that says "excluding" / "except" / "without" is never called cross-checked if the plan has no filter.
 5. **Python fallback** — questions the plan language cannot express go to model-written pandas code run in the sandbox. Those answers are labelled *"Computed by AI-written pandas code, run in the sandbox"* and are never called cross-checked.
 
-Every calculated spreadsheet answer has a **"How this was computed"** panel with the plan, SQL or code that ran. Documents and Join Datasets answers are beta and are not cross-checked.
+Every calculated spreadsheet answer has a **"How this was computed"** panel with the SQL or code that ran, headed by how it was produced: a validated query plan (DuckDB SQL), AI-written code run in the sandbox, or fixed built-in code with no model. Documents and Join Datasets answers are beta and are not cross-checked.
 
 ### When there is nothing to calculate
 
@@ -275,7 +275,7 @@ Web app (`AST NextJS\.env.local`): `PYTHON_SERVICE_URL`, `PYTHON_SERVICE_SECRET`
 From `AST 2.0` with the virtual environment active:
 
 ```bat
-python run_tests.py                          :: all 103 test modules, offline
+python run_tests.py                          :: all 104 test modules, offline
 python run_tests.py storage llm              :: only modules whose name contains these words
 python -m tests.security.test_adversarial_suite
 python -m evaluation.eval_gate               :: release gate (replays recorded model answers)
@@ -345,6 +345,7 @@ All routes are `POST` unless noted, take JSON, and require the `X-Service-Secret
 - **36% of gate answers are unverified** (Python route or shortcut): correct on this set, but without a second computation.
 - **Sessions are not users.** There is no login; anyone holding a session id is that session. Isolation is between sessions.
 - **The sandbox is a hardened process, not a container or VM.**
+- **`SANDBOX_LOCAL_FAST_MODE` is a developer setting that turns off sandbox isolation**; the headings still say "sandbox" when it is on.
 - **Prompt injection is reduced, not solved**; a model that obeys injected text still cannot get past the validator or the sandbox.
 - **Rate limits, caches and breaker state are per process** and reset on restart.
 - **Only the analysis path records dataset versions**; the cleaning endpoints don't. Versions are never deleted automatically, and a database administrator can drop the triggers.
