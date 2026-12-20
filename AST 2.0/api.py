@@ -48,6 +48,7 @@ from pydantic import BaseModel, Field
 
 from analysis.analysis_service import run_analysis, run_analysis_from_cleaned_df
 from rag.rag_service import index_document, answer_question, get_insights
+from rag import index_jobs
 from rag.index_deadline import run_with_index_deadline
 from rag.warmup import start_warmup
 from analysis.profile_service import get_profile, get_cleaning_report, get_pii_scan
@@ -158,19 +159,23 @@ async def unhandled_exception_handler(request: Request, exc: Exception):
     return JSONResponse({"success": False, "error": _safe_error_text(exc)}, status_code=200)
 
 
+# Asked over and over, and say nothing worth a record. The status route has its own limit per session.
+_QUIET_PATHS = frozenset({"/health", "/rag/index/status"})
+
+
 @app.middleware("http")
 async def audit_and_ip_backstop(request: Request, call_next):
     """Every request gets an id (returned as X-Request-ID and stamped on
     every audit record written while handling it), a per-source-address
     rate-limit backstop, and one `request` audit record on completion.
-    /health is skipped: it is polled constantly and reveals nothing."""
+    _QUIET_PATHS are skipped: they are polled constantly and reveal nothing."""
     path = request.url.path
     ip = _client_ip(request)
     ctx, token = audit_log.begin_request(method=request.method, path=path, ip=audit_log.sha_short(ip, 10))
     t0 = time.time()
     status = 500
     try:
-        if path != "/health":
+        if path not in _QUIET_PATHS:
             ok, retry = rate_limiter.check("ip", ip)
             if not ok:
                 status = 429
@@ -185,7 +190,7 @@ async def audit_and_ip_backstop(request: Request, call_next):
         response.headers["X-Request-ID"] = ctx["request_id"]
         return response
     finally:
-        if path != "/health":
+        if path not in _QUIET_PATHS:
             audit_log.record("request", status=status, duration_ms=round((time.time() - t0) * 1000, 1))
         audit_log.end_request(token)
 
@@ -200,6 +205,11 @@ class AnalyzeRequest(BaseModel):
 class RagIndexRequest(BaseModel):
     fileUrl: str
     filename: str
+    sessionId: str
+
+
+class RagIndexStatusRequest(BaseModel):
+    jobId: str = Field(max_length=64)
     sessionId: str
 
 
@@ -578,6 +588,37 @@ def rag_index(req: RagIndexRequest, x_service_secret: str = Header(default="")):
         return _server_error(e)
     _audit_pii_scan("document", out)
     return scrub_result(out)
+
+
+@app.post("/rag/index/start")
+def rag_index_start(req: RagIndexRequest, x_service_secret: str = Header(default="")):
+    """The same indexing as /rag/index, as a background job: returns its id at once (rag/index_jobs.py)."""
+    _check_secret(x_service_secret)
+    _limit("light", req.sessionId, req.sessionId, req.filename)
+
+    content, err = _fetch_blob(req.fileUrl)
+    if err is not None:
+        return err
+
+    def work(on_stage):
+        try:
+            out = run_with_index_deadline(lambda: index_document(content, req.filename, req.sessionId), on_stage=on_stage)
+        except Exception as e:
+            return _server_error(e)
+        _audit_pii_scan("document", out)
+        return scrub_result(out)
+
+    return {"success": True, "jobId": index_jobs.start(req.sessionId, f"{req.fileUrl}\n{req.filename}", work)}
+
+
+@app.post("/rag/index/status")
+def rag_index_status(req: RagIndexStatusRequest, x_service_secret: str = Header(default="")):
+    _check_secret(x_service_secret)
+    _limit("poll", req.sessionId, req.sessionId)
+    job = index_jobs.status(req.sessionId, req.jobId)
+    if job is None:     # never existed, another session's, or gone with a restart: the answer is the same
+        return {"success": False, "status": "lost", "error": "Indexing was interrupted. Please upload the document again."}
+    return {"success": True, **job}
 
 
 @app.post("/rag/query")

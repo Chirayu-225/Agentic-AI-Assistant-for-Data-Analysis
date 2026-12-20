@@ -34,11 +34,6 @@ if (!PYTHON_SERVICE_URL || !PYTHON_SERVICE_SECRET) {
 // generic timeout error here instead of Python's own, more specific one.
 const FETCH_TIMEOUT_MS = 35_000;
 
-// Document indexing (parse + chunk + embed) needs more room than a chart query: embedding is CPU-bound, and a
-// request made just after a restart also waits for the embedding model to load. The Python service gives up at
-// 170 s with its own plain message (rag/index_deadline.py), so this stays about 10 s above that.
-const INDEX_TIMEOUT_MS = 180_000;
-
 // Every route that calls a language model gets a little more time than the Python service's own request
 // budget for it (REQUEST_DEADLINE_S 120 s, CLEANING_AGENT_DEADLINE_S 180 s, AUTO_ANALYZE_DEADLINE_S 300 s),
 // so the backend gives up first and the user sees its plain message instead of a generic client abort.
@@ -98,6 +93,23 @@ export interface RagIndexResponse {
   tables?: ExtractedTable[];
   piiReport?: DocumentPiiReport | null;
   reused?: boolean; // the same file was indexed earlier in this session, so its index was used again
+  error?: string;
+}
+
+export interface IndexStart {
+  success: boolean;
+  jobId?: string;
+  error?: string;
+}
+
+/** One answer about an indexing job (rag/index_jobs.py). */
+export interface IndexJobStatus {
+  status?: "running" | "done" | "lost";
+  stage?: string;
+  done?: number; // passages embedded so far, and of how many
+  total?: number;
+  elapsed?: number; // seconds
+  result?: RagIndexResponse; // when done
   error?: string;
 }
 
@@ -404,8 +416,13 @@ export function analyzeCsv(req: AnalyzeRequest): Promise<AnalyzeResponse> {
   return callPythonService<AnalyzeResponse>("/analyze", req, MODEL_TIMEOUT_MS);
 }
 
-export function indexDocument(req: RagIndexRequest): Promise<RagIndexResponse> {
-  return callPythonService<RagIndexResponse>("/rag/index", req, INDEX_TIMEOUT_MS);
+// Indexing is a background job: neither call waits for it (lib/indexProgress.ts does the waiting, in the page).
+export function startIndexing(req: RagIndexRequest): Promise<IndexStart> {
+  return callPythonService<IndexStart>("/rag/index/start", req);
+}
+
+export function indexStatus(req: { jobId: string; sessionId: string }): Promise<IndexJobStatus> {
+  return callPythonService<IndexJobStatus>("/rag/index/status", req);
 }
 
 export function scanPii(req: PiiScanRequest): Promise<PiiScanResponse> {

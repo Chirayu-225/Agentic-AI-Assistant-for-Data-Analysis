@@ -23,6 +23,8 @@ POLICY (requests per window; env var RATE_LIMIT_MULTIPLIER scales all)
                20 / minute and 200 / hour
     light  — profile, clean, rag/index: file parsing only
                30 / minute
+    poll   — rag/index/status: asked about once a second while a document is indexed, no work done
+               120 / minute
     ip     — backstop per source address:  300 / minute
 
 DESIGN NOTES
@@ -52,6 +54,7 @@ POLICIES: dict[str, list[tuple[int, int]]] = {
     "heavy":  [(4, 60), (30, 3600)],
     "medium": [(20, 60), (200, 3600)],
     "light":  [(30, 60)],
+    "poll":   [(120, 60)],
     "ip":     [(300, 60)],
 }
 

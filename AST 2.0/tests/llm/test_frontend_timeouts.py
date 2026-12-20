@@ -56,9 +56,13 @@ def main():
     # Indexing makes no model call, so it has its own limit (rag/index_deadline.py).
     from rag.index_deadline import INDEX_DEADLINE_S
 
-    front, back = num("INDEX_TIMEOUT_MS"), INDEX_DEADLINE_S * 1000
-    check(f"/rag/index: frontend waits longer than the indexing limit ({back/1000:.0f} s)",
-          front is not None and back < front <= back + 30_000, f"INDEX_TIMEOUT_MS={front}")
+    src = open(os.path.join(os.path.dirname(TS), "indexProgress.ts"), encoding="utf-8").read()     # read by num() below
+    front, back = num("INDEX_GIVE_UP_MS"), INDEX_DEADLINE_S * 1000
+    check(f"indexing: the page keeps asking for longer than the indexing limit ({back/1000:.0f} s)",
+          front is not None and back < front <= back + 30_000, f"INDEX_GIVE_UP_MS={front}")
+    from security.rate_limiter import POLICIES
+    poll_ms, (limit, window) = num("POLL_MS"), POLICIES["poll"][0]
+    check("indexing: asking at the page's pace stays well inside the rate limit", window * 1000 / poll_ms <= limit / 2 + 1, (poll_ms, limit))
 
     print("\n" + ("DONE - all passed" if not FAIL else f"DONE - {len(FAIL)} FAILURE(S): {FAIL}"))
     raise SystemExit(1 if FAIL else 0)

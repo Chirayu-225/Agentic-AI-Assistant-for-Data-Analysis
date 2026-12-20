@@ -69,7 +69,7 @@ except ImportError:
 
 from ingestion.pdf_text import parse_pdf      # its own light module: it runs in a separate process
 from llm.llm_provider import llm_chat_call
-from rag.index_deadline import stop_if_abandoned
+from rag.index_deadline import report_stage, stop_if_abandoned
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -250,6 +250,7 @@ def embed_chunks(chunks: list[dict], batch_size: int = 64) -> list[list[float]]:
     all_vecs = []
     for start in range(0, len(texts), batch_size):
         stop_if_abandoned()
+        report_stage("embedding", start, len(texts))
         batch = texts[start : start + batch_size]
         vecs = model.encode(batch, show_progress_bar=False, convert_to_numpy=True)
         all_vecs.extend(vecs.tolist())
@@ -652,23 +653,28 @@ def index_document(file_bytes: bytes, filename: str, namespace: str = "") -> dic
         return reused
 
     # Parse
+    report_stage("reading")
     raw_text = parse_document(file_bytes, filename)
     if not raw_text.strip():
         raise ValueError("Document appears to be empty or unreadable.")
 
     # Chunk
+    report_stage("splitting")
     chunks = chunk_text(raw_text, chunk_size=400, overlap=80)
     if not chunks:
         raise ValueError("Could not extract any text chunks from the document.")
 
     # Embed
+    report_stage("embedding", 0, len(chunks))
     embeddings = embed_chunks(chunks)
 
     stop_if_abandoned()
 
     # Store — hash of namespace + content, so a changed file gets an id of its own and another user's copy a different one
     doc_id = hashlib.md5(":".join(key).encode()).hexdigest()[:16]
+    report_stage("saving")
     build_collection(doc_id, chunks, embeddings)
+    report_stage("checking")
 
     # Structured-data detection — PDF only, best-effort. A table
     # extraction failure here should never break document indexing

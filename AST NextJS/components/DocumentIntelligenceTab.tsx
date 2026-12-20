@@ -3,10 +3,12 @@
 import { useEffect, useState } from "react";
 import { UploadedFile } from "@/components/FileUpload";
 import RagQueryPanel from "@/components/RagQueryPanel";
+import IndexProgress from "@/components/IndexProgress";
+import { followIndexing, type Progress } from "@/lib/indexProgress";
 import RagResultDisplay from "@/components/RagResultDisplay";
 import { getOrCreateSessionId } from "@/lib/sessionId";
 import { DocumentPiiNotice } from "@/components/PiiNotice";
-import type { RagIndexResponse, RagQueryResponse, RagInsightsResponse, ExtractedTable, RagSource, DocumentPiiReport, FigureCheck } from "@/lib/pythonClient";
+import type { IndexJobStatus, IndexStart, RagQueryResponse, RagInsightsResponse, ExtractedTable, RagSource, DocumentPiiReport, FigureCheck } from "@/lib/pythonClient";
 import { plainError } from "@/lib/plainError";
 
 type IndexState =
@@ -32,6 +34,8 @@ export default function DocumentIntelligenceTab({
   const [asking, setAsking] = useState(false);
   const [elapsed, setElapsed] = useState(0); // seconds spent indexing, shown while it runs
 
+  const [progress, setProgress] = useState<Progress | null>(null); // the stage the server last reported
+
   useEffect(() => {
     if (indexState.status !== "indexing") return;
     const started = Date.now();
@@ -51,20 +55,20 @@ export default function DocumentIntelligenceTab({
 
     async function runIndex() {
       setIndexState({ status: "indexing" });
+      setProgress(null);
       setResult(null);
 
       try {
-        const res = await fetch("/api/rag/index", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            fileUrl: file!.url,
-            filename: file!.filename,
-            sessionId: getOrCreateSessionId(),
-          }),
+        const sessionId = getOrCreateSessionId();
+        const post = async (path: string, body: object) =>
+          (await fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) })).json();
+        const data = await followIndexing({
+          start: () => post("/api/rag/index", { fileUrl: file!.url, filename: file!.filename, sessionId }) as Promise<IndexStart>,
+          poll: (jobId) => post("/api/rag/index/status", { jobId, sessionId }) as Promise<IndexJobStatus>,
+          onProgress: setProgress,
+          stopped: () => cancelled,
         });
-        const data = (await res.json()) as RagIndexResponse;
-        if (cancelled) return;
+        if (cancelled || !data) return;
 
         if (data.success && data.doc_id) {
           setIndexState({
@@ -147,9 +151,7 @@ export default function DocumentIntelligenceTab({
       )}
 
       {indexState.status === "indexing" && (
-        <p className="font-mono text-sm text-accent animate-pulse">
-          ▸ Indexing… {elapsed} s
-        </p>
+        <IndexProgress progress={progress} elapsed={elapsed} />
       )}
       {indexState.status === "ready" && (
         <p className="font-mono text-sm text-accent">

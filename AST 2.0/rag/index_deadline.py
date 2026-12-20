@@ -26,7 +26,14 @@ def stop_if_abandoned() -> None:
         raise IndexingAbandoned()
 
 
-def run_with_index_deadline(fn, seconds: float | None = None):
+def report_stage(stage: str, done: int | None = None, total: int | None = None) -> None:
+    """Says where the current run is ("embedding", 128 of 640). Does nothing when nobody is listening."""
+    listener = getattr(_local, "on_stage", None)
+    if listener is not None:
+        listener(stage, done, total)
+
+
+def run_with_index_deadline(fn, seconds: float | None = None, on_stage=None):
     """fn()'s result, or {"success": False, "error": TOO_SLOW_MESSAGE} once the limit has passed."""
     seconds = INDEX_DEADLINE_S if seconds is None else seconds
     cancel, done, box = threading.Event(), threading.Event(), {}
@@ -34,6 +41,7 @@ def run_with_index_deadline(fn, seconds: float | None = None):
 
     def work():
         _local.cancel = cancel
+        _local.on_stage = on_stage
         try:
             box["value"] = context.run(fn)
         except BaseException as e:            # handed back to the request thread below
