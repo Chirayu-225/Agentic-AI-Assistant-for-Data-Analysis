@@ -172,7 +172,7 @@ function walk(file, text, out) {
 }
 const out = [];
 if (extra) walk("sample.tsx", extra, out);
-else ["app", "components", "lib"].forEach(function dir(d) {
+else walk("middleware.ts", fs.readFileSync(path.join(web, "middleware.ts"), "utf8"), out), ["app", "components", "lib"].forEach(function dir(d) {
   for (const e of fs.readdirSync(path.join(web, d), { withFileTypes: true })) {
     const rel = d + "/" + e.name;
     if (e.isDirectory()) dir(rel);
@@ -194,9 +194,15 @@ def frontend_strings(node, sample=""):
     return json.loads(r.stdout)
 
 
+# Names settings in the server log; what the visitor reads comes from lib/auth/messages.ts.
+FRONTEND_INTERNAL = {"lib/auth/config.ts"}
+
+
 def frontend_offenders(found):
     out = []
     for rel, line, text in found:
+        if rel in FRONTEND_INTERNAL:
+            continue
         for name in problems(text):
             if not (name == "file path" and ADDRESS.match(text)):
                 out.append((rel, line, name, " ".join(text.split())[:110]))

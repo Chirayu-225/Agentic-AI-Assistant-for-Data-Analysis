@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, type ReactNode } from "react";
+import { usePathname } from "next/navigation";
 import Sidebar from "@/components/Sidebar";
 import Header from "@/components/Header";
 import CsvAnalysisTab from "@/components/CsvAnalysisTab";
@@ -10,13 +11,18 @@ import type { UploadedFile } from "@/components/FileUpload";
 
 type Tab = "csv" | "document" | "multi";
 
-export default function Home() {
+/**
+ * The three analysis tabs. app/(app)/layout.tsx keeps this mounted on every page and only hides it on the others, so opening
+ * "Account" and coming back does not throw away an analysis in progress.
+ */
+export default function Workspace() {
+  const visible = usePathname() === "/";
   const [tab, setTab] = useState<Tab>("csv");
   const [csvFile, setCsvFile] = useState<UploadedFile | null>(null);
   const [docFile, setDocFile] = useState<UploadedFile | null>(null);
 
   return (
-    <div className="min-h-screen flex">
+    <div className={visible ? "min-h-screen flex" : "hidden"}>
       <Sidebar
         onCsvUploaded={(f: UploadedFile) => {
           setCsvFile(f);

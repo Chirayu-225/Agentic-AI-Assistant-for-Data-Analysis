@@ -13,7 +13,7 @@ Ask plain-English questions about a spreadsheet and get numbers you can check. T
 
 | | |
 |---|---|
-| Automated test modules | **121**, all offline (no network, no API key) |
+| Automated test modules | **122**, all offline (no network, no API key) |
 | Eval gate | **56** hand-checked questions over 4 datasets: 56 correct, **0 wrong answers shown as verified** |
 | Adversarial suite | **91** attack checks: query-plan, sandbox, prompt injection, hijacked model, cross-session, resource |
 | Double computation | **10 of 10** injected engine faults caught; no false alarms over **2,500** random plans |
@@ -146,7 +146,8 @@ Every calculated spreadsheet answer has a **"How this was computed"** panel with
 - **Prompt-injection fence**: uploaded text sits between randomly tagged markers, and marker look-alikes in the data are removed, including Unicode disguises (zero-width spaces, full-width letters, soft hyphens).
 - **PII protection**: checksum-validated detection (cards, Aadhaar, PAN, UPI, SSN, email, phone); columns named like personal data are withheld from every prompt by default.
 - **Tamper-evident audit log**: JSONL chained with SHA-256; stores no request bodies, prompts or data values.
-- **Rate limits** per session and per IP, upload size caps, a daily model-call budget, and an optional **access code** gate in the web app.
+- **Rate limits** per session and per IP, upload size caps, and a daily model-call budget.
+- **Sign-in with Google or GitHub** (required). The same verified email on both is one account; an unverified one is refused. The cookie is encrypted and holds two random ids. A session ends after 7 days without use, after 30 days in any case, or at sign-out, in the database and not only in the browser. Every request that can change something must come from the app's own pages. *In progress:* the analysis routes ask only for a sign-in so far, not yet whose data it is.
 - **Versioned datasets** (optional, PostgreSQL or SQLite): every upload and cleaned table is stored as a numbered, SHA-256-addressed version with its parent; every spreadsheet-analysis answer records which version it was computed from.
 - **Resilience**: a circuit breaker per provider (opens after 3 failures in a row, 60 s cooldown, one trial call), automatic failover from Groq to Gemini, and one time budget per request that caps every model call (120 s; 180 s for the cleaning agent, 300 s for Auto-Analyze). The Groq client's own retries are off; at most two retries on a short outage are ours, and none starts that could not finish inside the request's time. The backup call gets one short retry on a 502/503/504 or a 429 that asks for a brief wait, never more. When both fail, every feature shows one plain sentence that names the real cause for each provider (a used-up daily quota, a per-minute limit, a busy model) and never raw HTTP text. Every model-backed endpoint marks an answer from the second provider with `llmFallbackUsed`, and the web app shows "Answered by the backup model, so this may be slower or less detailed". Backup calls count against the daily cap like any other.
 
@@ -156,7 +157,7 @@ Every calculated spreadsheet answer has a **"How this was computed"** panel with
 
 ```mermaid
 flowchart LR
-    UI[Next.js app<br/>access gate, tabs, ShowWork] -->|X-Service-Secret| API[FastAPI api.py]
+    UI[Next.js app<br/>sign-in, tabs, ShowWork] -->|X-Service-Secret| API[FastAPI api.py]
     API --> ING[ingestion<br/>readers, connectors, PDF tables]
     API --> CLN[data_cleaning<br/>rules, agent, checks, audit trail]
     API --> ANA[analysis<br/>shortcuts, query plan, verify, auto-analyze, joins]
@@ -191,10 +192,10 @@ flowchart LR
 **Dependency rules are tested.** `tests/architecture/test_package_boundaries.py` reads every import (including ones inside functions) and fails on any package dependency not in its map, on any stale map entry, and on any new cycle. Leaf packages (`audit`, `llm`, `storage`) import nothing else; `security` and `execution` use only `audit`. One cycle is accepted and documented: `ingestion` ↔ `data_cleaning` (the file reader applies the cleaning package's missing-value rules).
 
 ### Frontend (`AST NextJS/`)
-- `app/page.tsx` — three tabs: Spreadsheet Analysis, Documents, Join Datasets. `app/access/` — the access-code gate.
+- `components/Workspace.tsx` — three tabs: Spreadsheet Analysis, Documents, Join Datasets. `app/(app)/` — the pages for a signed-in user. `app/signin/` — the sign-in page.
 - `app/api/*` — one route per backend endpoint; each forwards to the Python service with the shared secret. Uploads are streamed, never buffered.
 - `components/` — query panel, result display, `ShowWork` ("How this was computed"), auto-analyze report, cleaning and audit dashboards, document Q&A.
-- `lib/` — Python client, session id, access gate, PDF report.
+- `lib/` — Python client, session id, PDF report. `lib/auth/` — sign-in: settings, Auth.js options, cookie, Origin and redirect rules, calls made for a user.
 
 ---
 
@@ -224,9 +225,9 @@ npm run dev
 ```
 Edit `.env.local`: `PYTHON_SERVICE_URL=http://localhost:8000` and the **same** `PYTHON_SERVICE_SECRET` as the backend. Open http://localhost:3000.
 
-**Access gate (optional).** The gate is off by default: while `ACCESS_CODE` is unset or empty, the app opens straight to the main page. Set `ACCESS_CODE` and every visitor must enter it first. You must set it on any hosted deployment, because without it anyone who has the address can use the app and spend your model quota.
+**Sign-in (required).** Create the accounts database and the two free OAuth apps once, as described in `docs/design/login-persistence.md`, section 11. Open the app at `http://localhost:3000`; `http://127.0.0.1:3000` leads there.
 
-> **Warning:** do not host this app publicly without `ACCESS_CODE` set. Without it, anyone who has the address can use your model quota.
+> **Warning:** this app is meant to run on your own machine. Anyone with a Google or GitHub account can sign in, so do not put it on the internet as it is.
 
 **Versioned datasets (optional).** Create a database (for example `ast` in pgAdmin) and add to `AST 2.0\.env`:
 ```
@@ -274,7 +275,7 @@ All settings are environment variables in `AST 2.0\.env` (see `.env.example`).
 | `APP_ENV` | — | `production` applies hosted-mode rules |
 | `SANDBOX_LOCAL_FAST_MODE` | off | Skips the sandbox subprocess. **Local debugging only**; prints a warning |
 
-Web app (`AST NextJS\.env.local`): `PYTHON_SERVICE_URL`, `PYTHON_SERVICE_SECRET`, and optionally `ACCESS_CODE` (turns the access gate on).
+Web app (`AST NextJS\.env.local`): `PYTHON_SERVICE_URL`, `PYTHON_SERVICE_SECRET`, `NEXTAUTH_URL`, `NEXTAUTH_SECRET`, `AUTH_ASSERTION_SECRET` (the same value as in the backend), `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`. Without them the app stays closed and says that sign-in is not set up.
 
 ---
 
@@ -283,7 +284,7 @@ Web app (`AST NextJS\.env.local`): `PYTHON_SERVICE_URL`, `PYTHON_SERVICE_SECRET`
 From `AST 2.0` with the virtual environment active:
 
 ```bat
-python run_tests.py                          :: all 121 test modules, offline
+python run_tests.py                          :: all 122 test modules, offline
 python run_tests.py storage llm              :: only modules whose name contains these words
 python -m tests.security.test_adversarial_suite
 python -m evaluation.eval_gate               :: release gate (replays recorded model answers)
@@ -291,6 +292,7 @@ python -m evaluation.eval_gate               :: release gate (replays recorded m
 
 - **Offline by design.** `run_tests.py` removes fallback-provider keys from every test's environment, and `tests/llm/test_offline_suite.py` fails if a test could reach a real provider.
 - **Never on real data.** Importing the `tests` package points the audit log, uploads, counters and the Chroma folder into a temporary folder, ignores `.env`, and fails any test that opens a real file. `run_tests.py` also compares the real folders before and after.
+- **Sign-in, end to end.** `tests/web/test_sign_in.py` builds the web app in a temporary folder and runs it on port 3100 with the backend on 8100, against a local stand-in for Google and GitHub. Both ports must be free.
 - **Throwaway PostgreSQL.** The database tests start their own server from `C:\Program Files\PostgreSQL\18\bin` (or the folder in `AST_PG_BIN`) in a temporary folder, on 127.0.0.1 and a free port, with no password, and delete it afterwards. Your own server is not involved. Without those programs the tests are reported as SKIPPED, never as passed.
 - **Golden test.** `tests/data_cleaning/test_na_policy_golden.py` freezes the cleaned output of every eval file; its hashes are for pandas 3.0.5 (it skips on other versions).
 - **Dataset store.** Its test runs on SQLite and, through `run_tests.py`, on the throwaway PostgreSQL.
@@ -344,7 +346,7 @@ All routes are `POST` unless noted, take JSON, and require the `X-Service-Secret
 | `/multi-table/result` | A join result as CSV, Excel or a new dataset |
 | `/rag/index/start`, `/rag/index/status` | Start indexing a document in the background; its stage, time and result |
 | `/rag/index`, `/rag/query`, `/rag/insights` | Document indexing in one request, cited Q&A, key insights |
-| `/auth/sign-in`, `/auth/sign-out`, `GET /me` | Accounts (in progress, not used by the web app yet): sign-in report, sign-out, who is signed in. They also need a signed `X-User-Assertion` |
+| `/auth/sign-in`, `/auth/sign-out`, `GET /me` | Accounts: sign-in report, sign-out, who is signed in. They also need a signed `X-User-Assertion` |
 | `GET /health` | Liveness |
 | `GET /admin/stats` | Cache hit rates, limiter counters, audit-chain status, circuit breakers, model calls today and how many the backup answered or failed, dataset store status |
 
@@ -356,7 +358,7 @@ All routes are `POST` unless noted, take JSON, and require the `X-Service-Secret
 - **The Python fallback can answer a question the data can't support.** Asked for a "profit margin" on data with no cost column, it may invent a definition. Such answers are never labelled cross-checked, but they are not refused either.
 - **The test set is the tuning set.** 56 of 56 shows the fixes hold on those questions; it is not an accuracy estimate for new questions.
 - **36% of gate answers are unverified** (Python route or shortcut): correct on this set, but without a second computation.
-- **Sessions are not users.** There is no login; anyone holding a session id is that session. Isolation is between sessions.
+- **Data is not tied to accounts yet.** Sign-in is required, but uploads and results still belong to an id the browser makes up, as before. Being changed step by step: `docs/design/login-persistence.md`.
 - **The sandbox is a hardened process, not a container or VM.**
 - **`SANDBOX_LOCAL_FAST_MODE` is a developer setting that turns off sandbox isolation**; the headings still say "sandbox" when it is on.
 - **Prompt injection is reduced, not solved**; a model that obeys injected text still cannot get past the validator or the sandbox.

@@ -1,50 +1,56 @@
 /**
- * middleware.ts — access-code gate for every page and API route.
- * See lib/accessGate.ts for how it works.
+ * middleware.ts — runs before every page and API route (except the upload route, see the matcher).
  *
- * Pages without a valid cookie redirect to /access; API calls get a 401
- * JSON error instead (a redirect would just confuse fetch()).
+ *   1. 127.0.0.1 goes to localhost: the sign-in cookie and the callback addresses belong to one host name
+ *   2. a request that could change something must come from this app's own pages
+ *   3. without a sign-in cookie, pages lead to /signin and API routes answer 401
+ *
+ * The cookie is only read here. Whether its session is still open is checked by requireUser() and requirePageUser()
+ * (lib/auth/session.ts), because middleware must never be the only check.
  */
-
 import { NextResponse, type NextRequest } from "next/server";
-import { ACCESS_COOKIE, configuredAccessCode, gateMode, safeEqual, tokenFor } from "@/lib/accessGate";
+import { FOREIGN_REQUEST, isForeign, isOtherName } from "@/lib/auth/address";
+import { authSettings } from "@/lib/auth/config";
+import { readCookie, sessionCookie } from "@/lib/auth/cookie";
+import { NOT_SET_UP, SIGNED_OUT } from "@/lib/auth/messages";
+
+const refuse = (error: string, status: number) => NextResponse.json({ success: false, error }, { status });
 
 export async function middleware(request: NextRequest) {
-  const mode = gateMode();
-  if (mode === "off") return NextResponse.next();
-
   const { pathname, search } = request.nextUrl;
   const isApi = pathname.startsWith("/api/");
+  const isOpen = pathname === "/signin" || pathname.startsWith("/api/auth/");
+  const settings = authSettings();
 
-  if (mode === "misconfigured") {
-    const message = "Access is locked: ACCESS_CODE is not configured on the server.";
-    return isApi
-      ? NextResponse.json({ success: false, error: message }, { status: 503 })
-      : new NextResponse(message, { status: 503 });
+  if (!settings) {
+    if (isApi) return refuse(NOT_SET_UP, 503);
+    if (pathname === "/signin") return NextResponse.next();
+    const url = request.nextUrl.clone();
+    url.pathname = "/signin";
+    url.search = "?message=not-set-up";
+    return NextResponse.redirect(url);
   }
 
-  const cookie = request.cookies.get(ACCESS_COOKIE)?.value ?? "";
-  const expected = await tokenFor(configuredAccessCode());
-  if (cookie && safeEqual(cookie, expected)) return NextResponse.next();
+  const headers = new Headers(request.headers);
+  headers.set("x-ast-path", pathname + search); // always overwritten, so a visitor cannot choose it
 
-  if (isApi) {
-    return NextResponse.json(
-      { success: false, error: "Access code required. Reload the page to sign in." },
-      { status: 401 }
-    );
+  if ((request.method === "GET" || request.method === "HEAD") && isOtherName(request.headers.get("host"), settings.appOrigin)) {
+    return NextResponse.rewrite(new URL("/own-address", request.url), { request: { headers } });
   }
-  const url = request.nextUrl.clone();
-  url.pathname = "/access";
-  url.search = `?next=${encodeURIComponent(pathname + search)}`;
-  return NextResponse.redirect(url);
+  if (isApi && isForeign(request, settings.appOrigin)) return refuse(FOREIGN_REQUEST, 403);
+
+  if (!isOpen && !(await readCookie(request.cookies.get(sessionCookie(settings).name)?.value, settings))) {
+    if (isApi) return refuse(SIGNED_OUT, 401);
+    return NextResponse.redirect(`${settings.appOrigin}/signin?${new URLSearchParams({ callbackUrl: pathname + search })}`);
+  }
+
+  return NextResponse.next({ request: { headers } });
 }
 
 export const config = {
-  // Everything except the gate itself, Next.js internals, the tab icon and static files —
-  // and /api/upload. Next.js copies a request body for middleware with a
-  // 10 MB limit (middlewareClientMaxBodySize) and TRUNCATES anything larger,
-  // so an 18 MB .xlsx reached the backend cut in half ("File is not a zip
-  // file") and a big CSV would silently lose rows. The upload route checks
-  // the access cookie itself instead (app/api/upload/route.ts).
-  matcher: ["/((?!access|api/access|api/upload|_next/static|_next/image|favicon.ico|icon.svg).*)"],
+  // Everything except Next.js internals, the tab icon — and /api/upload. Next.js copies a request body for middleware with
+  // a 10 MB limit (middlewareClientMaxBodySize) and TRUNCATES anything larger, so an 18 MB .xlsx reached the backend cut
+  // in half ("File is not a zip file") and a big CSV would silently lose rows. The upload route makes the same checks
+  // itself (app/api/upload/route.ts).
+  matcher: ["/((?!api/upload$|_next/static|_next/image|favicon.ico|icon.svg).*)"],
 };

@@ -1,5 +1,6 @@
 "use client";
 
+import AccountMenu from "@/components/AccountMenu";
 import ThemeToggle from "@/components/ThemeToggle";
 
 function Badge({ label }: { label: string }) {
@@ -19,7 +20,10 @@ export default function Header() {
         <p className="font-mono text-sm text-accent tracking-widest">
           // FOR FINANCE &amp; OPERATIONS ANALYSTS
         </p>
-        <ThemeToggle />
+        <div className="flex items-center gap-3">
+          <ThemeToggle />
+          <AccountMenu />
+        </div>
       </div>
       <h1 className="text-4xl font-bold tracking-tight">
         ANALYST<span className="text-accent">_</span>ASSISTANT

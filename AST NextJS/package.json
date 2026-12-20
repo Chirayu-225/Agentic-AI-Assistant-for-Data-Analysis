@@ -9,8 +9,10 @@
     "lint": "next lint"
   },
   "dependencies": {
+    "jose": "^4.15.9",
     "jspdf": "^4.2.1",
     "next": "^15.1.0",
+    "next-auth": "~4.24.15",
     "plotly.js-dist-min": "^2.35.0",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",

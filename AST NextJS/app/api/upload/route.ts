@@ -17,7 +17,10 @@
 
 import { NextResponse, type NextRequest } from "next/server";
 import { uploadToPython, UploadRejectedError, upstreamErrorResponse } from "@/lib/pythonClient";
-import { ACCESS_COOKIE, checkAccess } from "@/lib/accessGate";
+import { FOREIGN_REQUEST, isForeign } from "@/lib/auth/address";
+import { authSettings } from "@/lib/auth/config";
+import { NOT_SET_UP } from "@/lib/auth/messages";
+import { requireUser } from "@/lib/auth/session";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -25,9 +28,12 @@ export const dynamic = "force-dynamic";
 export async function POST(request: NextRequest): Promise<NextResponse> {
   // This route is excluded from middleware.ts so large uploads aren't
   // truncated at Next.js's 10 MB middleware body limit — which means the
-  // access-code check has to happen here instead.
-  const denied = await checkAccess(request.cookies.get(ACCESS_COOKIE)?.value);
-  if (denied) return NextResponse.json({ error: denied.error }, { status: denied.status });
+  // checks middleware makes for every other route have to happen here instead.
+  const settings = authSettings();
+  if (!settings) return NextResponse.json({ error: NOT_SET_UP }, { status: 503 });
+  if (isForeign(request, settings.appOrigin)) return NextResponse.json({ error: FOREIGN_REQUEST }, { status: 403 });
+  const who = await requireUser();
+  if (who instanceof NextResponse) return who;
 
   if (!request.body) {
     return NextResponse.json({ error: "No file received" }, { status: 400 });

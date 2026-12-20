@@ -6,6 +6,10 @@ Status: approved, with the recommended answer to every question in section 15. B
 - The new database has its own setting, `AST_DATABASE_URL`. `DATABASE_URL` stays as it is until step 7: the current dataset store still uses it, and both use the table names `datasets` and `dataset_versions`.
 - `identities` also keeps `verified_emails`, every address the provider had verified at the last sign-in. With only one address per sign-in, a GitHub account's second verified address could not link a later Google sign-in.
 - `audit_entries` exists but is closed to the app until step 5 adds the functions that write and read it.
+- The sign-in cookie holds two random ids, the session's and the account's, because the backend checks that they belong together. It holds no name and no email.
+- The cookie itself lasts 30 days. The 7 days without use are counted in the backend, which is the only place that sees every use.
+- The analysis stays loaded while the pages behind the account menu are open (`components/Workspace.tsx`), so looking at the account does not lose work.
+- Until step 4 the analysis routes ask only for a valid sign-in cookie. The pages, uploads and sign-out already ask the backend whether the session is still open.
 
 ## 0. What is there today
 
