@@ -46,7 +46,7 @@ def main():
     from audit import audit_ledger
     from rag import rag_engine
     from security import rate_limiter
-    from storage import cache_layer, local_store, session_cache
+    from storage import cache_layer, datasets, local_store, session_cache, working_table
     asha = signed.client(api)
     ben = asha.another("ben")
 
@@ -129,6 +129,30 @@ def main():
         r = send(asha, "/profile", file(bad)).json()
         check(f"an address made to leave the folder reads nothing: {bad[:22]!r}", r["success"] is False)
 
+    print("\n== Ben's datasets, on the routes that name one in the address ==")
+    ids = {d["name"]: d["id"] for d in ben.get("/datasets", headers=H).json()["datasets"]}
+    check("Ben has a list, without his document", set(ids) == {"orders.csv", "people.csv"}, ids)
+    ask = lambda who, method, path, body=None: (rate_limiter.limiter.reset(), who.request(method, path, headers=H, **({"json": body} if body is not None else {})))[1]
+    named = {("GET", "/datasets/{dataset_id}"): None, ("PATCH", "/datasets/{dataset_id}"): {"name": "mine now.csv"}, ("POST", "/datasets/{dataset_id}/open"): {}}
+    in_path = {(m, r.path) for r in api.app.routes if "{" in r.path for m in r.methods - {"HEAD"}}
+    check("the list here has every route with an id in its address", in_path == set(named), in_path ^ set(named))
+    before = ben.get("/datasets", headers=H).json()
+    for (method, path), body in named.items():
+        answers = []
+        for wanted in (ids["orders.csv"], "00000000-0000-4000-8000-000000000000", "not-an-id"):
+            opened.clear()
+            r = ask(asha, method, path.format(dataset_id=wanted), body)
+            answers.append((r.status_code, r.content, {k: v for k, v in r.headers.items() if k != "x-request-id"}))
+            check(f"{method} {path}: nothing of Ben's is opened ({wanted[:8]})", not [p for p in opened if ben.user_id in p], opened)
+        check(f"{method} {path}: Ben's id, one that never existed and no id at all get the same answer",
+              answers[0] == answers[1] == answers[2] and b'"success":false' in answers[0][1], answers)
+        if method != "PATCH":
+            check(f"{method} {path}: Ben himself gets an answer", ask(ben, method, path.format(dataset_id=ids["orders.csv"]), body).json()["success"] is True)
+    check("... and nothing of his was renamed", ben.get("/datasets", headers=H).json() == before)
+    listed = asha.get("/datasets", headers=H)
+    check("Asha's list has only her own", [d["name"] for d in listed.json()["datasets"]] == ["mine.csv"] and listed.json()["total"] == 1, listed.text)
+    check("... searching for Ben's file by name too", asha.get("/datasets?search=orders", headers=H).json() == {"success": True, "datasets": [], "total": 0})
+
     print("\n== the same file, uploaded by both ==")
     his, hers = upload(ben, ORDERS, "orders.csv"), upload(asha, ORDERS, "orders.csv")
     paths = [os.path.join(local_store.upload_dir(u.user_id), his[8:] + ".bin") for u in (asha, ben)]
@@ -148,8 +172,9 @@ def main():
         send(who, "/clean/audit", file(his))
     total = lambda who: send(who, "/analyze", {**file(his), "query": "what is the sum of amount?"}).json()["resultData"]
     before = total(ben)
-    table = session_cache.get(asha.user_id, his).cleaned_df
-    session_cache.put(asha.user_id, his, "orders.csv", ORDERS, table.head(3))
+    hers = datasets.find(asha.user_id, his, "orders.csv")
+    key = working_table.key(his, hers.id)
+    working_table.put(asha.user_id, key, "orders.csv", ORDERS, working_table.get(asha.user_id, key).cleaned_df.head(3), "fill")
     check("Asha's change to her table is in her answers and not in Ben's", total(asha) != before == total(ben), (total(asha), before, total(ben)))
     keys = [k for c in (cache_layer.frame_cache, cache_layer.result_cache) for k in c._data] + [*session_cache._cache, *audit_ledger._store, *profiler._PROFILE_CACHE]
     check("every cache entry begins with its user's id", {k[0] for k in keys} == {asha.user_id, ben.user_id}, {str(k[:2]) for k in keys})

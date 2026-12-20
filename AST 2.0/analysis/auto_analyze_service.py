@@ -61,6 +61,11 @@ def _read_csv(csv_bytes: bytes, filename: str) -> pd.DataFrame:
     return read_tabular_file(csv_bytes, filename)
 
 
+def _cleaned(raw: pd.DataFrame, csv_bytes: bytes, table: pd.DataFrame | None) -> pd.DataFrame:
+    """The table to analyse: the saved version of a dataset the user cleaned, otherwise the rule-cleaned file."""
+    return table if table is not None else cached_rule_clean(raw, csv_bytes, rule_based_clean)[0]
+
+
 def _is_plotly_fig(obj: Any) -> bool:
     t = str(type(obj))
     return "plotly" in t and "Figure" in t
@@ -291,7 +296,7 @@ def _count_redo(key: str, used: int) -> None:
 
 
 def redo_chart(csv_bytes: bytes, filename: str, session_id: str, title: str, spec: str, why: str = "",
-               file_key: str = "") -> dict:
+               file_key: str = "", table: pd.DataFrame | None = None) -> dict:
     """Draw ONE chart again (the "Redo analysis" button). The other charts and the insights are not touched.
     At most MAX_CHART_REDOS redos per chart; each one makes model calls, so it counts against the daily cap and runs
     inside the request deadline like any other request (the caller wraps it). A refused redo makes no model call."""
@@ -302,8 +307,7 @@ def redo_chart(csv_bytes: bytes, filename: str, session_id: str, title: str, spe
         return {"success": True, "redosLeft": 0, "chart": {"title": title, "why": why, "resultType": "error",
                                                           "resultData": None, "error": None, "failed": True,
                                                           "spec": spec, "limitReached": True}}
-    df = _read_csv(csv_bytes, filename)
-    df, _log = cached_rule_clean(df, csv_bytes, rule_based_clean)
+    df = _cleaned(_read_csv(csv_bytes, filename), csv_bytes, table)
     chart = _run_one_chart({"title": title, "supports": why, "spec": spec}, ", ".join(map(str, df.columns)), df,
                            session_id)
     _count_redo(key, used + 1)            # only a redo that ran is counted (a spent cap raises before this line)
@@ -313,9 +317,10 @@ def redo_chart(csv_bytes: bytes, filename: str, session_id: str, title: str, spe
     return {"success": True, "redosLeft": left, "chart": chart}
 
 
-def run_auto_analyze(csv_bytes: bytes, filename: str, session_id: str) -> dict:
+def run_auto_analyze(csv_bytes: bytes, filename: str, session_id: str, table: pd.DataFrame | None = None) -> dict:
     """
-    1. Parse + rule-clean the CSV (identical prep to /analyze and /clean).
+    1. Parse + rule-clean the CSV (identical prep to /analyze and /clean), or take `table`, the saved version that the
+       questions use too.
     2. Build the dataset profile; the LLM proposes computations, the
        sandbox runs them, the LLM phrases findings from the results, and
        insight_verifier drops any finding whose numbers weren't computed.
@@ -337,7 +342,7 @@ def run_auto_analyze(csv_bytes: bytes, filename: str, session_id: str) -> dict:
     try:
         from data_cleaning.cleaning import detect_currencies
         currencies = detect_currencies(df)  # from the RAW frame — cleaning strips symbols
-        df, _rule_log = cached_rule_clean(df, csv_bytes, rule_based_clean)
+        df = _cleaned(df, csv_bytes, table)
 
         from analysis.profiler import (
             build_dataset_profile,
@@ -467,6 +472,7 @@ def answer_followup(
     question: str,
     prior_qa: list[dict],
     session_id: str,
+    table: pd.DataFrame | None = None,
 ) -> dict:
     """
     Answers a follow-up question about the insights already shown to the
@@ -483,7 +489,7 @@ def answer_followup(
         df = _read_csv(csv_bytes, filename)
         from data_cleaning.cleaning import detect_currencies
         currencies = detect_currencies(df)  # from the RAW frame — cleaning strips symbols
-        df, _ = cached_rule_clean(df, csv_bytes, rule_based_clean)
+        df = _cleaned(df, csv_bytes, table)
     except Exception as e:
         _log(f"[auto-analyze followup] could not read file: {type(e).__name__}: {e}")
         return {"success": False, "error": UNREADABLE_FILE_ERROR}

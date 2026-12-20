@@ -778,11 +778,11 @@ def short_hash(text: str) -> str:
     return hashlib.sha256(text.encode("utf-8", "replace")).hexdigest()[:10]
 
 
-def store(data: bytes, filename: str, owner, source: str) -> dict:
+def store(data: bytes, filename: str, owner, source: str, shape: tuple | None = None) -> dict:
     if not data:
         raise ConnectorError("The uploaded file is empty.")
     try:
-        url = datasets.save(owner, data, filename, source)
+        url = datasets.save(owner, data, filename, source, shape)
     except (local_store.UploadTooLarge, DatabaseUnavailable) as exc:
         raise ConnectorError(str(exc)) from None
     return {"success": True, "url": url, "filename": filename, "bytes": len(data)}
@@ -795,7 +795,7 @@ def import_mysql(params: dict, *, owner, connect: Any = None) -> dict:
     if df.empty:
         raise ConnectorError("The table has no rows.")
     table = validate_mysql_params(params)["table"]
-    out = store(df.to_csv(index=False).encode("utf-8"), f"{table}.csv", owner, "mysql")
+    out = store(df.to_csv(index=False).encode("utf-8"), f"{table}.csv", owner, "mysql", df.shape)
     out.update(rows=int(len(df)), columns=int(len(df.columns)), truncated=truncated)
     if truncated:
         out["note"] = f"Only the first {len(df):,} rows were imported (the import limit)."
@@ -810,7 +810,7 @@ def import_postgres(params: dict, *, owner, connect: Any = None) -> dict:
         raise ConnectorError("The table has no rows.")
     schema, _, table = qualified.partition(".")
     name = table if schema == "public" else f"{schema}_{table}"
-    out = store(df.to_csv(index=False).encode("utf-8"), f"{_clean_name(name) or 'postgres_table'}.csv", owner, "postgres")
+    out = store(df.to_csv(index=False).encode("utf-8"), f"{_clean_name(name) or 'postgres_table'}.csv", owner, "postgres", df.shape)
     out.update(rows=int(len(df)), columns=int(len(df.columns)), truncated=truncated)
     if truncated:
         out["note"] = f"Only the first {len(df):,} rows were imported (the import limit)."

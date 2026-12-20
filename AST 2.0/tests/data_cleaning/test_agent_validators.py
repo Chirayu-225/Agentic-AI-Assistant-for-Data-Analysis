@@ -80,8 +80,8 @@ def main():
     check("broken table: the block carries counts and examples",
           all(e["count"] >= 1 and e["examples"] for e in r["validators"]["entries"]))
     check("broken table: the banner leads with what was repaired", r["message"].startswith("Repaired "), r["message"][:90])
-    check("broken table: ... and says the table is used for questions, with how long",
-          "used for your questions for the next 30 minutes" in r["message"], r["message"])
+    check("broken table: ... and says the table is saved and used for questions",
+          "saved as a new version and used for your questions" in r["message"], r["message"])
     check("broken table: the working table was stored exactly once", len(got) == 1, str(len(got)))
     t = got[0]
     check("working table: the two negative quantities are blank (not flipped, not filled)", t["quantity"].isna().sum() == 2 and (t["quantity"].dropna() > 0).all(),

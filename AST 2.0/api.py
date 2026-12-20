@@ -30,6 +30,7 @@ import contextlib
 import hmac
 import math
 import os
+import re
 import sys
 import threading
 import time
@@ -64,9 +65,10 @@ from data_cleaning import scale_service
 from analysis.auto_analyze_service import run_auto_analyze, answer_followup, redo_chart
 from analysis.multi_table_service import run_multi_table_query
 from analysis.join_export import export_result
-from storage import session_cache
+from storage import versions
+from storage import working_table
 from security.error_scrub import scrub_result
-from audit import audit_log
+from audit import audit_ledger, audit_log
 from storage import cache_layer
 from security import rate_limiter
 from storage import local_store
@@ -180,7 +182,10 @@ def _model_request(fn, kind: str = "default"):
 
 def _server_error(exc: BaseException, **shape) -> dict:
     """The catch-all response for a route: the usual {success, ..., error} dict with the safe text. Extra keys
-    (resultType / resultData for /analyze) keep the shape the frontend already expects."""
+    (resultType / resultData for /analyze) keep the shape the frontend already expects. A saved version that was altered and
+    a database that is down have a sentence of their own."""
+    if isinstance(exc, (versions.Damaged, database.DatabaseUnavailable)):
+        return {"success": False, **shape, "error": str(exc)}
     return {"success": False, **shape, "error": _safe_error_text(exc)}
 
 
@@ -198,6 +203,9 @@ _QUIET_PATHS = frozenset({"/health", "/rag/index/status"})
 _NOT_COUNTED = _QUIET_PATHS | {"/auth/sign-out"}        # signing out must always work
 
 
+_IN_PATH = re.compile(r"^/datasets/[^/]+")      # the log says what was asked for, not for which dataset
+
+
 @app.middleware("http")
 async def audit_requests(request: Request, call_next):
     """Every request gets an id (returned as X-Request-ID and stamped on
@@ -206,7 +214,7 @@ async def audit_requests(request: Request, call_next):
     constantly and reveal nothing. Limits are counted in current_user()."""
     path = request.url.path
     ip = _client_ip(request)
-    ctx, token = audit_log.begin_request(method=request.method, path=path, ip=audit_log.sha_short(ip, 10))
+    ctx, token = audit_log.begin_request(method=request.method, path=_IN_PATH.sub("/datasets/{id}", path), ip=audit_log.sha_short(ip, 10))
     t0 = time.time()
     status = 500
     try:
@@ -470,6 +478,39 @@ def _fetch_blob(file_url: str, user: auth_service.User) -> tuple[bytes | None, d
     return (data, None) if data is not None else (None, _no_file(file_url))
 
 
+class _Open:
+    """The dataset a request works on: this file under this name, and the table cleaning has made of it."""
+
+    def __init__(self, req, user: auth_service.User):
+        self.owner, self.url, self.filename = str(user.id), req.fileUrl, req.filename
+        self.dataset = datasets.find(user.id, req.fileUrl, req.filename)
+        self.key = working_table.key(req.fileUrl, self.dataset.id if self.dataset else None)
+        version = self.dataset.version if self.dataset else None
+        self.version = version if version is not None and not version.is_original else None      # None: not cleaned yet
+        self.agent_day = self.dataset.agent_since.astimezone().date() if self.dataset and self.dataset.agent_since else None
+
+    def table(self):
+        """The current version's table (a copy), or None while the dataset is still the original file."""
+        hit = working_table.get(self.owner, self.key) if self.version else None
+        return hit.cleaned_df.copy() if hit else None
+
+    def with_table(self) -> dict:
+        table = self.table()
+        return {} if table is None else {"table": table}
+
+    def was_read(self, out) -> None:
+        """Version 1, as soon as a report says how many rows and columns the file has."""
+        if self.dataset is not None and self.dataset.version is None and isinstance(out, dict) and out.get("success") and out.get("totalRows") is not None:
+            versions.record_original(self.owner, self.dataset.id, out["totalRows"], out["totalColumns"])
+
+    def facts(self) -> dict:
+        """What the page shows when a dataset was cleaned before: which version this is, what made it and when."""
+        if self.version is None:
+            return {}
+        return {"dataset": {"versionNo": self.version.number, "changedBy": self.version.words, "changedAt": self.version.created_at.isoformat(timespec="seconds"),
+                            "agentRan": self.agent_day is not None}}
+
+
 def _file_key(user: auth_service.User, file_url: str) -> str:
     """For the reports the page asks for by itself after every upload or import: counted per user and file, so that
     importing a folder of 20 files does not use up the minute."""
@@ -633,27 +674,22 @@ def me(user: SignedIn):
 def analyze(req: AnalyzeRequest, user: SignedIn):
     _limit("medium", str(user.id), req.filename)
 
-    # session_cache: a follow-up question against the exact same upload
-    # (same user + same fileUrl — see session_cache.py's module
-    # docstring for why that pair is a safe, sufficient key) skips the
-    # Blob fetch AND the parse/clean entirely, straight to query routing.
-    # A cache miss here is always just "proceed as before" — never an
-    # error — so caching being cold, expired, or unavailable degrades to
-    # the exact pre-caching behavior below, not a broken one.
-    cached = session_cache.get(str(user.id), req.fileUrl)
-    if cached is not None:
-        try:
-            return scrub_result(run_analysis_from_cleaned_df(cached.cleaned_df, req.query, str(user.id),
-                                                             raw_bytes=cached.csv_bytes, filename=cached.filename))
-        except Exception as e:
-            return _server_error(e, resultType="error", resultData=None)
-
-    content, err = _fetch_blob(req.fileUrl, user)
-    if err is not None:
-        return {**err, "resultType": "error", "resultData": None}
-
+    # The working table: what cleaning left, or the rule-cleaned file of a moment ago (storage/working_table.py). With one,
+    # the file is neither read nor parsed again. A cold cache is never an error: the file is read and cleaned as before.
     try:
-        return scrub_result(run_analysis(content, req.filename, req.query, str(user.id), file_url=req.fileUrl))
+        this = _Open(req, user)
+        cached = working_table.get(this.owner, this.key)
+        if cached is not None:
+            out = run_analysis_from_cleaned_df(cached.cleaned_df, req.query, this.owner)
+        else:
+            content, err = _fetch_blob(req.fileUrl, user)
+            if err is not None:
+                return {**err, "resultType": "error", "resultData": None}
+            out = run_analysis(content, req.filename, req.query, this.owner, file_url=this.key)
+        if this.dataset is not None and isinstance(out, dict):      # which data the answer was computed from
+            now = this.dataset.version
+            out["datasetVersion"] = {"datasetId": str(this.dataset.id), "versionId": str(now.id) if now else None, "versionNo": now.number if now else 1}
+        return scrub_result(out)
     except Exception as e:
         # Last-resort catch-all — analysis_service.py has its own internal
         # guards, but a public endpoint should never return a raw 500
@@ -736,8 +772,12 @@ def profile(req: ProfileRequest, user: SignedIn):
         return err
 
     try:
-        out = cache_layer.cached_result(
-            "profile", content, lambda: get_profile(content, req.filename), extra=req.filename)
+        this = _Open(req, user)
+        out = cache_layer.cached_result("profile", content, lambda: get_profile(content, req.filename, **this.with_table()),
+                                        extra=f"{req.filename}|{this.version.id if this.version else ''}")
+        if out.get("success"):
+            this.was_read(out)
+            out = {**out, **this.facts()}
     except Exception as e:
         return _server_error(e)
     _audit_pii_scan("spreadsheet", out)
@@ -757,6 +797,7 @@ def pii_scan(req: PiiScanRequest, user: SignedIn):
     try:
         out = cache_layer.cached_result("pii_scan", content, lambda: get_pii_scan(content, req.filename),
                                         extra=req.filename)
+        _Open(req, user).was_read(out)
     except Exception as e:
         return _server_error(e)
     _audit_pii_scan("join", out)
@@ -781,17 +822,17 @@ def clean(req: CleanRequest, user: SignedIn):
 DATA_CHECKS_ERROR = "Data checks are unavailable for this file."
 
 
-def _data_checks_payload(content: bytes, filename: str) -> dict:
+def _data_checks_payload(content: bytes, filename: str, table=None) -> dict:
     """Parse and clean exactly as /clean does (same reader, same cached cleaned
-    table), then run the deterministic checks. Raises on any failure; the route
+    table), or take the saved version the questions use, then run the deterministic checks. Raises on any failure; the route
     turns that into a fixed message so no exception text reaches the client."""
     from ingestion.file_reader import read_tabular_file
     from data_cleaning.cleaning import rule_based_clean
     from data_cleaning import data_checks
 
-    df_raw = read_tabular_file(content, filename)
-    df_clean, _log = cache_layer.cached_rule_clean(df_raw, content, rule_based_clean)
-    result = data_checks.check_dataframe(df_clean)
+    if table is None:
+        table, _log = cache_layer.cached_rule_clean(read_tabular_file(content, filename), content, rule_based_clean)
+    result = data_checks.check_dataframe(table)
     return {
         "success": True,
         "filename": filename,
@@ -801,10 +842,10 @@ def _data_checks_payload(content: bytes, filename: str) -> dict:
     }
 
 
-def _data_checks_response(content: bytes, filename: str) -> dict:
+def _data_checks_response(content: bytes, filename: str, this: _Open) -> dict:
     try:
-        return cache_layer.cached_result(
-            "data-checks", content, lambda: _data_checks_payload(content, filename), extra=filename)
+        return cache_layer.cached_result("data-checks", content, lambda: _data_checks_payload(content, filename, **this.with_table()),
+                                         extra=f"{filename}|{this.version.id if this.version else ''}")
     except Exception as e:
         # Detail stays server-side only; the client gets a fixed message.
         print(f"[api] data-checks failed: {type(e).__name__}: {e}", flush=True)
@@ -819,7 +860,7 @@ def data_checks_route(req: CleanRequest, user: SignedIn):
     if err is not None:
         return err
 
-    return scrub_result(_data_checks_response(content, req.filename))
+    return scrub_result(_data_checks_response(content, req.filename, _Open(req, user)))
 
 
 @app.post("/clean/agent")
@@ -832,16 +873,33 @@ def clean_agent(req: CleanAgentRequest, user: SignedIn):
     if err is not None:
         return err
 
-    def _keep_agent_table(table):
-        # The agent's verified table becomes this user's working table: the questions that follow use it
-        # (session_cache.get in /analyze). Without this, the agent's changes would only ever be a preview.
-        session_cache.put(str(user.id), req.fileUrl, req.filename, content, table)
-
     try:
-        return scrub_result(_model_request(
-            lambda: run_cleaning_agent(content, req.filename, str(user.id), on_applied=_keep_agent_table), "cleaning_agent"))
+        this = _Open(req, user)
+        saved = []
+
+        def keep(table):
+            # What the agent leaves becomes the next version, and the questions that follow use it. The agent starts from
+            # the original file every time; its own second step builds on its first.
+            working_table.put(this.owner, this.key, req.filename, content, table, "agent", from_original=not saved)
+            saved.append(True)
+            audit_ledger.store_drop((this.owner, this.key))
+
+        out = _model_request(lambda: run_cleaning_agent(content, req.filename, this.owner, on_applied=keep), "cleaning_agent")
+        if not saved and this.version and isinstance(out, dict) and out.get("success"):
+            _replace_damaged(this, content, keep)
+        return scrub_result(out)
     except Exception as e:
         return _server_error(e)
+
+
+def _replace_damaged(this: _Open, content: bytes, keep) -> None:
+    """The agent found nothing to change, and the current version cannot be read: go on from the original file."""
+    try:
+        this.table()
+    except versions.Damaged:
+        from ingestion.file_reader import read_tabular_file
+        from data_cleaning.cleaning import rule_based_clean
+        keep(cache_layer.cached_rule_clean(read_tabular_file(content, this.filename), content, rule_based_clean)[0])
 
 
 @app.post("/clean/fill")
@@ -856,7 +914,7 @@ def clean_fill(req: FillRequest, user: SignedIn):
         return err
 
     try:
-        return scrub_result(run_fill(content, req.filename, str(user.id), req.fileUrl, unknown=req.unknown,
+        return scrub_result(run_fill(content, req.filename, str(user.id), _Open(req, user).key, unknown=req.unknown,
                                   unknown_columns=req.unknownColumns))
     except Exception as e:
         return _server_error(e)
@@ -873,7 +931,7 @@ def clean_scale(req: ScaleRequest, user: SignedIn):
         return err
 
     try:
-        return scrub_result(scale_service.run_scale_fix(content, req.filename, str(user.id), req.fileUrl, req.columns))
+        return scrub_result(scale_service.run_scale_fix(content, req.filename, str(user.id), _Open(req, user).key, req.columns))
     except Exception as e:
         return _server_error(e)
 
@@ -888,8 +946,9 @@ def clean_audit(req: AuditRequest, user: SignedIn):
         return err
 
     try:
+        this = _Open(req, user)
         return scrub_result(audit_service.audit_response(
-            content, req.filename, str(user.id), req.fileUrl, scope=req.scope, offset=req.offset, limit=req.limit,
+            content, req.filename, this.owner, this.key, agent_day=this.agent_day, scope=req.scope, offset=req.offset, limit=req.limit,
             rule=req.rule, column=req.column, action=req.action, q=req.q, force=req.refresh))
     except Exception as e:
         return _server_error(e)
@@ -905,7 +964,8 @@ def clean_audit_csv(req: AuditRequest, user: SignedIn):
 
     try:
         from fastapi.responses import PlainTextResponse
-        return PlainTextResponse(audit_service.audit_csv(content, req.filename, str(user.id), req.fileUrl, req.scope),
+        this = _Open(req, user)
+        return PlainTextResponse(audit_service.audit_csv(content, req.filename, this.owner, this.key, req.scope, agent_day=this.agent_day),
                                  media_type="text/csv")
     except Exception as e:
         return _server_error(e)
@@ -921,7 +981,7 @@ def clean_duplicates(req: CleanAgentRequest, user: SignedIn):
         return err
 
     try:
-        return scrub_result(audit_service.remove_duplicates(content, req.filename, str(user.id), req.fileUrl))
+        return scrub_result(audit_service.remove_duplicates(content, req.filename, str(user.id), _Open(req, user).key))
     except Exception as e:
         return _server_error(e)
 
@@ -938,7 +998,8 @@ def auto_analyze(req: AutoAnalyzeRequest, user: SignedIn):
         return err
 
     try:
-        return scrub_result(_model_request(lambda: run_auto_analyze(content, req.filename, str(user.id)), "auto_analyze"))
+        this = _Open(req, user)
+        return scrub_result(_model_request(lambda: run_auto_analyze(content, req.filename, str(user.id), **this.with_table()), "auto_analyze"))
     except Exception as e:
         return _server_error(e)
 
@@ -954,8 +1015,9 @@ def auto_analyze_chart(req: ChartRedoRequest, user: SignedIn):
         return err
 
     try:
+        this = _Open(req, user)
         return scrub_result(_model_request(lambda: redo_chart(
-            content, req.filename, str(user.id), req.title, req.spec, req.why, file_key=req.fileUrl)))
+            content, req.filename, str(user.id), req.title, req.spec, req.why, file_key=this.key, **this.with_table())))
     except Exception as e:
         return _server_error(e)
 
@@ -969,12 +1031,14 @@ def auto_analyze_followup(req: FollowUpRequest, user: SignedIn):
         return err
 
     try:
+        this = _Open(req, user)
         return scrub_result(_model_request(lambda: answer_followup(
             content, req.filename,
             [i.model_dump() for i in req.insights],
             req.question,
             [qa.model_dump() for qa in req.priorQa],
             str(user.id),
+            **this.with_table(),
         )))
     except Exception as e:
         return _server_error(e)
@@ -998,7 +1062,10 @@ def multi_table_query(req: MultiTableQueryRequest, user: SignedIn):
         content, err = _fetch_blob(ds.fileUrl, user)
         if err is not None:
             return refused(ds, err)
-        tables.append({"alias": ds.alias, "csv_bytes": content, "filename": ds.filename})
+        try:
+            tables.append({"alias": ds.alias, "csv_bytes": content, "filename": ds.filename, **_Open(ds, user).with_table()})
+        except versions.Damaged as e:
+            return refused(ds, {"error": str(e)})
 
     try:
         return scrub_result(_model_request(lambda: run_multi_table_query(tables, req.query, str(user.id))))
@@ -1022,6 +1089,81 @@ def multi_table_result(req: JoinResultRequest, user: SignedIn):
     return out
 
 
+NO_SUCH_DATASET = {"success": False, "error": "This dataset is not available. Reload the page to see your list."}
+
+
+class RenameRequest(BaseModel):
+    name: str = Field(max_length=1000)
+
+
+def _listed(d: datasets.Dataset) -> dict:
+    v = d.version
+    return {"id": str(d.id), "name": d.name, "source": d.source, "bytes": d.bytes, "rows": v.rows if v else None, "columns": v.columns if v else None,
+            "versions": d.version_count, "createdAt": d.created_at.isoformat(timespec="seconds"),
+            "changedAt": (v.created_at if v else d.created_at).isoformat(timespec="seconds")}
+
+
+def _dataset_route(work) -> dict:
+    try:
+        return scrub_result(work())
+    except Exception as e:
+        return _server_error(e)
+
+
+@app.get("/datasets")
+def list_datasets(user: SignedIn, search: str = ""):
+    """The user's own tables, the last changed first."""
+    def work():
+        found, total = datasets.list_all(user.id, search)
+        return {"success": True, "datasets": [_listed(d) for d in found], "total": total}
+    return _dataset_route(work)
+
+
+@app.get("/datasets/{dataset_id}")
+def one_dataset(dataset_id: str, user: SignedIn):
+    def work():
+        d = datasets.get(user.id, dataset_id)
+        if d is None:
+            return NO_SUCH_DATASET
+        return {"success": True, "dataset": _listed(d), "versions": [
+            {"versionNo": v.number, "madeBy": v.words, "rows": v.rows, "columns": v.columns, "createdAt": v.created_at.isoformat(timespec="seconds"),
+             "current": d.version is not None and v.id == d.version.id} for v in versions.history(user.id, d.id)]}
+    return _dataset_route(work)
+
+
+@app.patch("/datasets/{dataset_id}")
+def rename_dataset(dataset_id: str, req: RenameRequest, user: SignedIn):
+    def work():
+        d = datasets.get(user.id, dataset_id)
+        if d is None:
+            return NO_SUCH_DATASET
+        try:
+            name = datasets.rename(user.id, d, req.name)
+        except datasets.RenameRefused as e:
+            return {"success": False, "error": str(e)}
+        audit_log.record("dataset_renamed")
+        return {"success": True, "name": name}
+    return _dataset_route(work)
+
+
+@app.post("/datasets/{dataset_id}/open")
+def open_dataset(dataset_id: str, user: SignedIn):
+    """What an upload answers with, for a dataset that is there already. Its current version is read now, so that a file
+    that was altered is reported here and the first question does not wait for it."""
+    _limit("light", f"{user.id}:open")
+
+    def work():
+        d = datasets.get(user.id, dataset_id)
+        if d is None:
+            return NO_SUCH_DATASET
+        if local_store.load(d.url, user.id) is None:
+            return {"success": False, "error": "The stored file of this dataset is missing or was changed outside the app. Upload it again."}
+        working_table.get(str(user.id), working_table.key(d.url, d.id))
+        audit_log.record("dataset_opened", version=d.version.number if d.version else 1)
+        return {"success": True, "url": d.url, "filename": d.name, "versionNo": d.version.number if d.version else 1}
+    return _dataset_route(work)
+
+
 @app.get("/admin/stats")
 def admin_stats(user: SignedIn):
     """Operational view for an administrator: cache hit rates, rate-limiter
@@ -1040,18 +1182,8 @@ def admin_stats(user: SignedIn):
         "sandboxMemoryCap": _SANDBOX_HAS_MEMORY_CAP,
         "llmUsage": llm_usage_stats(),
         "circuitBreakers": _breaker_stats(),
-        "datasetStore": _dataset_store_status(),
     }
 
 
 def _breaker_stats() -> dict:
     return resilience.breaker_stats()
-
-
-def _dataset_store_status() -> dict:
-    from storage import dataset_store
-    if not dataset_store.configured():
-        return {"configured": False}
-    store = dataset_store.get_store()
-    return {"configured": True, "available": store is not None,
-            "backend": store.backend if store else None, "error": dataset_store.store_error() or None}

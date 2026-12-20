@@ -183,7 +183,16 @@ export interface ProfileResponse {
   preview?: Record<string, unknown>[];
   previewCount?: number;
   piiReport?: PiiReport | null;
+  dataset?: DatasetFacts; // absent while the dataset is still the original file
   error?: string;
+}
+
+/** A dataset that was cleaned before: which version the page works on, what made it and when. */
+export interface DatasetFacts {
+  versionNo: number;
+  changedBy: string;
+  changedAt: string;
+  agentRan: boolean;
 }
 
 export interface PiiFlaggedColumn {
@@ -245,7 +254,7 @@ export interface AgentSummary {
   filled: number;
   duplicatesRemoved: number;
   flagColumns: number;
-  keptMinutes: number | null;
+  saved: boolean; // the result is a new version of the dataset
   missingLeft: number;
   columns: { column: string; change: string; rows: number }[];
   flags: { column: string; meaning: string }[];
@@ -327,11 +336,10 @@ export function upstreamErrorResponse(err: unknown, label: string): NextResponse
   return NextResponse.json({ error: `${label}. ${plainReason(err)}` }, { status: 502 });
 }
 
-async function post(who: SignedIn, path: string, body: unknown, timeoutMs: number): Promise<Response> {
+async function send(who: SignedIn, method: "GET" | "POST" | "PATCH", path: string, body: unknown, timeoutMs: number): Promise<Response> {
   const res = await fetchAs(who, path, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body),
+    method,
+    ...(method === "GET" ? {} : { headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }),
     signal: AbortSignal.timeout(timeoutMs),
   });
   await throwIfRefused(res);
@@ -341,6 +349,8 @@ async function post(who: SignedIn, path: string, body: unknown, timeoutMs: numbe
   }
   return res;
 }
+
+const post = (who: SignedIn, path: string, body: unknown, timeoutMs: number) => send(who, "POST", path, body, timeoutMs);
 
 async function callPythonService<TResponse>(
   who: SignedIn,
@@ -946,6 +956,60 @@ const MULTI_TABLE_TIMEOUT_MS = MODEL_TIMEOUT_MS;
 
 export function runMultiTableQuery(who: SignedIn, req: MultiTableQueryRequest): Promise<MultiTableQueryResponse> {
   return callPythonService<MultiTableQueryResponse>(who, "/multi-table/query", req, MULTI_TABLE_TIMEOUT_MS);
+}
+
+// ── My datasets (storage/datasets.py) ────────────────────────────────────────
+export interface StoredDataset {
+  id: string;
+  name: string;
+  source: "upload" | "drive" | "mysql" | "postgres" | "document_table" | "join";
+  bytes: number;
+  rows: number | null; // of the current version; null until the file was read for the first time
+  columns: number | null;
+  versions: number;
+  createdAt: string;
+  changedAt: string;
+}
+
+export interface DatasetListResponse {
+  success: boolean;
+  datasets?: StoredDataset[];
+  total?: number; // how many match, of which at most 500 are listed
+  error?: string;
+}
+
+export interface DatasetResponse {
+  success: boolean;
+  dataset?: StoredDataset;
+  versions?: { versionNo: number; madeBy: string; rows: number | null; columns: number | null; createdAt: string; current: boolean }[];
+  error?: string;
+}
+
+export interface OpenDatasetResponse {
+  success: boolean;
+  url?: string; // the same kind of address an upload gets
+  filename?: string;
+  versionNo?: number;
+  error?: string;
+}
+
+// Anything that is not an id is asked for as one that does not exist, so it can never name another route.
+const datasetPath = (id: string) => `/datasets/${/^[0-9a-f-]{36}$/i.test(id) ? id : "none"}`;
+
+export async function listDatasets(who: SignedIn, search: string): Promise<DatasetListResponse> {
+  return (await send(who, "GET", `/datasets?${new URLSearchParams({ search })}`, null, FETCH_TIMEOUT_MS)).json();
+}
+
+export async function getDataset(who: SignedIn, id: string): Promise<DatasetResponse> {
+  return (await send(who, "GET", datasetPath(id), null, FETCH_TIMEOUT_MS)).json();
+}
+
+export async function renameDataset(who: SignedIn, id: string, name: string): Promise<{ success: boolean; name?: string; error?: string }> {
+  return (await send(who, "PATCH", datasetPath(id), { name }, FETCH_TIMEOUT_MS)).json();
+}
+
+export function openDataset(who: SignedIn, id: string): Promise<OpenDatasetResponse> {
+  return callPythonService<OpenDatasetResponse>(who, `${datasetPath(id)}/open`, {}, FILE_READ_TIMEOUT_MS);
 }
 
 // ── Data connectors (Join SQL Analysis: Google Drive / MySQL) ────────────────

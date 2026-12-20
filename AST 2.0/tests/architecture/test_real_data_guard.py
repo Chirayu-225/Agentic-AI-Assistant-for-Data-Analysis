@@ -65,9 +65,9 @@ def main():
         with open(os.path.join(stand_in, "audit.jsonl")) as f:
             check("the stand-in file is unchanged", f.read() == "x")
 
-    rc, text = run("import os\nimport api\nfrom storage import dataset_store\n"
+    rc, text = run("import os\nimport api\nfrom storage import database\n"
                    "print([n for n in ('DATABASE_URL', 'AST_DATABASE_URL', 'GROQ_API_KEY', 'GEMINI_API_KEY') if n in os.environ], "
-                   "dataset_store.configured())", DATABASE_URL="postgresql://someone@127.0.0.1:9/real")
+                   "database.configured())", AST_DATABASE_URL="postgresql://someone@127.0.0.1:9/real")
     check("the .env file is not read, and a database named in the shell is dropped",
           rc == 0 and text.strip().splitlines()[-1] == "[] False", text[-300:])
 

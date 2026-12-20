@@ -218,7 +218,7 @@ def _verified_table(df_before: pd.DataFrame, df_fix: pd.DataFrame):
 
 def _keep_for_questions(on_applied, df_used: pd.DataFrame, verdict: dict) -> dict:
     """The verified table becomes the working table for the questions that follow, but only if the verifier kept at
-    least one change. `on_applied` is how the caller stores it (the API route saves it in the session cache); with no
+    least one change. `on_applied` is how the caller stores it (the API route saves it as a new version of the dataset); with no
     hook (library use, tests) nothing is stored and the response is unchanged. If storing fails the user is told the
     changes were NOT kept, never that they were."""
     if on_applied is None or not verdict.get("applied"):
@@ -230,15 +230,10 @@ def _keep_for_questions(on_applied, df_used: pd.DataFrame, verdict: dict) -> dic
         _log_detail("could not keep the agent's table for later questions", traceback.format_exc())
         return {**verdict, "usedForQuestions": False,
                 "message": str(verdict.get("message", "")).replace("used for your questions", "not kept for your questions")}
-    # The working table lives in an in-memory session cache: it expires, and a backend restart clears it. Say so, so a
-    # later question that no longer uses it does not contradict the banner.
-    return {**verdict, "usedForQuestions": True,
-            "message": f"{verdict.get('message', '')}; kept for the next {_kept_minutes()} minutes"}
+    return {**verdict, "usedForQuestions": True, "message": f"{verdict.get('message', '')}; {_SAVED}"}
 
 
-def _kept_minutes() -> int:
-    from storage import session_cache
-    return max(1, int(session_cache.TTL_SECONDS // 60))
+_SAVED = "saved as a new version"
 
 
 def _fill_message(existing, report: dict, kept) -> str:
@@ -253,7 +248,7 @@ def _fill_message(existing, report: dict, kept) -> str:
         bits.append(f"{by['median']:,} numbers with their column median")
     sentence = f"Filled {report['total_filled']:,} missing values ({', '.join(bits)})"
     if kept is True:
-        sentence += f", used for your questions for the next {_kept_minutes()} minutes"
+        sentence += f", {_SAVED} and used for your questions"
     elif kept is False:
         sentence += ", but not kept for your questions"
     rest = str(existing or "").replace("No data was changed", "No other data was changed")
@@ -355,7 +350,7 @@ def build_summary(out: dict, report: dict, v, kept) -> dict:
         "filled": int(report.get("total_filled") or 0) if report else 0,
         "duplicatesRemoved": rows_dropped,
         "flagColumns": len(flags),
-        "keptMinutes": _kept_minutes() if (kept is True or out.get("usedForQuestions") is True) else None,
+        "saved": kept is True or out.get("usedForQuestions") is True,
         "missingLeft": int(sum(missing_after.values())),
         "columns": table,
         "flags": [{"column": c, "meaning": _flag_meaning(c, int(flag_rows.get(c, 0)), n_rows)} for c in flags],
@@ -387,14 +382,13 @@ def run_cleaning_agent(
             kept = state.get("kept")
             suffix = ""
             if not report["total_filled"]:      # the fill sentence already says whether the table is kept
-                suffix = (f", used for your questions for the next {_kept_minutes()} minutes" if kept is True
+                suffix = (f", {_SAVED} and used for your questions" if kept is True
                           else ", but not kept for your questions" if kept is False else "")
             out["message"] = f"{_validators_message(v, suffix)}. {out.get('message') or ''}".strip()
     if out.get("success"):
-        tail = f"; kept for the next {_kept_minutes()} minutes"
-        msg = str(out.get("message") or "")
-        if msg.endswith(tail) and f"for the next {_kept_minutes()} minutes" in msg[: -len(tail)]:
-            out["message"] = msg[: -len(tail)]          # say how long the table is kept once, not twice
+        msg, tail = str(out.get("message") or ""), f"; {_SAVED}"
+        if msg.endswith(tail) and _SAVED in msg[: -len(tail)]:
+            out["message"] = msg[: -len(tail)]          # say once that it is saved, not twice
         out["summary"] = build_summary(out, report, v, state.get("kept"))
     return out
 

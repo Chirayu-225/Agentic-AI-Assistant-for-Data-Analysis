@@ -19,7 +19,7 @@ PROTECTED = [os.path.join(ROOT, "logs"), os.path.join(ROOT, "chroma_data"), os.p
              os.path.join(tempfile.gettempdir(), "ast_uploads")]
 PROTECTED += [p for p in os.environ.get("AST_TEST_ALSO_PROTECT", "").split(os.pathsep) if p]    # for the guard's own test
 _PREFIXES = tuple(os.path.normcase(os.path.abspath(p)) for p in PROTECTED)
-REAL_DATABASES = ("DATABASE_URL", "AST_DATABASE_URL", "AST_DATASET_DB")
+REAL_DATABASES = ("AST_DATABASE_URL", "DATABASE_URL")      # the second one is the store used before there were accounts
 
 _owner = "AST_TEST_STATE" not in os.environ        # a worker or a nested test shares the folder of the test that started it
 if _owner:

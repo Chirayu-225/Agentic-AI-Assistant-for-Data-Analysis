@@ -8,7 +8,7 @@ database.py - the app's connection to the accounts database (AST_DATABASE_URL).
 A superuser, an owner of the tables and a BYPASSRLS role all ignore row-level security. With one of them every isolation
 rule in the database would be silently off, so the role is checked at start-up and again on every new connection.
 
-This is separate from dataset_store.py and its DATABASE_URL, which keep working as before until datasets move here.
+It holds the records; the content of files and versions is on disk (local_store.py, versions.py). A backup needs both.
 """
 from __future__ import annotations
 

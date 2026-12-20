@@ -50,7 +50,8 @@ export interface ProviderReport {
 
 const TIMEOUT_MS = 15_000;
 
-/** Sends one request to the backend with both proofs. The token is for this path and is checked when the request arrives. */
+/** Sends one request to the backend with both proofs. The token is for this path and is checked when the request arrives.
+ *  A search after the path ("?search=...") is not part of what is signed. */
 async function send(
   settings: AuthSettings,
   path: string,
@@ -61,7 +62,7 @@ async function send(
   const base = process.env.PYTHON_SERVICE_URL?.replace(/\/+$/, "");
   if (!base) throw new Error("the analysis service address is not set");
   const now = Math.floor(Date.now() / 1000);
-  const token = await new SignJWT({ ...claims, path })
+  const token = await new SignJWT({ ...claims, path: path.split("?")[0] })
     .setProtectedHeader({ alg: "HS256" })
     .setIssuer("ast-web")
     .setAudience(audience)

@@ -1,0 +1,76 @@
+"""
+test_dataset_views.py - what "My datasets" and an opened dataset show, rendered from the real TypeScript.
+
+Run from the "AST 2.0" folder:   python -m tests.frontend.test_dataset_views     (needs Node and the web app's packages)
+"""
+import json
+import os
+import re
+import shutil
+import subprocess
+
+FAIL = []
+WEB = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "AST NextJS"))
+HARNESS = r"""
+const fs = require("fs"), path = require("path"), { createRequire } = require("module");
+const web = process.argv[2], webRequire = createRequire(path.join(web, "package.json"));
+const ts = webRequire("typescript"), React = webRequire("react"), { renderToStaticMarkup } = webRequire("react-dom/server");
+function load(rel) {
+  const file = [rel, rel + ".tsx", rel + ".ts"].map((f) => path.join(web, f)).find((f) => fs.existsSync(f));
+  const out = ts.transpileModule(fs.readFileSync(file, "utf8"), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX } }).outputText;
+  const mod = { exports: {} };
+  new Function("require", "module", "exports", out)((n) => n === "next/navigation" ? { useRouter: () => ({}) } : n.startsWith("@/") ? load(n.slice(2)) : webRequire(n), mod, mod.exports);
+  return mod.exports;
+}
+const list = load("components/DatasetList"), notice = load("components/VersionNotice").default, h = React.createElement;
+const row = (o) => ({ id: o.name, name: "a.csv", source: "upload", bytes: 2048, rows: 180, columns: 4, versions: 3, createdAt: "2025-12-01T10:00:00+00:00", changedAt: "2025-12-20T10:00:00+00:00", ...o });
+const sources = ["upload", "drive", "mysql", "postgres", "document_table", "join"];
+const out = (e) => renderToStaticMarkup(e);
+process.stdout.write(JSON.stringify({
+  rows: out(h(list.DatasetRows, { datasets: [row({ name: "orders.csv" }), row({ name: "<b>one</b>.csv", rows: 1, versions: 1, bytes: 12 }), row({ name: "new.xlsx", rows: null, versions: 1, bytes: 62914560 })], opening: null, onOpen() {} })),
+  sources: sources.map((s) => out(h(list.DatasetRows, { datasets: [row({ source: s })], opening: null, onOpen() {} }))),
+  busy: out(h(list.DatasetRows, { datasets: [row({ name: "orders.csv" })], opening: "orders.csv", onOpen() {} })),
+  empty: out(h(list.NoDatasets, { search: "" })), nothing: out(h(list.NoDatasets, { search: "or<i>" })), page: out(h(list.default)),
+  notice: out(h(notice, { filename: "orders.csv", facts: { versionNo: 3, changedBy: "Repeated rows removed", changedAt: "2025-12-20T10:00:00+00:00", agentRan: true } })),
+}));
+"""
+
+
+def check(label, cond, detail=""):
+    print(f"[{'OK' if cond else 'FAIL'}] {label}" + (f" - {str(detail)[:400]}" if detail and not cond else ""))
+    if not cond:
+        FAIL.append(label)
+
+
+def main():
+    node = shutil.which("node")
+    if not node or not os.path.isdir(os.path.join(WEB, "node_modules", "react-dom")):
+        print("SKIP - needs Node and the web app's node_modules (npm install)")
+        return
+    r = subprocess.run([node, "-", WEB], input=HARNESS, capture_output=True, text=True, encoding="utf-8", timeout=120)
+    check("the views render under Node", r.returncode == 0, r.stderr[-1500:])
+    if r.returncode:
+        raise SystemExit(1)
+    o = json.loads(r.stdout)
+    words = lambda html: re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", html)).strip()
+    text = words(o["rows"])
+    check("a row: name, source, size, rows, versions, date and Open", "orders.csv Upload · 2 KB 180 rows 3 versions 20 Dec 2025 Open" in text, text)
+    check("one row and one version are not written as many", "12 bytes 1 row 1 version " in text, text)
+    check("a file that was not read yet says so instead of a made-up number", "60.0 MB rows not counted yet" in text, text)
+    check("a name is shown as text, never as page code", "&lt;b&gt;one&lt;/b&gt;.csv" in o["rows"])
+    check("every source in words", [s for s, html in zip(("Upload", "Google Drive", "MySQL", "PostgreSQL", "Table in a document", "Joined datasets"), o["sources"]) if s in words(html)]
+          == ["Upload", "Google Drive", "MySQL", "PostgreSQL", "Table in a document", "Joined datasets"], o["sources"])
+    check("each button says what it opens", 'aria-label="Open orders.csv"' in o["rows"])
+    check("while one opens, no other can be pressed", "Opening..." in o["busy"] and "disabled" in o["busy"])
+    check("nothing there yet: what to do, in words", "You have no datasets yet. Upload a file" in words(o["empty"]))
+    check("nothing found: says what was looked for", "No dataset has “or&lt;i&gt;” in its name." in o["nothing"], o["nothing"])
+    check("the page has a labelled search box", "SEARCH BY NAME" in o["page"] and 'type="search"' in o["page"])
+    everything = " ".join(words(v) for v in (o["rows"], *o["sources"], o["empty"], o["nothing"], o["page"], o["notice"]))
+    check("no Delete button yet, and no names from the code", not re.search(r"delete|document_table|sha|uuid|null|undefined|parquet|_id", everything, re.I), everything)
+    check("an opened dataset says which version it is and what made it", "orders.csv is open on version 3 Last change: Repeated rows removed, 20 Dec 2025." in words(o["notice"]), words(o["notice"]))
+    print("\n" + ("DONE - all passed" if not FAIL else f"DONE - {len(FAIL)} FAILURE(S): {FAIL}"))
+    raise SystemExit(1 if FAIL else 0)
+
+
+if __name__ == "__main__":
+    main()

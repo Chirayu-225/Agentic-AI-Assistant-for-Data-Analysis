@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { usePathname } from "next/navigation";
 import Sidebar from "@/components/Sidebar";
 import Header from "@/components/Header";
@@ -8,6 +8,7 @@ import CsvAnalysisTab from "@/components/CsvAnalysisTab";
 import DocumentIntelligenceTab from "@/components/DocumentIntelligenceTab";
 import MultiTableTab from "@/components/MultiTableTab";
 import type { UploadedFile } from "@/components/FileUpload";
+import { useOpenFile } from "@/components/OpenFile";
 
 type Tab = "csv" | "document" | "multi";
 
@@ -20,6 +21,14 @@ export default function Workspace() {
   const [tab, setTab] = useState<Tab>("csv");
   const [csvFile, setCsvFile] = useState<UploadedFile | null>(null);
   const [docFile, setDocFile] = useState<UploadedFile | null>(null);
+
+  // A dataset opened on "My datasets" takes the same way as an upload.
+  const { file: opened } = useOpenFile();
+  useEffect(() => {
+    if (!opened) return;
+    setCsvFile(opened);
+    setTab("csv");
+  }, [opened]);
 
   return (
     <div className={visible ? "min-h-screen flex" : "hidden"}>

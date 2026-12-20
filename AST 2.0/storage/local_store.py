@@ -71,15 +71,20 @@ def exists(url: str, owner) -> bool:
 
 
 def load(url: str, owner) -> Optional[bytes]:
-    """The bytes, or None when this user has no such file: malformed, unknown and somebody else's are all the same."""
+    """The bytes, or None when this user has no such file: malformed, unknown and somebody else's are all the same. So is one
+    whose content was altered on disk: its name says what it must be."""
     path = _path_for(url, owner)
     if path is None:
         return None
     try:
         with open(path, "rb") as fh:
-            return fh.read()
+            data = fh.read()
     except OSError:
         return None
+    if content_id(hashlib.sha256(data).hexdigest()) != url[len(SCHEME):]:
+        print("[files] a stored file does not match its SHA-256, so it is not used", flush=True)
+        return None                     # uploading it again puts the right content back
+    return data
 
 
 class UploadWriter:

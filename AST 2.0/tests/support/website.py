@@ -169,8 +169,24 @@ class Browser:
 
 
 class Site:
-    def __init__(self, stand, web: Server, backend: Server):
-        self.stand, self.web, self.backend = stand, web, backend
+    def __init__(self, stand, start):
+        self.stand, self._start = stand, start
+        self.stopped: list[Server] = []
+        self.backend, self.web = start("backend"), start("web")
+
+    def stop(self) -> None:
+        for s in (self.web, self.backend):
+            s.stop()
+
+    def restart(self) -> None:
+        """Both servers again, as after a reboot: the same database and data folder, nothing in memory."""
+        self.stop()
+        self.stopped += [self.web, self.backend]
+        self.backend, self.web = self._start("backend"), self._start("web")
+
+    def output(self) -> str:
+        """Everything both servers have printed, before and after a restart."""
+        return "".join(s.text() for s in (*self.stopped, self.web, self.backend))
 
     def browser(self) -> Browser:
         return Browser(self.stand)
@@ -179,18 +195,27 @@ class Site:
 @contextlib.contextmanager
 def website(db, stand):
     folder = tempfile.mkdtemp(prefix="ast_test_web_")
-    web_dir, servers = os.path.join(folder, "web"), []
+    web_dir, site, count = os.path.join(folder, "web"), None, iter(range(100))
     try:
         build(web_dir)
         env = {**os.environ, "PYTHON_SERVICE_SECRET": signing.SERVICE_SECRET, "AUTH_ASSERTION_SECRET": signing.KEY, "RATE_LIMIT_ENABLED": "0",
                "AST_DATABASE_URL": db.url("ast_app"), "PYTHONIOENCODING": "utf-8"}
-        servers.append(Server("backend", [sys.executable, "-m", "tests.support.backend_server"], ROOT, env, 8100, BACKEND + "/health",
-                              os.path.join(folder, "backend.log")))
-        servers.append(Server("web app", [shutil.which("node"), _next(web_dir), "start", "-p", "3100"], web_dir, _web_env(stand.url), 3100,
-                              APP + "/signin", os.path.join(folder, "web.log")))
-        yield Site(stand, servers[1], servers[0])
+
+        def start(which: str) -> Server:
+            log = os.path.join(folder, f"{which}{next(count)}.log")
+            if which == "backend":
+                return Server("backend", [sys.executable, "-m", "tests.support.backend_server"], ROOT, env, 8100, BACKEND + "/health", log)
+            try:
+                return Server("web app", [shutil.which("node"), _next(web_dir), "start", "-p", "3100"], web_dir, _web_env(stand.url), 3100, APP + "/signin", log)
+            except BaseException:
+                running[-1].stop()
+                raise
+
+        running: list[Server] = []
+        site = Site(stand, lambda which: running.append(start(which)) or running[-1])
+        yield site
     finally:
-        for s in servers:
-            s.stop()
+        if site:
+            site.stop()
         _unlink(os.path.join(web_dir, "node_modules"))       # before the folder goes: the packages themselves must stay
         shutil.rmtree(folder, ignore_errors=True)

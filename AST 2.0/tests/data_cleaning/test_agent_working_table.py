@@ -83,8 +83,8 @@ def main():
           len(got) == 1 and "amount_is_outlier" in got[0].columns and got[0]["state"].tolist() == rule_cleaned["state"].tolist())
     check("safe fix: the response says the changes are used for questions", r.get("usedForQuestions") is True and r.get("applied") is True)
     check("safe fix: the banner text is true", "used for your questions" in r["message"])
-    check("safe fix: the banner says how long the table is kept (the session cache expires)",
-          f"kept for the next {session_cache.TTL_SECONDS // 60} minutes" in r["message"], r["message"])
+    check("safe fix: the banner says that it is saved, and no longer for how long",
+          "saved as a new version" in r["message"] and "minutes" not in r["message"], r["message"])
 
     # 1b. the table is stored only AFTER the response was built: if building it fails, nothing is stored
     got = []

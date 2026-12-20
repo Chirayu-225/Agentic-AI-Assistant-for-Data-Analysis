@@ -81,7 +81,6 @@ def main(argv):
     if postgres.available():
         cluster = postgres.Cluster.start()
         os.environ[postgres.SHARED] = str(cluster.port)
-        os.environ.setdefault("AST_TEST_DATABASE_URL", postgres.url(cluster.port, postgres.ADMIN, "postgres"))
     try:
         with cf.ThreadPoolExecutor(max_workers=3) as pool:
             results = list(pool.map(run, mods))

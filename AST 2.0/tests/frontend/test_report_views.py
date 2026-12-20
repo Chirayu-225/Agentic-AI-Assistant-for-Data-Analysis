@@ -6,7 +6,7 @@ them with react-dom/server (the same pattern as tests/security/test_access_gate.
 Node or its node_modules are not there.
 
 Checked:
-  * Data Quality Agent report: one line of counts, "kept for N minutes" once, a Column | What changed | Rows table,
+  * Data Quality Agent report: one line of counts, "saved as a new version" once, a Column | What changed | Rows table,
     flag columns as chips with a tooltip, the long text inside a closed Details section
   * cleaning report: grouped by column, warnings first, the rest folded after 5 lines, and a column the agent filled
     shows the count after cleaning instead of "left blank"
@@ -63,7 +63,7 @@ const autoMod = load("components/AutoAnalyzeReport.tsx");
 const tips = load("lib/checkTooltips.ts");
 
 const summary = {
-  repaired: 58, filled: 68, duplicatesRemoved: 15, flagColumns: 1, keptMinutes: 30, missingLeft: 6,
+  repaired: 58, filled: 68, duplicatesRemoved: 15, flagColumns: 1, saved: true, missingLeft: 6,
   columns: [
     { column: "order_date", change: "6 future dates blanked", rows: 6 },
     { column: "discount_pct", change: "30 whole numbers rescaled to %", rows: 30 },
@@ -73,7 +73,7 @@ const summary = {
 };
 const agentReport = {
   success: true, agentUsed: true, filename: "orders.csv", summary,
-  message: "Repaired 58 values (...). Filled 68 missing values, used for your questions for the next 30 minutes.",
+  message: "Repaired 58 values (...). Filled 68 missing values, saved as a new version and used for your questions.",
   defects: [{ column: "state", type: "missing_values", evidence: "DEFECT-EVIDENCE", action: "look" }],
   reasoning: ["- REASONING-LINE"], reverted: [], fill: { filled: [], skipped: [], totalFilled: 68 },
 };
@@ -154,9 +154,9 @@ def main():
     # Data Quality Agent report
     line = o["summaryLine"]
     check("agent: the counts line", line == "58 values repaired · 68 missing values filled · 15 duplicates removed · "
-          "1 flag column added · kept for 30 minutes", line)
+          "1 flag column added · saved as a new version", line)
     html = o["agentHtml"]
-    check("agent: 'kept for 30 minutes' appears once", html.count("30 minutes") == 1, str(html.count("30 minutes")))
+    check("agent: 'saved as a new version' appears once", html.count("saved as a new version") == 1, str(html.count("saved as a new version")))
     check("agent: the old paragraph is not shown", "Repaired 58 values (...)" not in html)
     check("agent: a Column | What changed | Rows table",
           all(x in html for x in ("COLUMN", "WHAT CHANGED", "ROWS AFFECTED", "6 future dates blanked", ">30<")))

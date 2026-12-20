@@ -94,7 +94,7 @@ def main():
     check("questions: remainingText is their total", fill.get("remainingText") == 8)
     check("fill: dates are listed as never guessed, not as a question", any(s["column"] == "ordered" and s.get("kind") != "no_evidence" for s in fill.get("skipped", [])))
     check("fill: totalFilled counts only what was filled", fill.get("totalFilled") == 3 and fill.get("kept") is True)
-    check("message: says what was filled and that it is used for your questions", r["message"].startswith("Filled 3 missing values (3 from other rows that prove the value), used for your questions"), r["message"][:140])
+    check("message: says what was filled and that it is used for your questions", r["message"].startswith("Filled 3 missing values (3 from other rows that prove the value), saved as a new version and used for your questions"), r["message"][:140])
     check("the AI's own safe change is still applied on top", r.get("applied") is True and "amount_is_big" in r.get("newColumns", []))
 
     # 2. what is stored for the next question: the filled table, then filled + the AI's safe change

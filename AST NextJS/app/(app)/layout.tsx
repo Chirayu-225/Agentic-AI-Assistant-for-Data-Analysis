@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { AccountProvider } from "@/components/AccountMenu";
 import ClosedNotice from "@/components/ClosedNotice";
+import { OpenFileProvider } from "@/components/OpenFile";
 import Workspace from "@/components/Workspace";
 import { requirePageUser } from "@/lib/auth/session";
 
@@ -12,8 +13,10 @@ export default async function SignedInLayout({ children }: { children: ReactNode
   if ("closed" in who) return <ClosedNotice text={who.closed} />;
   return (
     <AccountProvider email={who.user.email}>
-      <Workspace />
-      {children}
+      <OpenFileProvider>
+        <Workspace />
+        {children}
+      </OpenFileProvider>
     </AccountProvider>
   );
 }

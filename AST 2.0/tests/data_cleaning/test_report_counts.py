@@ -10,7 +10,7 @@ true; the cleaning report's wording went stale. Now:
   * the agent returns the blanks left per column in its final table, and its own summary (counts, one row per column,
     flag columns, details), so the two reports can show counts after cleaning
   * cleaning blanks - agent fills = blanks left, column by column
-  * "kept for N minutes" is said once
+  * "saved as a new version" is said once
 
 Run: python -m tests.data_cleaning.test_report_counts       (no model: the model and the sandbox are stubs)
 """
@@ -122,10 +122,9 @@ def main():
           str(s.get("flags")))
     check("agent: the longer text (evidence, examples) is in details, not in the table",
           s.get("details") and all(len(r["change"]) < 80 for r in s["columns"]))
-    check("agent: kept-for-minutes is a number in the summary", s.get("keptMinutes") == session_cache.TTL_SECONDS // 60)
-    minutes = f"for the next {session_cache.TTL_SECONDS // 60} minutes"
-    check("agent: the message says how long the table is kept once, not twice",
-          agent["message"].count(minutes) == 1, agent["message"])
+    check("agent: the summary says that the table is saved", s.get("saved") is True)
+    check("agent: the message says so once, not twice",
+          agent["message"].count("saved as a new version") == 1 and "minutes" not in agent["message"], agent["message"])
 
     # ── after "Fill with Unknown" ────────────────────────────────────────────
     from data_cleaning.fill_service import run_fill

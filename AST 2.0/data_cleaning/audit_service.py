@@ -4,7 +4,7 @@ audit_service.py — the audit trail behind the dashboard.
   build_audit    re-runs the deterministic pipeline on the upload (the reader and the cleaner come from the cache, so this is
                  cheap) and records every change in an audit_ledger.Ledger. scope "clean" = the rule cleaner only;
                  scope "agent" = also the fill, the value repairs, the exact-arithmetic fill and whatever the AI step and
-                 the user's answers left in the session's working table.
+                 the user's answers left in the working table (storage/working_table.py).
   audit_page     one page of the change list (filters), for the dashboard.
   audit_csv      the whole change list as CSV.
   remove_duplicates   the user's answer to "keep or remove the identical rows": drops the repeats from the working table.
@@ -48,10 +48,13 @@ def _validator_rules(vr: dict):
     return rules, ev
 
 
-def build_audit(content: bytes, filename: str, session_id: str, file_url: str, scope: str = "clean", force: bool = False):
-    """-> (ledger, summary), from the store when this exact (session, file, scope) was built a moment ago."""
+def build_audit(content: bytes, filename: str, session_id: str, file_url: str, scope: str = "clean", force: bool = False,
+                agent_day=None):
+    """-> (ledger, summary), from the store when this exact (session, file, scope) was built a moment ago. The steps the user
+    took come from the saved version of the dataset, so the trail is the same after a restart. `agent_day` is the day the
+    agent ran: what was a future date then is judged as of that day, not of today."""
     from storage import cache_layer
-    from storage import session_cache
+    from storage import working_table
     from data_cleaning.cleaning import rule_based_clean
     from ingestion.file_reader import read_tabular_file
 
@@ -85,7 +88,7 @@ def build_audit(content: bytes, filename: str, session_id: str, file_url: str, s
         ledger.advance("Fill from evidence", filled, rules=fill_rules,
                        evidence={("Fill from evidence", "Filled from other rows that prove the value", e["column"]): e.get("value", "")
                                  for e in fr["filled"]})
-        repaired, vr = validate_values(filled)
+        repaired, vr = validate_values(filled, today=agent_day)
         rules, ev = _validator_rules(vr)
         ledger.advance("Value repairs", repaired, rules=rules, removed_reason="Near-duplicate row removed", evidence=ev)
         derived, de = fill_derived(repaired)
@@ -93,7 +96,7 @@ def build_audit(content: bytes, filename: str, session_id: str, file_url: str, s
                        evidence={("Exact arithmetic", "Computed exactly from other columns", e["column"]): e.get("value", "")
                                  for e in de})
         final = derived
-    work = session_cache.get(session_id, file_url)
+    work = working_table.get(session_id, file_url)
     if work is not None and isinstance(work.cleaned_df, pd.DataFrame):
         # the table the questions use: whatever the AI step, the fill buttons and the duplicate choice left in it
         ledger.advance("AI fix and your choices", work.cleaned_df,
@@ -110,14 +113,14 @@ def build_audit(content: bytes, filename: str, session_id: str, file_url: str, s
 
 
 def audit_response(content, filename, session_id, file_url, scope="clean", offset=0, limit=100,
-                   rule=None, column=None, action=None, q=None, force=False) -> dict:
-    ledger, summary = build_audit(content, filename, session_id, file_url, scope, force=force)
+                   rule=None, column=None, action=None, q=None, force=False, agent_day=None) -> dict:
+    ledger, summary = build_audit(content, filename, session_id, file_url, scope, force=force, agent_day=agent_day)
     page = ledger.page(offset=offset, limit=limit, rule=rule, column=column, action=action, q=q)
     return {"success": True, "summary": summary, **page}
 
 
-def audit_csv(content, filename, session_id, file_url, scope="clean") -> str:
-    ledger, _ = build_audit(content, filename, session_id, file_url, scope)
+def audit_csv(content, filename, session_id, file_url, scope="clean", agent_day=None) -> str:
+    ledger, _ = build_audit(content, filename, session_id, file_url, scope, agent_day=agent_day)
     return ledger.to_csv()
 
 
@@ -125,11 +128,11 @@ def remove_duplicates(content: bytes, filename: str, session_id: str, file_url: 
     """Drop the repeated rows (identical on every original column; the first copy stays) from the working table, keep the
     result as the session's working table, and forget the stored audit so the next one shows the removal."""
     from storage import cache_layer
-    from storage import session_cache
+    from storage import working_table
     from data_cleaning.cleaning import rule_based_clean
     from ingestion.file_reader import read_tabular_file
 
-    hit = session_cache.get(session_id, file_url)
+    hit = working_table.get(session_id, file_url)
     if hit is not None:
         base = hit.cleaned_df
     else:
@@ -146,7 +149,7 @@ def remove_duplicates(content: bytes, filename: str, session_id: str, file_url: 
     removed = int(dup.sum())
     if removed:
         new = base[~dup]                                   # index labels are kept: they are how rows are traced
-        session_cache.put(session_id, file_url, filename, content, new)
+        working_table.put(session_id, file_url, filename, content, new, "duplicates")
     al.store_drop((session_id, file_url))
     def _stats(d):
         return {"rows": int(len(d)), "columns": int(len(d.columns)), "nullValues": int(d.isna().sum().sum())}

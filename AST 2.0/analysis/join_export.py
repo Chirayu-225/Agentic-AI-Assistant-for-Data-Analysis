@@ -99,7 +99,7 @@ def export_result(session_id: str, result_id: str, kind: str) -> dict:
     if df.empty:
         return {"success": False, "error": "This result has no rows, so it cannot be used as a dataset."}
     try:
-        url = datasets.save(session_id, to_csv(df, False), f"{FILENAME}.csv", "join")
+        url = datasets.save(session_id, to_csv(df, False), f"{FILENAME}.csv", "join", df.shape)
     except (local_store.UploadTooLarge, DatabaseUnavailable) as e:
         return {"success": False, "error": str(e)}
     return {"success": True, "url": url, "filename": f"{FILENAME}.csv", "rows": len(df), "columns": df.shape[1]}

@@ -236,7 +236,7 @@ function plural(n: number, one: string, many: string) {
   return `${n.toLocaleString()} ${n === 1 ? one : many}`;
 }
 
-// One line of counts. "kept for N minutes" is said here and nowhere else in the report.
+// One line of counts. "saved as a new version" is said here and nowhere else in the report.
 export function summaryLine(s: AgentSummary): string {
   const bits: string[] = [];
   if (s.repaired) bits.push(`${plural(s.repaired, "value", "values")} repaired`);
@@ -244,7 +244,7 @@ export function summaryLine(s: AgentSummary): string {
   if (s.duplicatesRemoved) bits.push(`${plural(s.duplicatesRemoved, "duplicate", "duplicates")} removed`);
   if (s.flagColumns) bits.push(`${plural(s.flagColumns, "flag column", "flag columns")} added`);
   if (bits.length === 0) bits.push("No values changed");
-  if (s.keptMinutes) bits.push(`kept for ${s.keptMinutes} minutes`);
+  if (s.saved) bits.push("saved as a new version");
   return bits.join(" · ");
 }
 

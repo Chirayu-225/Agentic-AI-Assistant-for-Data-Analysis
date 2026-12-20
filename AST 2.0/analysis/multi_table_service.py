@@ -459,7 +459,7 @@ def run_multi_table_query(datasets: list[dict], query: str, session_id: str) -> 
 
 def _run_multi_table_query(datasets: list[dict], query: str, session_id: str, info: dict) -> dict:
     """
-    datasets: [{"alias": str, "csv_bytes": bytes, "filename": str}, ...]
+    datasets: [{"alias": str, "csv_bytes": bytes, "filename": str, "table": DataFrame or absent}, ...]
 
     Each dataset is routed individually, on its own size — a join isn't
     "small" or "large" as a whole, one table in it can be either:
@@ -515,7 +515,9 @@ def _run_multi_table_query(datasets: list[dict], query: str, session_id: str, in
 
             csv_bytes, filename = ds["csv_bytes"], ds["filename"]
 
-            if should_use_large_csv_path(csv_bytes, filename):
+            if ds.get("table") is not None:      # a dataset the user cleaned: its saved version, as everywhere else
+                dataframe_tables[alias] = schema_dfs[alias] = ds["table"]
+            elif should_use_large_csv_path(csv_bytes, filename):
                 ext = filename.lower().rsplit(".", 1)[-1] if "." in filename else "csv"
                 try:
                     with tempfile.NamedTemporaryFile(suffix=f".{ext}", delete=False) as tmp:

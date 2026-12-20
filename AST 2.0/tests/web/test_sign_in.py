@@ -60,9 +60,9 @@ def routes():
     from tests.support.website import WEB
     out = []
     for d, _, files in os.walk(os.path.join(WEB, "app", "api")):
-        if "route.ts" in files and "[" not in d:
+        if "route.ts" in files and "[..." not in d:         # [id] stands for an id that never existed
             with open(os.path.join(d, "route.ts"), encoding="utf-8") as f:
-                out += [(m, "/" + os.path.relpath(d, os.path.join(WEB, "app")).replace(os.sep, "/")) for m in
+                out += [(m, "/" + os.path.relpath(d, os.path.join(WEB, "app")).replace(os.sep, "/").replace("[id]", "00000000-0000-4000-8000-000000000000")) for m in
                         re.findall(r"export (?:async )?function (GET|POST|PUT|PATCH|DELETE)\b", f.read())]
     return sorted(out)
 
@@ -113,7 +113,7 @@ def main():
         check("no provider cookie is left over", not [c.name for c in asha.http.cookies if any(x in c.name for x in ("pkce", "state", "nonce"))], [c.name for c in asha.http.cookies])
         shown = asha.get("/api/auth/session").json()
         check("a script on the page learns only that there is a session", set(shown) == {"expires"}, shown)
-        for path, title in (("/", "Spreadsheet Analysis"), ("/datasets", "COMING SOON"), ("/history", "COMING SOON")):
+        for path, title in (("/", "Spreadsheet Analysis"), ("/datasets", "SEARCH BY NAME"), ("/history", "COMING SOON")):
             r = asha.get(path)
             check(f"{path} opens, with the account in the header", r.status_code == 200 and title in r.text and "asha@example.com" in r.text, r.status_code)
         check("signed in already: the sign-in page leads on", asha.get("/signin?callbackUrl=/history").headers.get("location", "").endswith("/history"))
@@ -282,6 +282,36 @@ def main():
                   len({(r.status_code, r.text) for r in answers}) == 1 and "no longer available" in answers[0].text, [r.text[:120] for r in answers])
         check("... and it is still there for its owner", b.post("/api/profile", json={"fileUrl": url, "filename": "a.csv"}).json()["success"] is True)
 
+        print("\n== my datasets, and both servers started again ==")
+        repeated = csv + b"North,10\n"
+        up = b.post("/api/upload", data=repeated, headers={"X-Filename": "repeats.csv", "X-File-Size": str(len(repeated))}).json()["url"]
+        mine = {"fileUrl": up, "filename": "repeats.csv"}
+        b.post("/api/profile", json=mine)
+        done = [b.post("/api/clean/duplicates", json=mine).json(), b.post("/api/clean/fill", json={**mine, "unknown": True}).json()]
+        check("cleaning it", done[0].get("success") and done[0]["removed"] == 1, done)
+        listed = lambda who, q="": who.get("/api/datasets" + q).json()
+        before = listed(b)
+        row = next((d for d in before["datasets"] if d["name"] == "repeats.csv"), {})
+        check("the list has it, with its rows and versions", row.get("rows") == 2 and row["versions"] == 2 and row["source"] == "upload" and before["total"] == 2, before)
+        trail = b.post("/api/clean/audit", json=mine).json()
+        site.restart()
+        check("after both servers were started again: still signed in, and the same list", b.signed_in and listed(b) == before, listed(b))
+        r = b.post(f"/api/datasets/{row['id']}/open").json()
+        check("open loads it without an upload", r.get("success") and r["url"] == up and r["filename"] == "repeats.csv" and r["versionNo"] == 2, r)
+        r = b.post("/api/profile", json=mine).json()
+        check("... on its current version", r.get("totalRows") == 2 and r["dataset"]["versionNo"] == 2, r.get("dataset"))
+        after = b.post("/api/clean/audit", json=mine).json()
+        [x["summary"].pop("builtAt") for x in (trail, after)]
+        check("the audit trail is the same as before", after == trail and after["summary"]["totals"]["rowsRemoved"] == 1, after)
+        check("search, through the web app", [d["name"] for d in listed(b, "?search=REPEAT")["datasets"]] == ["repeats.csv"] and listed(b, "?search=nothing+like+it")["datasets"] == [])
+        check("a new name", b.send("PATCH", f"/api/datasets/{row['id']}", json={"name": "Repeats"}).json() == {"success": True, "name": "Repeats.csv"})
+        none = "00000000-0000-4000-8000-000000000000"
+        for m, tail, body in (("GET", "", None), ("PATCH", "", {"name": "x"}), ("POST", "/open", None)):
+            two = [ben.send(m, f"/api/datasets/{i}{tail}", json=body) for i in (row["id"], none)]
+            check(f"somebody else's dataset, {m} {tail or 'itself'}: the same answer as for one that never was", two[0].text == two[1].text and two[0].json()["success"] is False, two[0].text)
+        check("... and his list does not have it", listed(ben) == {"success": True, "datasets": [], "total": 0}, listed(ben))
+        check("an address made to lead elsewhere finds nothing", b.get("/api/datasets/..%2Fme").json().get("success") is False)
+
         print("\n== where a sign-in may lead ==")
         for bad in ("https://evil.example/", "//evil.example", "/\\evil.example", "/\t/evil.example", "http://localhost:3100.evil.example/", "http://localhost:3100@evil.example",
                     "http://localhost:8888/", "javascript:alert(1)", "/api/auth/signout", "/signin"):
@@ -332,7 +362,7 @@ def main():
         check("when it is back, an open session goes on", ben.signed_in)
 
         print("\n== nothing secret leaks ==")
-        output = site.web.text() + site.backend.text()
+        output = site.output()
         ids = [opened(x, w.COOKIE_SECRET) for x in (good, copy.cookie)]
         hidden = [*stand.secrets, good, copy.cookie, *(i["sid"] for i in ids), *(i["uid"] for i in ids), "example.com", w.COOKIE_SECRET, "test-client-password"]
         check("(there is something to look for)", len(stand.secrets) > 60, len(stand.secrets))

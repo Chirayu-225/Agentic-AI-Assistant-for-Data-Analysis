@@ -7,6 +7,7 @@ import ResultDisplay from "@/components/ResultDisplay";
 import InfoCards from "@/components/InfoCards";
 import SystemCapabilities from "@/components/SystemCapabilities";
 import DatasetProfile from "@/components/DatasetProfile";
+import VersionNotice from "@/components/VersionNotice";
 import CleaningReport, { type AgentBlanks, type LiveStats } from "@/components/CleaningReport";
 import CleaningAgentReport, { type FillChoice, type ScaleChoice } from "@/components/CleaningAgentReport";
 import AutoAnalyzeReport from "@/components/AutoAnalyzeReport";
@@ -128,7 +129,8 @@ export default function CsvAnalysisTab({ file }: { file: UploadedFile | null }) 
         const profileData = (await profileRes.json()) as ProfileResponse;
         if (cancelled) return;
         setProfile(profileData);
-        setStage(profileData.success ? "awaiting-clean-consent" : "ready");
+        // A dataset that was cleaned before opens on its current version: there is nothing to review first.
+        setStage(profileData.success && !profileData.dataset ? "awaiting-clean-consent" : "ready");
       } catch (err) {
         if (cancelled) return;
         setProfile({ success: false, error: plainError(err) });
@@ -378,6 +380,7 @@ export default function CsvAnalysisTab({ file }: { file: UploadedFile | null }) 
               ▸ Profiling dataset...
             </p>
           )}
+          {profile?.dataset && <VersionNotice filename={file.filename} facts={profile.dataset} />}
           {profile && <DatasetProfile profile={profile} />}
 
           {/* The ask, explicitly — rule-based cleaning rewrites values
@@ -461,10 +464,10 @@ export default function CsvAnalysisTab({ file }: { file: UploadedFile | null }) 
 
           {file && stage === "ready" && (
             <AuditDashboard
-              key={agentReport ? "agent" : "clean"}
+              key={agentReport || profile?.dataset?.agentRan ? "agent" : "clean"}
               fileUrl={file.url}
               filename={file.filename}
-              scope={agentReport ? "agent" : "clean"}
+              scope={agentReport || profile?.dataset?.agentRan ? "agent" : "clean"}
               onDuplicatesRemoved={(r) => {
                 if (!r.removed) return;
                 applyLive(r.after, (rows, nulls) =>

@@ -1,5 +1,5 @@
 """
-fill_service.py — the "Fill missing values" button. Takes the session's working table (the agent's, if it has run;
+fill_service.py — the "Fill missing values" button. Takes the user's working table (the agent's, if it has run;
 otherwise the rule-cleaned table), fills what fill_missing.py allows, and keeps the result as the working table so the
 questions that follow use it. Deterministic, no model.
 """
@@ -16,10 +16,11 @@ def run_fill(content: bytes, filename: str, session_id: str, file_url: str, unkn
              unknown_columns=None, median: bool = False) -> dict:
     from storage import cache_layer
     from ingestion import file_reader
-    from storage import session_cache
+    from audit import audit_ledger as al
+    from storage import working_table
     from data_cleaning.cleaning import rule_based_clean
 
-    hit = session_cache.get(session_id, file_url) if session_id and file_url else None
+    hit = working_table.get(session_id, file_url)
     if hit is not None:
         base = hit.cleaned_df
     else:
@@ -34,7 +35,8 @@ def run_fill(content: bytes, filename: str, session_id: str, file_url: str, unkn
         report["total_filled"] += sum(d["count"] for d in derived)
     total = report["total_filled"]
     if total and session_id and file_url:
-        session_cache.put(session_id, file_url, filename, content, filled_df)
+        working_table.put(session_id, file_url, filename, content, filled_df, "fill")
+        al.store_drop((session_id, file_url))        # the next audit must show these changes
     inferred = sum(f["count"] for f in report["filled"] if f["method"] == "inferred")
     computed = sum(f["count"] for f in report["filled"] if f["method"] == "derived")
     medians = sum(f["count"] for f in report["filled"] if f["method"] == "median")

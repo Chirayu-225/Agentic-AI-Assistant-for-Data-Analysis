@@ -113,14 +113,16 @@ def get_pii_scan(csv_bytes: bytes, filename: str) -> dict:
     if report is None:
         return {"success": False, "error": "The personal-data check could not run on this file."}
     return {"success": True, "filename": filename, "piiReport": report,
+            "totalRows": None if sampled else len(df), "totalColumns": len(df.columns),
             "sampledRows": len(df) if sampled else None}
 
 
-def get_profile(csv_bytes: bytes, filename: str, preview_rows: int = 10) -> dict:
+def get_profile(csv_bytes: bytes, filename: str, preview_rows: int = 10, table: pd.DataFrame | None = None) -> dict:
     """Raw, pre-cleaning profile — matches what a user should see the
-    instant a file finishes uploading, before anything has been altered."""
+    instant a file finishes uploading, before anything has been altered.
+    `table` is the saved version of a dataset that was cleaned before: then that is what the user sees."""
     try:
-        df = _read_csv(csv_bytes, filename)
+        df = table if table is not None else _read_csv(csv_bytes, filename)
     except Exception as e:
         print(f"[profile-service] could not read file: {type(e).__name__}: {e}", flush=True)
         return {"success": False, "error": UNREADABLE_FILE_ERROR}

@@ -111,6 +111,7 @@ AST 2.0/data/users/<user id>/uploads/<content id>.bin
 
 - File ids stay `local://<content id>` but are resolved **inside the signed-in user's folder**, so another user's id finds nothing. Two users with the same file have two copies; deleting one never affects the other.
 - The 24-hour expiry is removed. `data/` is added to `.gitignore`.
+- **Version 1 of a dataset is the uploaded file itself** (`uploads/<content id>.bin`), recorded when it is first read and its rows are known. Only what cleaning makes is a Parquet file. Two datasets of one user with the same file under two names share that upload, so deleting one of them must leave the file while the other exists (step 10).
 - **One Chroma folder per user**, because only removing the folder really erases the text. Deleting a single document rebuilds that user's folder from the remaining collections. A few open clients are kept and the oldest is closed.
 - Files are written under a temporary name, renamed, and only then recorded. A start-up sweep removes unrecorded files. The recorded SHA-256 shows if a file was altered.
 - A backup needs both the database and `data/`.

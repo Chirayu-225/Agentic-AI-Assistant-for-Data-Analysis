@@ -12,10 +12,10 @@ def run_scale_fix(content: bytes, filename: str, session_id: str, file_url: str,
     from audit import audit_ledger as al
     from storage import cache_layer
     from ingestion import file_reader
-    from storage import session_cache
+    from storage import working_table
     from data_cleaning.cleaning import rule_based_clean
 
-    hit = session_cache.get(session_id, file_url) if session_id and file_url else None
+    hit = working_table.get(session_id, file_url)
     if hit is not None:
         base = hit.cleaned_df
     else:
@@ -24,7 +24,7 @@ def run_scale_fix(content: bytes, filename: str, session_id: str, file_url: str,
     new, done = apply_scale_fix(base, [str(c) for c in columns][:50])
     total = sum(d["count"] for d in done)
     if total and session_id and file_url:
-        session_cache.put(session_id, file_url, filename, content, new)
+        working_table.put(session_id, file_url, filename, content, new, "scale")
         al.store_drop((session_id, file_url))        # the next audit must show these changes
     if total:
         parts = ", ".join(f"{d['count']:,} in '{d['column']}'" for d in done)
