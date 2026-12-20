@@ -861,6 +861,17 @@ export interface TableRelationships {
   nameOnly?: { a: string; b: string; column: string }[]; // shared key name, but no values match
 }
 
+/** What a join did to the rows (analysis/join_check.py): facts worked out by code, with no model. */
+export interface JoinCheckReport {
+  tables: { table: string; rows: number | null }[]; // null: a very large file, not counted
+  resultRows: number;
+  showing: string | null; // e.g. "Showing the first 5 of 37 rows."; null when every row is shown
+  warnings: string[];
+  notes: string[]; // what could not be checked, and why
+  columns: { column: string; empty: number; distinct: number }[];
+  recount: { status: "matched" | "mismatch" | "not_covered"; text: string };
+}
+
 export interface MultiTableQueryResponse {
   success: boolean;
   reasoning?: string;
@@ -871,6 +882,7 @@ export interface MultiTableQueryResponse {
   resultType?: "table";
   resultData?: Record<string, unknown>[];
   rowCount?: number;
+  joinCheck?: JoinCheckReport;
   columns?: string[];
   error?: string;
   errorDetail?: string; // the query's own technical error; shown only in the code panel the user opens

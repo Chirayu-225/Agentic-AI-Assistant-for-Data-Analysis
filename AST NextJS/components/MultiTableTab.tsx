@@ -6,6 +6,7 @@ import type { UploadedFile } from "@/components/FileUpload";
 import DataSourcePicker, { ImportedDataset } from "@/components/DataSourcePicker";
 import { TableResult } from "@/components/ResultDisplay";
 import ShowWork from "@/components/ShowWork";
+import JoinCheck from "@/components/JoinCheck";
 import FallbackNotice from "@/components/FallbackNotice";
 import { getOrCreateSessionId } from "@/lib/sessionId";
 import { TablePiiNotice } from "@/components/PiiNotice";
@@ -327,9 +328,10 @@ export default function MultiTableTab() {
           )}
           <RelationshipMap rel={result.relationships} notes={result.notes} />
           <p className="font-mono text-[13px] text-muted tracking-widest mb-3">
-            {result.rowCount} ROW(S)
+            {result.joinCheck?.showing ?? `${(result.rowCount ?? 0).toLocaleString()} ROW(S)`}
           </p>
           <TableResult data={result.resultData} />
+          <JoinCheck check={result.joinCheck} />
           <ShowWork code={result.code} language="sql" method="generated_sql" />
         </div>
       )}

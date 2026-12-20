@@ -375,6 +375,39 @@ def _parse_sql_response(raw: str) -> tuple[str, str]:
     return reasoning, code
 
 
+COUNT_TIMEOUT_S = 15
+
+
+def _full_row_count(query, dataframe_tables: dict, file_tables: dict, rows: int) -> int | None:
+    """How many rows the query has without its LIMIT, or None when that cannot be known cheaply. It is the model's own
+    SQL, so it is counted in the sandbox too; a very large file is not read a second time for it."""
+    from analysis import join_check
+    from execution.sandbox_limits import run_multi_table_mixed_sql_sandboxed, DEFAULT_MEMORY_MB
+    from llm import resilience
+    if file_tables or not join_check.needs_total(query, rows) or resilience.remaining() < COUNT_TIMEOUT_S + 5:
+        return None
+    sql = query.without_limit()
+    if not sql:
+        return None
+    counting = "SELECT count(*) AS n FROM (" + sql + ") AS whole_result"
+    out = run_multi_table_mixed_sql_sandboxed(f"result = con.sql({counting!r}).df()", dataframe_tables, {},
+                                              timeout_seconds=COUNT_TIMEOUT_S, memory_mb=DEFAULT_MEMORY_MB)
+    return int(out.value.iloc[0, 0]) if out.success and isinstance(out.value, pd.DataFrame) else None
+
+
+def _examine_result(code: str, frames: dict, dataframe_tables: dict, file_tables: dict, result: pd.DataFrame, shown: int) -> dict:
+    """What the page shows about the result besides its rows (join_check.py). It never costs the user the answer: if it
+    fails, the answer is shown without it."""
+    from analysis import join_check, sql_reader
+    try:
+        query = sql_reader.read_query(code)
+        total = _full_row_count(query, dataframe_tables, file_tables, len(result))
+        return {"joinCheck": join_check.build_check(query, frames, set(file_tables), result, shown, total)}
+    except Exception as e:
+        print(f"[multi-table] the result check failed: {type(e).__name__}: {e}", flush=True)
+        return {}
+
+
 def run_multi_table_query(datasets: list[dict], query: str, session_id: str) -> dict:
     """Skips byte-identical duplicate uploads, runs the query, and attaches
     the relationship map (which tables link, which don't) plus any notes
@@ -584,6 +617,7 @@ def _run_multi_table_query(datasets: list[dict], query: str, session_id: str, in
                 "totalRowCount": total_rows,
                 "truncated": truncated,
                 "columns": list(sbr.value.columns),
+                **_examine_result(code, schema_dfs, dataframe_tables, file_tables, sbr.value, len(records)),
             }
         except UserFacingError as e:
             return {"success": False, "error": str(e)}

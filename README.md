@@ -13,7 +13,7 @@ Ask plain-English questions about a spreadsheet and get numbers you can check. T
 
 | | |
 |---|---|
-| Automated test modules | **109**, all offline (no network, no API key) |
+| Automated test modules | **111**, all offline (no network, no API key) |
 | Eval gate | **56** hand-checked questions over 4 datasets: 56 correct, **0 wrong answers shown as verified** |
 | Adversarial suite | **91** attack checks: query-plan, sandbox, prompt injection, hijacked model, cross-session, resource |
 | Double computation | **10 of 10** injected engine faults caught; no false alarms over **2,500** random plans |
@@ -87,7 +87,7 @@ The system was designed hazard-first: name what must never happen, state the rul
 4. **Guards on the plan** — group columns are always included in grouped results, and a question that says "excluding" / "except" / "without" is never called cross-checked if the plan has no filter.
 5. **Python fallback** — questions the plan language cannot express go to model-written pandas code run in the sandbox. Those answers are labelled *"Computed by AI-written pandas code, run in the sandbox"* and are never called cross-checked.
 
-Every calculated spreadsheet answer has a **"How this was computed"** panel with the SQL or code that ran, headed by how it was produced: a validated query plan (DuckDB SQL), AI-written code run in the sandbox, or fixed built-in code with no model. Documents and Join Datasets answers are beta and are not cross-checked.
+Every calculated spreadsheet answer has a **"How this was computed"** panel with the SQL or code that ran, headed by how it was produced: a validated query plan (DuckDB SQL), AI-written code run in the sandbox, or fixed built-in code with no model. Documents and Join Datasets answers are beta and are not cross-checked; only the row count of a pure join is recounted independently.
 
 ### When there is nothing to calculate
 
@@ -133,6 +133,8 @@ Every calculated spreadsheet answer has a **"How this was computed"** panel with
 
 ### Join datasets (beta)
 - Upload two or more files, give each an alias, and ask one question across them. Answered with real SQL joins in DuckDB inside the sandbox.
+- **Join check** under every result, worked out by code: rows in each table and in the result, keys that repeat and multiply rows, rows with no match, empty keys, a total that counts a repeated value more than once, and empty and distinct values per column. When the query has a `LIMIT`, the page says so and gives the real total if it can be counted without reading a very large file again.
+- **Independent recount, for one kind of query only.** A *pure join* (whole tables joined on equal columns; nothing grouped, totalled, filtered, limited, de-duplicated or calculated; no nested query; no file over 50 MB) is joined a second time in pandas, and the row count and one key total are compared: *"Row count matched an independent recount"*, or a mismatch warning. Every other query keeps the BETA label and says why it was not cross-checked.
 
 ### Security and operations
 - **Sandbox** for model-written code: an AST check refuses `import`, dunder access and dangerous attributes (including names built at runtime); pandas, NumPy, Plotly and DuckDB objects are reached only through attribute-allowlist proxies; the worker runs with a reduced environment (no API keys), an OS-enforced memory cap (Windows Job Object, Unix `RLIMIT_AS`) and a timeout; results come back over a strict JSON/Parquet/NumPy codec, never pickle.
@@ -275,7 +277,7 @@ Web app (`AST NextJS\.env.local`): `PYTHON_SERVICE_URL`, `PYTHON_SERVICE_SECRET`
 From `AST 2.0` with the virtual environment active:
 
 ```bat
-python run_tests.py                          :: all 109 test modules, offline
+python run_tests.py                          :: all 111 test modules, offline
 python run_tests.py storage llm              :: only modules whose name contains these words
 python -m tests.security.test_adversarial_suite
 python -m evaluation.eval_gate               :: release gate (replays recorded model answers)
