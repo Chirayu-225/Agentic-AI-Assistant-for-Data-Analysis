@@ -54,7 +54,7 @@ export async function checkAccess(cookieValue: string | undefined): Promise<{ er
   const mode = gateMode();
   if (mode === "off") return null;
   if (mode === "misconfigured") {
-    return { error: "Access is locked: ACCESS_CODE is not configured on the server.", status: 503 };
+    return { error: "Access is locked: no access code has been set up for this app yet.", status: 503 };
   }
   const expected = await tokenFor(configuredAccessCode());
   if (cookieValue && safeEqual(cookieValue, expected)) return null;

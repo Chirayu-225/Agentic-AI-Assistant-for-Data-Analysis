@@ -1,7 +1,7 @@
 """A scripted fake of an OpenAI-style /chat/completions endpoint, for tests of the fallback provider.
 
 Each request gets the next scripted reply (status, headers, body); when the script runs out, the last reply
-repeats. Binds to an ephemeral port on 127.0.0.1, so it never touches a real service or the ports other projects use.
+repeats. Set `responder` (prompt -> reply) to answer by what was asked instead. Binds to an ephemeral port on 127.0.0.1, so it never touches a real service or the ports other projects use.
 """
 from __future__ import annotations
 
@@ -30,6 +30,7 @@ class ScriptedServer:
         self.script: list[tuple] = []
         self.requests: list[dict] = []
         self.delay = 0.0
+        self.responder = None
         self._wake = threading.Event()
         owner = self
 
@@ -44,7 +45,11 @@ class ScriptedServer:
                 owner.requests.append({"path": self.path, "model": body.get("model"), "has_auth": bool(self.headers.get("Authorization"))})
                 if owner.delay:
                     owner._wake.wait(owner.delay)
-                status, headers, payload = owner.script[min(n, len(owner.script) - 1)] if owner.script else ok()
+                if owner.responder:
+                    reply = owner.responder(body["messages"][0]["content"])
+                else:
+                    reply = owner.script[min(n, len(owner.script) - 1)] if owner.script else ok()
+                status, headers, payload = reply
                 data = json.dumps(payload).encode()
                 try:
                     self.send_response(status)

@@ -39,7 +39,7 @@ function clientIp(request: NextRequest): string {
 export async function POST(request: NextRequest) {
   if (gateMode() === "off") return NextResponse.json({ success: true });
   if (gateMode() === "misconfigured") {
-    return NextResponse.json({ success: false, error: "ACCESS_CODE is not configured." }, { status: 503 });
+    return NextResponse.json({ success: false, error: "Access is locked: no access code has been set up for this app yet." }, { status: 503 });
   }
 
   const ip = clientIp(request);

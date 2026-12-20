@@ -22,6 +22,18 @@ bug in an earlier version of this file, caught by test_rag_service.py.)
 
 from __future__ import annotations
 
+from llm.resilience import UserFacingError
+
+NOT_FOUND = "This document is no longer available. Please upload it again."
+
+
+def _failed(what: str, exc: Exception) -> dict:
+    """An error written for the user is passed on as it is; any other goes to the server log only."""
+    if isinstance(exc, UserFacingError):
+        return {"success": False, "error": str(exc)}
+    print(f"[rag] {what}: {type(exc).__name__}: {exc}", flush=True)
+    return {"success": False, "error": f"{what}. Please try again."}
+
 
 def index_document(file_bytes: bytes, filename: str, session_id: str) -> dict:
     """
@@ -35,10 +47,7 @@ def index_document(file_bytes: bytes, filename: str, session_id: str) -> dict:
         if not all_deps_ok():
             return {
                 "success": False,
-                "error": (
-                    "Document intelligence dependencies (chromadb / "
-                    "sentence-transformers) are not installed on the server."
-                ),
+                "error": "Document questions are not set up on this server.",
             }
 
         meta = _index_document(file_bytes, filename, namespace=session_id)
@@ -48,7 +57,7 @@ def index_document(file_bytes: bytes, filename: str, session_id: str) -> dict:
         # not a server bug.
         return {"success": False, "error": str(e)}
     except Exception as e:
-        return {"success": False, "error": f"Indexing failed: {e}"}
+        return _failed("This document could not be indexed", e)
 
 
 def answer_question(doc_id: str, query: str, doc_name: str) -> dict:
@@ -59,15 +68,13 @@ def answer_question(doc_id: str, query: str, doc_name: str) -> dict:
         out = rag_answer_with_sources(doc_id, query, doc_name)
         return {"success": True, "answer": out["answer"], "sources": out["sources"]}
     except KeyError:
-        # get_collection() raises this when doc_id doesn't exist — most
-        # often means the document needs re-indexing (e.g. server restarted
-        # since ChromaDB here is in-memory, not persisted to disk).
+        # get_collection() raises this when doc_id doesn't exist: the index was removed or never finished.
         return {
             "success": False,
-            "error": "Document not found — it may need to be re-uploaded (the index doesn't persist across server restarts).",
+            "error": NOT_FOUND,
         }
     except Exception as e:
-        return {"success": False, "error": f"Question answering failed: {e}"}
+        return _failed("This question could not be answered", e)
 
 
 def get_insights(doc_id: str, doc_name: str) -> dict:
@@ -81,7 +88,7 @@ def get_insights(doc_id: str, doc_name: str) -> dict:
     except KeyError:
         return {
             "success": False,
-            "error": "Document not found — it may need to be re-uploaded (the index doesn't persist across server restarts).",
+            "error": NOT_FOUND,
         }
     except Exception as e:
-        return {"success": False, "error": f"Insight extraction failed: {e}"}
+        return _failed("The key insights could not be written", e)

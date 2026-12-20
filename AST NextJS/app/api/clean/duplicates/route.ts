@@ -4,16 +4,16 @@
  */
 
 import { NextRequest, NextResponse } from "next/server";
-import { removeDuplicates, upstreamErrorResponse } from "@/lib/pythonClient";
+import { removeDuplicates, upstreamErrorResponse, INCOMPLETE_REQUEST } from "@/lib/pythonClient";
 
 export async function POST(request: NextRequest) {
   const body = await request.json().catch(() => null);
   if (!body || typeof body !== "object") {
-    return NextResponse.json({ error: "Invalid request body" }, { status: 400 });
+    return NextResponse.json({ error: INCOMPLETE_REQUEST }, { status: 400 });
   }
   const { fileUrl, filename, sessionId } = body as Record<string, unknown>;
   if (typeof fileUrl !== "string" || typeof filename !== "string" || typeof sessionId !== "string") {
-    return NextResponse.json({ error: "fileUrl, filename, and sessionId are all required strings" }, { status: 400 });
+    return NextResponse.json({ error: INCOMPLETE_REQUEST }, { status: 400 });
   }
   try {
     return NextResponse.json(await removeDuplicates({ fileUrl, filename, sessionId }));

@@ -301,6 +301,9 @@ Rules:
   comparison across categories, line for trend over time, scatter for a
   relationship between two numeric columns.
 - Do not propose two charts that show essentially the same comparison.
+- Colour must mean something: plan one neutral colour for all bars or points.
+  Highlight a bar only when the insight is about that bar; then the SPEC says
+  which one to highlight and the TITLE says why.
 """
 
 

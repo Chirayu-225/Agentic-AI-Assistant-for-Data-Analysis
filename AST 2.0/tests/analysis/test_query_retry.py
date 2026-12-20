@@ -44,7 +44,9 @@ def main():
 
     prompts = stub(["result = df.nope.sum()", "result = df.still_nope.sum()"])
     r = run_analysis_from_cleaned_df(DF, Q, "t2")
-    check("two failures give a clean error, not a crash", r.get("success") is False and "first attempt" in (r.get("error") or ""), str(r)[:200])
+    check("two failures give a clean error, not a crash", r.get("success") is False and "first attempt" in (r.get("errorDetail") or ""), str(r)[:200])
+    check("... in plain words, with the technical error kept for the code panel",
+          "could not be completed" in r["error"] and "first attempt" not in r["error"], r["error"])
 
     prompts = stub(["result = int(df['pts'].sum())"])
     r = run_analysis_from_cleaned_df(DF, Q, "t3")

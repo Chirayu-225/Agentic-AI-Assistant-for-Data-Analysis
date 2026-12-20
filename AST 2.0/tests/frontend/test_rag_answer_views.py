@@ -69,6 +69,7 @@ process.stdout.write(JSON.stringify({
   missing: show("- **Key details:** something [Passage 9]"),
   evilList: show("Lead " + evil + "\n- **" + evil + ":** " + evil + " [Passage 1]"),
   evilPlain: show(evil),
+  masked: show("Write to [REDACTED_EMAIL] [Passage 1]") + show("# Contact\n\ncall [REDACTED_INDIAN_MOBILE]"),
   insights: show("- **Cost risk:** one supplier, so renegotiate [Passage 2]", { kind: "insights" }),
 }));
 """
@@ -140,6 +141,9 @@ def main():
         h = o[name]
         check(f"{name}: HTML and script are shown as text, not markup",
               "<script" not in h and "<img" not in h and "&lt;script&gt;" in h and "&lt;img" in h, h[:300])
+
+    check("masked personal data is shown in words, not as a code", "[email hidden]" in o["masked"]
+          and "[mobile number hidden]" in o["masked"] and "REDACTED" not in o["masked"], o["masked"][:400])
 
     i = answer_part(o["insights"])
     check("insights: the same bullet list and chips", "KEY INSIGHTS" in i and "<ul" in i and ">Cost risk: </strong>" in i

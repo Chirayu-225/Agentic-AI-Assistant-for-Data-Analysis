@@ -10,10 +10,10 @@ export const dynamic = "force-dynamic";
 
 export async function GET() {
   const base = process.env.PYTHON_SERVICE_URL?.replace(/\/+$/, "");
-  if (!base) return NextResponse.json({ online: false, reason: "PYTHON_SERVICE_URL not set" });
+  if (!base) return NextResponse.json({ online: false, reason: "the analysis service address is not set up" });
   try {
     const res = await fetch(`${base}/health`, { cache: "no-store", signal: AbortSignal.timeout(4000) });
-    if (!res.ok) return NextResponse.json({ online: false, reason: `backend returned ${res.status}` });
+    if (!res.ok) return NextResponse.json({ online: false, reason: "the analysis service answered with an error" });
     const data = (await res.json()) as {
       models?: { code?: string; chat?: string };
       fallbackConfigured?: boolean;
@@ -21,6 +21,6 @@ export async function GET() {
     };
     return NextResponse.json({ online: true, models: data.models ?? null, fallbackConfigured: data.fallbackConfigured ?? false, sandboxMemoryCap: data.sandboxMemoryCap ?? null });
   } catch {
-    return NextResponse.json({ online: false, reason: "backend unreachable" });
+    return NextResponse.json({ online: false, reason: "the analysis service could not be reached" });
   }
 }

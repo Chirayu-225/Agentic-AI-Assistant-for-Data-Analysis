@@ -138,7 +138,7 @@ def _model_request(fn, kind: str = "default"):
     clear message instead of the generic "Something went wrong"."""
     try:
         return resilience.run_with_deadline(fn, kind)
-    except (resilience.DeadlineExceeded, resilience.ProviderUnavailable, llm_provider.DailyLimitReached) as e:
+    except resilience.UserFacingError as e:
         return {"success": False, "error": str(e)}
 
 
@@ -356,16 +356,14 @@ def _check_secret(x_service_secret: str = Header(default="")) -> None:
         # Fail loudly rather than silently accepting every request —
         # a missing secret on THIS side is a misconfiguration, not "open by
         # default".
-        raise HTTPException(
-            status_code=500,
-            detail="PYTHON_SERVICE_SECRET is not configured on the server.",
-        )
+        print("[api] refused: PYTHON_SERVICE_SECRET is not configured", flush=True)
+        raise HTTPException(status_code=500, detail="The analysis service is not set up correctly.")
     # Constant-time comparison: a plain != leaks, via response timing,
     # how many leading characters of a guess were right.
     if not hmac.compare_digest(x_service_secret.encode("utf-8"), SERVICE_SECRET.encode("utf-8")):
         audit_log.record("auth_failure", reason="bad_or_missing_secret")
         print(f"[api] auth rejected: {'wrong' if x_service_secret else 'missing'} service secret", flush=True)
-        raise HTTPException(status_code=401, detail="Invalid or missing service secret.")
+        raise HTTPException(status_code=401, detail="The web app and the analysis service are not set up to work together.")
 
 
 def _limit(group: str, key: str, session_id: str | None = None, filename: str | None = None) -> None:
@@ -869,7 +867,7 @@ def multi_table_query(req: MultiTableQueryRequest, x_service_secret: str = Heade
     _limit("medium", req.sessionId, req.sessionId, "multi-table")
 
     if len(req.datasets) < 2:
-        return {"success": False, "error": "At least 2 datasets are needed for a multi-table query."}
+        return {"success": False, "error": "Add at least 2 datasets to ask a question across them."}
 
     datasets = []
     for ds in req.datasets:

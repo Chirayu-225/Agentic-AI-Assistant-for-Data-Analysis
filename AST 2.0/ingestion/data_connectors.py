@@ -295,7 +295,7 @@ def fetch_mysql(params: dict, *, connect: Any = None):
         try:
             import pymysql  # type: ignore
         except ImportError:
-            raise ConnectorError("MySQL support is not installed on the server (pip install pymysql).") from None
+            raise ConnectorError("MySQL connections are not set up on this server.") from None
         connect = pymysql.connect
         errors: tuple = (pymysql.MySQLError, OSError)
     else:
@@ -461,7 +461,7 @@ def fetch_postgres(params: dict, *, connect: Any = None):
         try:
             import psycopg  # type: ignore
         except ImportError:
-            raise ConnectorError("PostgreSQL support is not installed on the server (pip install \"psycopg[binary]\").") from None
+            raise ConnectorError("PostgreSQL connections are not set up on this server.") from None
         connect = psycopg.connect
         errors: tuple = (psycopg.Error, OSError)
     else:
@@ -581,7 +581,8 @@ def _api_error(resp: Any) -> ConnectorError:
     except Exception:  # noqa: BLE001
         pass
     if reason in ("keyInvalid", "badRequest") or resp.status_code == 400:
-        return ConnectorError("Google rejected the server's GOOGLE_API_KEY. Check the key in the backend's .env.")
+        print("[connectors] Google rejected GOOGLE_API_KEY; check it in the backend's .env", flush=True)
+        return ConnectorError("Google did not accept this app's Google Drive access key. Ask whoever runs the app to check it.")
     if reason in ("accessNotConfigured", "API_KEY_SERVICE_BLOCKED", "ipRefererBlocked"):
         return ConnectorError("The Google Drive API is not enabled for the server's API key. Enable it in Google Cloud "
                               "(APIs & Services -> Google Drive API) and try again.")

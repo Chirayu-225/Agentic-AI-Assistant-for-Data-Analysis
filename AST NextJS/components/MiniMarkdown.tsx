@@ -1,5 +1,6 @@
 "use client";
 
+import { showHidden } from "@/lib/hiddenValues";
 import { parseMiniMarkdown, type Inline } from "@/lib/miniMarkdown";
 
 function Runs({ inline }: { inline: Inline[] }) {
@@ -22,7 +23,7 @@ function Runs({ inline }: { inline: Inline[] }) {
  * headings as real elements (see lib/miniMarkdown.ts). Text only — no raw
  * HTML is ever injected, so answer text can't add markup to the page. */
 export default function MiniMarkdown({ text, className = "" }: { text: string; className?: string }) {
-  const blocks = parseMiniMarkdown(text);
+  const blocks = parseMiniMarkdown(showHidden(text));
   return (
     <div className={`flex flex-col gap-2 ${className}`}>
       {blocks.map((b, i) => {

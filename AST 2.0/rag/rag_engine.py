@@ -119,14 +119,17 @@ def parse_document(file_bytes: bytes, filename: str) -> str:
 
         result = run_with_timeout(parse_pdf, args=(file_bytes,))
         if not result.success:
-            raise ValueError(result.error)
+            if result.timed_out:
+                raise ValueError(result.error)
+            print(f"[rag] could not read {filename!r}: {result.error}", flush=True)
+            raise ValueError("This PDF could not be read. It may be damaged or protected with a password.")
         return result.value
     elif ext == ".docx":
         return parse_docx(file_bytes)
     elif ext in (".txt", ".md", ".rst", ".log", ".csv"):
         return parse_txt(file_bytes)
     else:
-        raise ValueError(f"Unsupported file type: {ext}. Supported: PDF, DOCX, TXT, MD")
+        raise ValueError(f"Unsupported file type: {ext or 'no extension'}. Use a PDF, DOCX, TXT or MD file.")
 
 
 # ─────────────────────────────────────────────────────────────────────────────

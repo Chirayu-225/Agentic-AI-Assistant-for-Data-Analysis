@@ -62,11 +62,16 @@ def set_clock(fn: Callable[[], float]) -> None:
     _clock = fn
 
 
-class DeadlineExceeded(RuntimeError):
+class UserFacingError(RuntimeError):
+    """str(e) is one plain sentence written for the user. Services return it as it is, with nothing added;
+    any other exception is logged and replaced by their own plain message."""
+
+
+class DeadlineExceeded(UserFacingError):
     """The request's time budget is spent."""
 
 
-class ProviderUnavailable(RuntimeError):
+class ProviderUnavailable(UserFacingError):
     """The provider's circuit is open and there is no fallback."""
 
 
@@ -81,6 +86,7 @@ class CircuitBreaker:
         self._open_until: Optional[float] = None
         self._trial_in_flight = False
         self.opened_total = 0
+        self.reason: Optional[str] = None      # what the last failure was, so a skipped call can still name the cause
 
     def state(self) -> str:
         with self._lock:
@@ -100,11 +106,12 @@ class CircuitBreaker:
 
     def record_success(self) -> None:
         with self._lock:
-            self._failures, self._open_until, self._trial_in_flight = 0, None, False
+            self._failures, self._open_until, self._trial_in_flight, self.reason = 0, None, False, None
 
-    def record_failure(self, cooldown: Optional[float] = None) -> None:
+    def record_failure(self, cooldown: Optional[float] = None, reason: Optional[str] = None) -> None:
         """`cooldown` set = open immediately for that long (a quota that will not clear soon)."""
         with self._lock:
+            self.reason = reason
             was_trial = self._trial_in_flight
             self._trial_in_flight = False
             self._failures += 1

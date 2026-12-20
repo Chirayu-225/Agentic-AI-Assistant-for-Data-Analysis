@@ -23,6 +23,7 @@ import type {
 } from "@/lib/pythonClient";
 import { formatNoteItems } from "@/lib/formatNotes";
 import { getOrCreateSessionId } from "@/lib/sessionId";
+import { plainError } from "@/lib/plainError";
 
 const STEPS = [
   { number: "01", label: "INGEST", description: "Upload a file, or connect Google Drive, PostgreSQL or MySQL, in the sidebar" },
@@ -131,7 +132,7 @@ export default function CsvAnalysisTab({ file }: { file: UploadedFile | null }) 
         setStage(profileData.success ? "awaiting-clean-consent" : "ready");
       } catch (err) {
         if (cancelled) return;
-        setProfile({ success: false, error: (err as Error).message });
+        setProfile({ success: false, error: plainError(err) });
         setStage("ready");
       }
     }
@@ -183,7 +184,7 @@ export default function CsvAnalysisTab({ file }: { file: UploadedFile | null }) 
       const cleanData = (await cleanRes.json()) as CleanResponse;
       setCleaning(cleanData);
     } catch (err) {
-      setCleaning({ success: false, error: (err as Error).message });
+      setCleaning({ success: false, error: plainError(err) });
     } finally {
       setStage("ready");
     }
@@ -239,7 +240,7 @@ export default function CsvAnalysisTab({ file }: { file: UploadedFile | null }) 
       const data = (await res.json()) as CleanAgentResponse;
       setAgentReport(data);
     } catch (err) {
-      setAgentReport({ success: false, error: (err as Error).message });
+      setAgentReport({ success: false, error: plainError(err) });
     } finally {
       setAgentState("done");
     }
@@ -321,7 +322,7 @@ export default function CsvAnalysisTab({ file }: { file: UploadedFile | null }) 
       const data = (await res.json()) as AutoAnalyzeResponse;
       setAutoAnalyzeReport(data);
     } catch (err) {
-      setAutoAnalyzeReport({ success: false, error: (err as Error).message });
+      setAutoAnalyzeReport({ success: false, error: plainError(err) });
     } finally {
       setAutoAnalyzeState("done");
     }
@@ -350,7 +351,7 @@ export default function CsvAnalysisTab({ file }: { file: UploadedFile | null }) 
         success: false,
         resultType: "error",
         resultData: null,
-        error: (err as Error).message,
+        error: plainError(err),
       });
     } finally {
       setQuerying(false);

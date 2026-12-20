@@ -4,6 +4,7 @@ import { useId, useState } from "react";
 import type { RagSource } from "@/lib/pythonClient";
 import MiniMarkdown from "@/components/MiniMarkdown";
 import FallbackNotice from "@/components/FallbackNotice";
+import { showHidden } from "@/lib/hiddenValues";
 import { parseRagAnswer, type Cited, type RagAnswer } from "@/lib/ragAnswer";
 
 interface RagResultDisplayProps {
@@ -118,7 +119,7 @@ export default function RagResultDisplay({ kind, text, error, sources, fallbackU
     );
   }
 
-  const list = sources ?? [];
+  const list = (sources ?? []).map((s) => ({ ...s, text: showHidden(s.text) }));
   const idFor = (n: number) => `source-${uid}-${n}`;
   const onOpen = (n: number) => {
     setActive(n);
@@ -127,7 +128,7 @@ export default function RagResultDisplay({ kind, text, error, sources, fallbackU
     el.open = true;
     el.scrollIntoView({ behavior: "smooth", block: "nearest" });
   };
-  const parsed = parseRagAnswer(text);
+  const parsed = parseRagAnswer(showHidden(text));
 
   return (
     <div className="border border-border rounded-lg p-6 bg-panel">

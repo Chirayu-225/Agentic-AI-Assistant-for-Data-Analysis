@@ -57,6 +57,8 @@ import re
 import numpy as np
 import pandas as pd
 
+from llm.resilience import UserFacingError
+
 
 def _json_safe(value):
     if isinstance(value, np.integer):
@@ -73,6 +75,8 @@ def _json_safe(value):
 
 
 def _records(df: pd.DataFrame) -> list[dict]:
+    from ingestion.date_display import show_plain_dates
+    df = show_plain_dates(df)
     df = df.where(pd.notnull(df), None)
     return [{k: _json_safe(v) for k, v in row.items()} for row in df.to_dict(orient="records")]
 
@@ -542,7 +546,7 @@ def _run_cleaning_agent(
         if not code:
             return {
                 "success": False,
-                "error": "The agent diagnosed defects but did not return usable fix code — try again.",
+                "error": "The agent found problems but could not write a usable fix. Please try again.",
                 "ruleLog": rule_log,
                 "defects": defects,
             }
@@ -580,7 +584,7 @@ def _run_cleaning_agent(
         if not isinstance(df_final, pd.DataFrame):
             return {
                 "success": False,
-                "error": "Agent's fix code did not return a table (DataFrame) — try again.",
+                "error": "The suggested fix did not produce a table, so it was not used. Please try again.",
                 "ruleLog": rule_log,
                 "defects": defects,
                 "reasoning": reasoning_lines,
@@ -619,6 +623,8 @@ def _run_cleaning_agent(
         except Exception:
             _log_detail("scale review failed", __import__("traceback").format_exc())
         return response
+    except UserFacingError as e:
+        return {"success": False, "error": str(e)}      # no model could answer: the sentence names the real cause
     except Exception:
         import traceback
         _log_detail("agent failed", traceback.format_exc())

@@ -27,7 +27,10 @@ FALLBACK (optional): any OpenAI-compatible /chat/completions endpoint.
     GEMINI_BASE_URL. Explicit FALLBACK_* settings win over the preset.
 
 RESILIENCE (llm/resilience.py): a circuit breaker per provider skips one that
-keeps failing, and every call respects the request's deadline.
+keeps failing, and every call respects the request's deadline. The Groq
+client's own hidden retries are off: each of its 3 attempts would get the full
+timeout again, so a hung server could hold a request for 3x its deadline.
+_groq_request retries instead, and only while the request has time left.
 
 DAILY CAP: LLM_DAILY_CALL_LIMIT (default 400) caps real model calls per
 UTC day across ALL users, so a public demo can pause but can never drain
@@ -116,8 +119,34 @@ def _get_client():
             "(see .env.example). Get a key at https://console.groq.com"
         )
     from groq import Groq
-    _client = Groq(api_key=api_key)
+    _client = Groq(api_key=api_key, max_retries=0)   # retries are ours, see _groq_request
     return _client
+
+
+_GROQ_RETRIES = 2
+
+
+def _groq_transient(exc: Exception) -> bool:
+    """A short outage worth another try. A timeout is not: the time it took is gone, and the backup needs the rest."""
+    if "timeout" in type(exc).__name__.lower():
+        return False
+    return getattr(exc, "status_code", None) in (500, 502, 503, 504) or type(exc).__name__ == "APIConnectionError"
+
+
+def _groq_request(client, **kwargs):
+    """One completion, with at most _GROQ_RETRIES retries. Every attempt gets only the time the request has left,
+    and none is started that could not finish inside it."""
+    attempt = 0
+    while True:
+        try:
+            return client.chat.completions.create(timeout=resilience.call_timeout(90), **kwargs)
+        except Exception as exc:
+            wait = 0.5 * 2 ** attempt + random.uniform(0.0, 0.25)
+            if attempt >= _GROQ_RETRIES or not _groq_transient(exc) or wait + 1.0 >= resilience.remaining():
+                raise
+            attempt += 1
+            print(f"[llm] Groq: {type(exc).__name__}; retry {attempt}/{_GROQ_RETRIES} in {wait:.1f}s", flush=True)
+            time.sleep(wait)
 
 
 def _call_groq(prompt: str, temperature: float, model: str, max_tokens: int) -> str:
@@ -129,12 +158,12 @@ def _call_groq(prompt: str, temperature: float, model: str, max_tokens: int) -> 
         # leave an EMPTY answer. Ask for low effort (via extra_body so older
         # groq SDKs don't reject the argument).
         kwargs["extra_body"] = {"reasoning_effort": "low"}
-    resp = client.chat.completions.create(
+    resp = _groq_request(
+        client,
         model=model,
         messages=[{"role": "user", "content": prompt}],
         temperature=temperature,
         max_tokens=max_tokens,
-        timeout=resilience.call_timeout(90),   # never longer than the request has left
         **kwargs,
     )
     choice = resp.choices[0]
@@ -261,11 +290,23 @@ def fallback_configured() -> bool:
 
 # ── Daily usage cap ───────────────────────────────────────────────────────────
 
-class DailyLimitReached(RuntimeError):
+class DailyLimitReached(resilience.UserFacingError):
     """Raised when today's LLM call budget is spent."""
 
 
-class ProviderRateLimited(RuntimeError):
+class ProvidersFailed(resilience.UserFacingError):
+    """No provider answered; the message names each one's real cause in plain words."""
+
+
+class _Skipped(RuntimeError):
+    """A provider that was not called because its circuit is open. `kind` is what made it open."""
+
+    def __init__(self, kind: str | None):
+        super().__init__("skipped: its circuit is open after " + (kind or "repeated failures"))
+        self.kind = kind
+
+
+class ProviderRateLimited(resilience.UserFacingError):
     """The model provider refused a call with its own rate limit (HTTP 429).
 
     `daily` is True for a per-day quota (retrying today is pointless); otherwise
@@ -438,18 +479,31 @@ def scrub_provider_text(text: object) -> str:
     return _URL_RE.sub("", s).strip()
 
 
+def _limit_kind(text: str) -> str:
+    """"quota" (used up for the day) or "rate" (wait a little). Gemini's free tier says "You exceeded your current
+    quota" for both, so the word alone proves nothing: the limit it names decides (GenerateRequestsPerDay... or
+    ...PerMinute...), then whether it asks for a short wait."""
+    if re.search(r"per ?day", text):
+        return "quota"
+    if re.search(r"per ?minute|retrydelay|retry in \d", text):
+        return "rate"
+    return "quota" if "quota" in text else "rate"
+
+
 def _failure_kind(exc: BaseException) -> str:
     """Which real cause a provider error stands for: quota, rate, busy, timeout, network, auth, rejected,
     skipped or other. Decided from the exception type and status code, never from user-visible wording."""
     if isinstance(exc, ProviderRateLimited):
         return "quota" if exc.daily else "rate"
+    if isinstance(exc, _Skipped):
+        return exc.kind or "skipped"
     text = str(exc).lower()
-    if text.startswith("skipped:"):
-        return "skipped"
+    if "is not set" in text:
+        return "auth"
     resp = getattr(exc, "response", None)
     status = getattr(resp, "status_code", None) or getattr(exc, "status_code", None)
     if status == 429:
-        return "quota" if "per day" in text or "quota" in str(getattr(resp, "text", "")).lower() else "rate"
+        return _limit_kind(text + " " + str(getattr(resp, "text", "")).lower())
     if status in (500, 502, 503, 504, 529):
         return "busy"
     if status in (401, 403):
@@ -475,6 +529,12 @@ _FAILURE_PHRASE = {
     "skipped": "was skipped because it kept failing",
     "other": "ran into an error",
 }
+
+
+def _main_failed_message(error: BaseException) -> str:
+    """The same sentence when no backup provider is set up."""
+    return ("The AI service could not answer right now: the model "
+            f"{_FAILURE_PHRASE[_failure_kind(error)]}. Please try again in a minute.")
 
 
 def _both_failed_message(primary_error: BaseException, fallback_error: BaseException) -> str:
@@ -527,7 +587,7 @@ def _call(prompt: str, temperature: float, model: str, max_tokens: int = 2048) -
             raise resilience.ProviderUnavailable(
                 "The AI provider is temporarily unavailable. Please try again in "
                 f"{_human_wait(max(primary.retry_in(), 1))}.")
-        primary_error = RuntimeError("skipped: its circuit is open after repeated failures")
+        primary_error = _Skipped(primary.reason)
     else:
         # A call squeezed by an almost-spent deadline says nothing about the provider's health.
         squeezed = resilience.call_timeout(90) < 15
@@ -542,11 +602,12 @@ def _call(prompt: str, temperature: float, model: str, max_tokens: int = 2048) -
             if isinstance(e, ProviderRateLimited):
                 _refund_call()  # the provider rejected it; nothing was spent
                 reserved = False
-                primary.record_failure(cooldown=max(e.retry_after or 900.0, 60.0) if e.daily else None)
+                primary.record_failure(cooldown=max(e.retry_after or 900.0, 60.0) if e.daily else None,
+                                       reason=_failure_kind(e))
             elif squeezed:
                 primary.release_trial()   # neither a success nor a failure
             else:
-                primary.record_failure()
+                primary.record_failure(reason=_failure_kind(e))
             if not fallback_configured():
                 raise
     print(f"[llm] primary ({model}) failed: {primary_error} — trying fallback provider", flush=True)
@@ -557,22 +618,22 @@ def _call(prompt: str, temperature: float, model: str, max_tokens: int = 2048) -
         reserved = True
     if not secondary.allow():
         _refund_call()
-        skipped = RuntimeError("skipped: its circuit is open")
+        skipped = _Skipped(secondary.reason)
         print(f"[llm] both providers unavailable: primary: {scrub_provider_text(primary_error)}; fallback: skipped (circuit open)",
               flush=True)
-        raise RuntimeError(_both_failed_message(primary_error, skipped))
+        raise ProvidersFailed(_both_failed_message(primary_error, skipped))
     try:
         text = _call_fallback(prompt, temperature, slot, max_tokens)
     except resilience.DeadlineExceeded:
         _refund_call()
         raise
     except Exception as fallback_error:
-        secondary.record_failure()
+        secondary.record_failure(reason=_failure_kind(fallback_error))
         _refund_call()    # nothing was answered, so nothing is spent
         _count_fallback(answered=False)
         print(f"[llm] both providers failed: primary: {scrub_provider_text(primary_error)}; "
               f"fallback: {type(fallback_error).__name__}: {scrub_provider_text(fallback_error)}", flush=True)
-        raise RuntimeError(_both_failed_message(primary_error, fallback_error)) from fallback_error
+        raise ProvidersFailed(_both_failed_message(primary_error, fallback_error)) from fallback_error
     secondary.record_success()
     _count_fallback(answered=True)
     resilience.note_fallback_used()
@@ -622,25 +683,31 @@ def cached_llm_call(model: str, prompt_text: str, temperature: float, session_id
     return text
 
 
+def _plain_failure(e: Exception) -> ProvidersFailed:
+    """What the caller gets when the only provider failed: the detail goes to the log, a plain sentence to the user."""
+    print(f"[llm] call failed: {type(e).__name__}: {scrub_provider_text(e)}", flush=True)
+    return ProvidersFailed(_main_failed_message(e))
+
+
 def llm_code_call(prompt_text: str, temperature: float = 0.1, session_id: str = "",
                   max_tokens: int = 2048) -> str:
     """Code generation (analysis, cleaning, retry). Cached per session."""
     try:
         return cached_llm_call(_CODE_MODEL, prompt_text, temperature, session_id, max_tokens)
-    except (resilience.DeadlineExceeded, resilience.ProviderUnavailable):
+    except resilience.UserFacingError:
         raise   # already a clear, user-safe message
     except Exception as e:
-        raise RuntimeError(f"LLM code call failed: {scrub_provider_text(e)}") from e
+        raise _plain_failure(e) from e
 
 
 def llm_chat_call(prompt_text: str, temperature: float = 0.3) -> str:
     """Natural-language work (insights, explanations, RAG answers). Never cached."""
     try:
         return _call(prompt_text, temperature, _CHAT_MODEL, max_tokens=4096)
-    except (resilience.DeadlineExceeded, resilience.ProviderUnavailable):
+    except resilience.UserFacingError:
         raise
     except Exception as e:
-        raise RuntimeError(f"LLM chat call failed: {scrub_provider_text(e)}") from e
+        raise _plain_failure(e) from e
 
 
 def llm_with_fallback(prompt_text: str, temperature: float = 0.1,
@@ -660,10 +727,10 @@ def llm_uncached_code_call(prompt_text: str, temperature: float = 0.0, max_token
     """One-shot code calls that must NOT be cached (cleaning retry, error retry)."""
     try:
         return _call(prompt_text, temperature, _CODE_MODEL, max_tokens)
-    except (resilience.DeadlineExceeded, resilience.ProviderUnavailable):
+    except resilience.UserFacingError:
         raise
     except Exception as e:
-        raise RuntimeError(f"LLM uncached code call failed: {scrub_provider_text(e)}") from e
+        raise _plain_failure(e) from e
 
 
 def _clear_code_cache() -> None:

@@ -6,13 +6,13 @@
  */
 
 import { NextRequest, NextResponse } from "next/server";
-import { fillMissing, upstreamErrorResponse } from "@/lib/pythonClient";
+import { fillMissing, upstreamErrorResponse, INCOMPLETE_REQUEST } from "@/lib/pythonClient";
 
 export async function POST(request: NextRequest) {
   const body = await request.json().catch(() => null);
 
   if (!body || typeof body !== "object") {
-    return NextResponse.json({ error: "Invalid request body" }, { status: 400 });
+    return NextResponse.json({ error: INCOMPLETE_REQUEST }, { status: 400 });
   }
 
   const { fileUrl, filename, sessionId, unknown, unknownColumns } = body as Record<string, unknown>;
@@ -23,7 +23,7 @@ export async function POST(request: NextRequest) {
     typeof sessionId !== "string"
   ) {
     return NextResponse.json(
-      { error: "fileUrl, filename, and sessionId are all required strings" },
+      { error: INCOMPLETE_REQUEST },
       { status: 400 }
     );
   }

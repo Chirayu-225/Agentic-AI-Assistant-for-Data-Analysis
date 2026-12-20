@@ -58,6 +58,9 @@ import pandas as pd
 from data_cleaning.cleaning import rule_based_clean
 from ingestion.file_reader import read_tabular_file, should_use_large_csv_path, MAX_RESULT_ROWS
 from ingestion import file_reader as _file_reader
+from ingestion.date_display import show_plain_dates
+from llm.resilience import UserFacingError
+from security.error_scrub import plain_run_error
 
 
 def _json_safe(value):
@@ -80,12 +83,18 @@ def _records(df: pd.DataFrame, max_rows: int = MAX_RESULT_ROWS) -> tuple[list[di
     out to far more rows than either input table had, so this is at
     least as likely to matter here as on the single-dataset path."""
     total = len(df)
+    df = show_plain_dates(df)          # decided on the whole column, before the cut below
     truncated = total > max_rows
     if truncated:
         df = df.head(max_rows)
     df = df.where(pd.notnull(df), None)
     records = [{k: _json_safe(v) for k, v in row.items()} for row in df.to_dict(orient="records")]
     return records, total, truncated
+
+
+def _unreadable(filename: str, exc: Exception) -> dict:
+    print(f"[multi-table] could not read {filename!r}: {type(exc).__name__}: {exc}", flush=True)
+    return {"success": False, "error": f"'{filename}' could not be read as a table. Check that it is a valid CSV or Excel file."}
 
 
 def sanitize_alias(raw_alias: str, fallback: str) -> str:
@@ -425,7 +434,7 @@ def _run_multi_table_query(datasets: list[dict], query: str, session_id: str, in
     referenced "Known Limitations"), not something to paper over here.
     """
     if len(datasets) < 2:
-        return {"success": False, "error": "At least 2 different datasets are needed for a multi-table query."}
+        return {"success": False, "error": "Add at least 2 different datasets to ask a question across them."}
 
     dataframe_tables: dict[str, pd.DataFrame] = {}
     file_tables: dict[str, str] = {}          # alias -> temp file path, large CSV/TXT only
@@ -466,7 +475,7 @@ def _run_multi_table_query(datasets: list[dict], query: str, session_id: str, in
                     except UnicodeDecodeError:
                         sample_df = pd.read_csv(io.BytesIO(csv_bytes), nrows=20, encoding="latin1", sep=_file_reader.detect_delimiter(csv_bytes))
                 except Exception as e:
-                    return {"success": False, "error": f"Could not read '{filename}': {e}"}
+                    return _unreadable(filename, e)
 
                 file_tables[alias] = tmp_path
                 schema_dfs[alias] = sample_df
@@ -477,7 +486,7 @@ def _run_multi_table_query(datasets: list[dict], query: str, session_id: str, in
                     from storage.cache_layer import cached_rule_clean
                     df, _ = cached_rule_clean(df, csv_bytes, rule_based_clean)
                 except Exception as e:
-                    return {"success": False, "error": f"Could not parse '{filename}': {e}"}
+                    return _unreadable(filename, e)
                 dataframe_tables[alias] = df
                 schema_dfs[alias] = df
 
@@ -496,7 +505,7 @@ def _run_multi_table_query(datasets: list[dict], query: str, session_id: str, in
                 print(f"[multi-table] no code block parsed. Raw response:\n{raw}", flush=True)
                 return {
                     "success": False,
-                    "error": "Could not generate a SQL query for this question — try again.",
+                    "error": "This question could not be turned into a query. Try rephrasing it.",
                     "tables": all_aliases,
                 }
 
@@ -538,9 +547,11 @@ def _run_multi_table_query(datasets: list[dict], query: str, session_id: str, in
                         sbr.error = f"{sbr.error} (first attempt: {first_error})"
 
             if not sbr.success:
+                print(f"[multi-table] query failed: {sbr.error}", flush=True)
                 return {
                     "success": False,
-                    "error": sbr.error,
+                    "error": plain_run_error(sbr.error),
+                    "errorDetail": sbr.error,      # shown only next to the query, in the panel the user opens
                     "reasoning": reasoning,
                     "code": code,
                     "tables": all_aliases,
@@ -574,8 +585,12 @@ def _run_multi_table_query(datasets: list[dict], query: str, session_id: str, in
                 "truncated": truncated,
                 "columns": list(sbr.value.columns),
             }
+        except UserFacingError as e:
+            return {"success": False, "error": str(e)}
         except Exception as e:
-            return {"success": False, "error": f"Multi-table query failed: {e}"}
+            print(f"[multi-table] failed: {type(e).__name__}: {e}", flush=True)
+            return {"success": False, "error": "This question could not be answered because of a problem on our side. "
+                                               "Please try again."}
     finally:
         # Large-file datasets each got their own temp file above (mirrors
         # analysis_service._run_large_csv_analysis's own cleanup) — clean

@@ -3,6 +3,7 @@ import concurrent.futures as cf
 import os
 import subprocess
 import sys
+import tempfile
 import time
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
@@ -24,8 +25,14 @@ def discover(fragments):
 OFFLINE_STRIP = ("GEMINI_API_KEY", "FALLBACK_LLM_API_KEY", "FALLBACK_LLM_BASE_URL")
 
 
+# Stubbed calls still pass through the daily-cap counter: count them here, not in the app's own logs/ folder.
+STATE_DIR = tempfile.mkdtemp(prefix="ast_tests_")
+
+
 def child_env(base=None):
     env = dict(os.environ if base is None else base, PYTHONIOENCODING="utf-8", PYTHONUTF8="1")
+    env["LLM_USAGE_PATH"] = os.path.join(STATE_DIR, "llm_usage.json")
+    env["CHART_REDO_PATH"] = os.path.join(STATE_DIR, "chart_redos.json")
     for k in OFFLINE_STRIP:
         env.pop(k, None)
     return env

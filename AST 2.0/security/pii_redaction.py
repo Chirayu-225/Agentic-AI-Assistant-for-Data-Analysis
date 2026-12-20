@@ -622,7 +622,7 @@ def scan_text(text: str, chunks: Optional[list] = None) -> dict:
     if truncated:
         summary += f" Only the first {limit:,} characters were checked."
     if not names_detected:
-        summary += " Person names are not detected (name detection, PII_USE_NER=1, is off)."
+        summary += " Names of people are not detected, only emails, phone numbers and similar values."
 
     return {
         "kind": "document",

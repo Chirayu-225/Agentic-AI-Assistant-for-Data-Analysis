@@ -7,6 +7,7 @@ import RagResultDisplay from "@/components/RagResultDisplay";
 import { getOrCreateSessionId } from "@/lib/sessionId";
 import { DocumentPiiNotice } from "@/components/PiiNotice";
 import type { RagIndexResponse, RagQueryResponse, RagInsightsResponse, ExtractedTable, RagSource, DocumentPiiReport } from "@/lib/pythonClient";
+import { plainError } from "@/lib/plainError";
 
 type IndexState =
   | { status: "idle" }
@@ -79,7 +80,7 @@ export default function DocumentIntelligenceTab({
         }
       } catch (err) {
         if (cancelled) return;
-        setIndexState({ status: "error", message: (err as Error).message });
+        setIndexState({ status: "error", message: plainError(err) });
       }
     }
 
@@ -107,7 +108,7 @@ export default function DocumentIntelligenceTab({
       const data = (await res.json()) as RagQueryResponse;
       setResult({ kind: "answer", text: data.answer, error: data.error, question: query, sources: data.sources, fallbackUsed: data.llmFallbackUsed });
     } catch (err) {
-      setResult({ kind: "answer", error: (err as Error).message, question: query });
+      setResult({ kind: "answer", error: plainError(err), question: query });
     } finally {
       setAsking(false);
     }
@@ -130,7 +131,7 @@ export default function DocumentIntelligenceTab({
       const data = (await res.json()) as RagInsightsResponse;
       setResult({ kind: "insights", text: data.insights, error: data.error, sources: data.sources, fallbackUsed: data.llmFallbackUsed });
     } catch (err) {
-      setResult({ kind: "insights", error: (err as Error).message });
+      setResult({ kind: "insights", error: plainError(err) });
     } finally {
       setAsking(false);
     }

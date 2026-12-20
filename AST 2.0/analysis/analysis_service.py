@@ -36,7 +36,28 @@ import pandas as pd
 from data_cleaning.cleaning import rule_based_clean
 from ingestion.file_reader import read_tabular_file, should_use_large_csv_path, MAX_RESULT_ROWS
 from ingestion import file_reader as _file_reader
+from ingestion.date_display import plain_date, show_plain_dates
 from execution.sandbox_limits import run_sandboxed
+from llm.resilience import UserFacingError
+from security.error_scrub import plain_run_error
+
+UNREADABLE_FILE_ERROR = "This file could not be read as a table. Check that it is a valid CSV or Excel file."
+PIPELINE_ERROR = "This question could not be answered because of a problem on our side. Please try again."
+
+
+def _failed(exc: BaseException, where: str, **extra) -> dict:
+    """The response for an unexpected failure: the detail goes to the server log, a plain sentence to the user.
+    An error already written for the user (a busy model, a spent daily limit) is passed on as it is."""
+    print(f"[analysis] {where}: {type(exc).__name__}: {exc}", flush=True)
+    return {"success": False, "resultType": "error", "resultData": None,
+            "error": str(exc) if isinstance(exc, UserFacingError) else PIPELINE_ERROR, **extra}
+
+
+def _run_failed(detail: str, **extra) -> dict:
+    """The response when the generated code or SQL failed. errorDetail is shown only next to that code."""
+    print(f"[analysis] calculation failed: {detail}", flush=True)
+    return {"success": False, "resultType": "error", "resultData": None,
+            "error": plain_run_error(detail), "errorDetail": detail, **extra}
 
 
 def _is_plotly_fig(obj: Any) -> bool:
@@ -84,6 +105,7 @@ def _dataframe_to_records(df: pd.DataFrame, max_rows: int = MAX_RESULT_ROWS) -> 
     already-correct answer gets shipped over the wire, never the
     correctness of the computation itself."""
     total = len(df)
+    df = show_plain_dates(df)          # decided on the whole column, before the cut below
     truncated = total > max_rows
     if truncated:
         df = df.head(max_rows)
@@ -114,21 +136,21 @@ def _shape_result(value: Any) -> dict:
         }
 
     if _is_plotly_fig(value):
-        return {"resultType": "chart", "resultData": json.loads(value.to_json())}
+        from analysis.chart_colours import explain_or_neutral
+        return {"resultType": "chart", "resultData": explain_or_neutral(json.loads(value.to_json()))}
 
     if _is_matplotlib_fig(value):
         return {
             "resultType": "error",
             "resultData": None,
             "error": (
-                "This result is a matplotlib chart, which isn't converted "
-                "for the web frontend yet (only Plotly charts are). Try "
-                "rephrasing the query, or ask for a table instead."
+                "This chart came out in a format that can't be shown here. Try "
+                "rephrasing the question, or ask for a table instead."
             ),
         }
 
     # scalar (int, float, str, bool, numpy scalar, None)
-    return {"resultType": "scalar", "resultData": _json_safe_scalar(value)}
+    return {"resultType": "scalar", "resultData": _json_safe_scalar(plain_date(value))}
 
 
 def _describe_basis(value: Any, method: str, rows_analyzed: int | None) -> dict:
@@ -211,34 +233,24 @@ def _run_large_csv_analysis(csv_bytes: bytes, filename: str, query: str, session
         if not code:
             return {
                 "success": False, "resultType": "error", "resultData": None,
-                "error": "Could not generate a SQL query for this question — try again.",
+                "error": "This question could not be turned into a query. Try rephrasing it.",
             }
 
         sbr = run_large_csv_sql_sandboxed(code, tmp_path, alias=alias, timeout_seconds=60)
     except Exception as e:
-        return {
-            "success": False, "resultType": "error", "resultData": None,
-            "error": f"Large-file analysis pipeline failed: {e}",
-        }
+        return _failed(e, "large-file analysis failed")
     finally:
         if tmp_path and os.path.exists(tmp_path):
             os.remove(tmp_path)
 
     if not sbr.success:
-        return {
-            "success": False, "resultType": "error", "resultData": None,
-            "error": sbr.error, "code": code, "method": "generated_sql",
-        }
+        return _run_failed(sbr.error, code=code, method="generated_sql")
 
     try:
         shaped = _shape_result(sbr.value)
         basis = _describe_basis(sbr.value, "generated_sql", None)
     except Exception as e:
-        return {
-            "success": False, "resultType": "error", "resultData": None,
-            "error": f"Result shaping failed ({type(sbr.value).__name__}): {e}",
-            "code": code,
-        }
+        return _failed(e, f"could not shape a {type(sbr.value).__name__} result", code=code)
 
     return {
         "success": shaped["resultType"] != "error",
@@ -333,8 +345,8 @@ def _execute_query_against_df(df: pd.DataFrame, query: str, session_id: str) -> 
                     return {
                         "success": False, "resultType": "error", "resultData": None,
                         "error": ("I can't verify this answer, so I'm not showing it. Two independent "
-                                  "computations of the same query disagreed (" + verification.reasons[0]
-                                  + "). Try rephrasing the question."),
+                                  "computations of the same question disagreed. Try rephrasing the question."),
+                        "errorDetail": verification.reasons[0],
                         "abstained": True,
                         "method": "query_plan",
                         "code": res.sql,
@@ -402,10 +414,7 @@ def _execute_query_against_df(df: pd.DataFrame, query: str, session_id: str) -> 
         # failure, a query_engine bug) becomes a clean error response
         # instead of an unhandled 500 — this is a public API endpoint now,
         # not a Streamlit script with its own error boundary.
-        return {
-            "success": False, "resultType": "error", "resultData": None,
-            "error": f"Analysis pipeline failed: {e}",
-        }
+        return _failed(e, "analysis failed")
 
     method = "shortcut" if shortcut_used else "generated_python"
     # The plan language could not express it and the code route then either
@@ -416,11 +425,8 @@ def _execute_query_against_df(df: pd.DataFrame, query: str, session_id: str) -> 
         return {**answer_guard.unmappable_response(df), "retried": retried,
                 **({"planFallback": plan_fallback} if plan_fallback else {})}
     if not sbr.success:
-        return {
-            "success": False, "resultType": "error", "resultData": None,
-            "error": sbr.error, "code": code, "method": method, "retried": retried,
-            **({"planFallback": plan_fallback} if plan_fallback else {}),
-        }
+        return _run_failed(sbr.error, code=code, method=method, retried=retried,
+                           **({"planFallback": plan_fallback} if plan_fallback else {}))
 
     try:
         shaped = _shape_result(sbr.value)
@@ -431,11 +437,7 @@ def _execute_query_against_df(df: pd.DataFrame, query: str, session_id: str) -> 
         # failed. Same principle as the guard above — clean error, not
         # a raw 500, and now we know exactly which stage failed if this
         # message shows up.
-        return {
-            "success": False, "resultType": "error", "resultData": None,
-            "error": f"Result shaping failed ({type(sbr.value).__name__}): {e}",
-            "code": code,
-        }
+        return _failed(e, f"could not shape a {type(sbr.value).__name__} result", code=code)
 
     return {
         "success": shaped["resultType"] != "error",
@@ -552,10 +554,8 @@ def run_analysis(csv_bytes: bytes, filename: str, query: str, session_id: str, f
     try:
         df = read_tabular_file(csv_bytes, filename)
     except Exception as e:
-        return {
-            "success": False, "resultType": "error", "resultData": None,
-            "error": f"Could not parse file: {e}",
-        }
+        print(f"[analysis] could not read {filename!r}: {type(e).__name__}: {e}", flush=True)
+        return {"success": False, "resultType": "error", "resultData": None, "error": UNREADABLE_FILE_ERROR}
 
     from storage import cache_layer
     df, _cleaning_log = cache_layer.cached_rule_clean(df, csv_bytes, rule_based_clean)

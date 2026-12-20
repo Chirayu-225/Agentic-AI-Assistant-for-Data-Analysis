@@ -124,7 +124,10 @@ def main():
           len(prompts) == 2 and "Error:" in prompts[1], f"{len(prompts)} calls")
     check("e2e: the request failed cleanly", body.get("success") is False and body.get("resultType") == "error", str(body)[:300])
     check("e2e: the user-facing error has no Traceback, no .py, no C:\\", not leaks(err), f"{leaks(err)} in {err!r}")
-    check("e2e: the error is numpy's own TypeError text (the shim did not hide it)", "Cannot interpret" in err, err[:200])
+    check("e2e: the user reads a plain sentence", err.startswith("The calculation for this question could not be completed"), err[:200])
+    detail = body.get("errorDetail") or ""
+    check("e2e: numpy's own TypeError text is kept for the code panel (the shim did not hide it)",
+          "Cannot interpret" in detail and not leaks(detail), detail[:200])
 
     print()
     shutil.rmtree(TMP, ignore_errors=True)

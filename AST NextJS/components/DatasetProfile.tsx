@@ -3,6 +3,16 @@
 import type { ProfileResponse } from "@/lib/pythonClient";
 import { TablePiiNotice } from "@/components/PiiNotice";
 
+/** "datetime64[us]" -> "date": the kind of column in words, not the storage type. */
+export function typeLabel(dtype: string): string {
+  const t = dtype.toLowerCase();
+  if (t.startsWith("datetime")) return "date";
+  if (t.startsWith("int") || t.startsWith("uint")) return "whole number";
+  if (t.startsWith("float")) return "number";
+  if (t.startsWith("bool")) return "true/false";
+  return ["str", "string", "object", "category"].includes(t) ? "text" : dtype;
+}
+
 function StatCard({ label, value }: { label: string; value: string | number }) {
   return (
     <div className="border border-border rounded-lg bg-panel px-5 py-4">
@@ -73,7 +83,7 @@ export default function DatasetProfile({ profile }: { profile: ProfileResponse }
               <div key={col.column} className="flex items-center justify-between py-1.5 font-mono text-sm">
                 <span className="text-accent">{col.column}</span>
                 <span className="flex items-center gap-3">
-                  <span className="text-muted">{col.dtype}</span>
+                  <span className="text-muted">{typeLabel(col.dtype)}</span>
                   <span className={col.nulls > 0 ? "text-action" : "text-muted"}>
                     [{col.nulls} null]
                   </span>

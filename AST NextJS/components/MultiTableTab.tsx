@@ -10,6 +10,7 @@ import FallbackNotice from "@/components/FallbackNotice";
 import { getOrCreateSessionId } from "@/lib/sessionId";
 import { TablePiiNotice } from "@/components/PiiNotice";
 import type { MultiTableQueryResponse, TableRelationships, PiiReport, PiiScanResponse } from "@/lib/pythonClient";
+import { plainError } from "@/lib/plainError";
 
 interface RegisteredDataset extends UploadedFile {
   alias: string;
@@ -211,7 +212,7 @@ export default function MultiTableTab() {
       const data = (await response.json()) as MultiTableQueryResponse;
       setResult(data);
     } catch (err) {
-      setResult({ success: false, error: (err as Error).message });
+      setResult({ success: false, error: plainError(err) });
     } finally {
       setRunning(false);
     }
@@ -314,7 +315,7 @@ export default function MultiTableTab() {
           <p className="font-mono text-sm text-danger mb-1">// QUERY ERROR</p>
           <p className="text-danger-soft text-base mb-3">{result.error ?? "Query failed."}</p>
           <RelationshipMap rel={result.relationships} notes={result.notes} />
-          <ShowWork code={result.code} language="sql" method="generated_sql" label="Query that failed" />
+          <ShowWork code={result.code} language="sql" method="generated_sql" errorDetail={result.errorDetail} label="Query that failed" />
         </div>
       )}
 

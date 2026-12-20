@@ -56,6 +56,8 @@ def _json_safe(value):
 
 
 def _records(df: pd.DataFrame) -> list[dict]:
+    from ingestion.date_display import show_plain_dates
+    df = show_plain_dates(df)
     df = df.where(pd.notnull(df), None)
     return [{k: _json_safe(v) for k, v in row.items()} for row in df.to_dict(orient="records")]
 
@@ -139,7 +141,8 @@ def get_profile(csv_bytes: bytes, filename: str, preview_rows: int = 10) -> dict
             "piiReport": _pii_report(df),
         }
     except Exception as e:
-        return {"success": False, "error": f"Profiling failed: {e}"}
+        print(f"[profile] failed: {type(e).__name__}: {e}", flush=True)
+        return {"success": False, "error": "This file was read, but its summary could not be built. Please try again."}
 
 
 _SIDE_COLUMN = re.compile(r".+_original(_\d+)?")
@@ -201,4 +204,5 @@ def get_cleaning_report(csv_bytes: bytes, filename: str, preview_rows: int = 10)
             "previewCount": min(preview_rows, len(df_clean)),
         }
     except Exception as e:
-        return {"success": False, "error": f"Cleaning failed: {e}"}
+        print(f"[clean] failed: {type(e).__name__}: {e}", flush=True)
+        return {"success": False, "error": "The cleaning report could not be built. Please try again."}

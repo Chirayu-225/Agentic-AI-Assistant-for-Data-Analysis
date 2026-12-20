@@ -229,6 +229,24 @@ def detect_shortcut(query: str, df: pd.DataFrame) -> str | None:
 # 2. PROMPT BUILDER
 # ─────────────────────────────────────────────────────────────────────────────
 
+NEUTRAL_COLOUR = "#7C8BA1"
+HIGHLIGHT_COLOUR = "#0D9488"
+
+# For Auto-Analyze, which chooses and draws its own charts. The question prompt below does not carry these rules: adding
+# them made one of the eval gate's chart questions fail. analysis/chart_colours.py enforces the colours for both.
+CHART_COLOUR_RULES = f"""- COLOUR — colour must mean something. By default draw every bar, line and
+  point in ONE neutral colour: pass color_discrete_sequence=['{NEUTRAL_COLOUR}'].
+  NEVER give bars different colours for decoration, and never set color= to
+  the same column as x= or y=.
+- Highlight ONLY when the finding is about particular bars or points. Then
+  give just those '{HIGHLIGHT_COLOUR}', leave the rest neutral, and say why in the
+  chart title (e.g. "Revenue by region (highlighted: below target)") or in a
+  legend entry that names the reason.
+- Use color= only to split the chart by a DIFFERENT column, and keep the
+  legend so every colour is named. A pie chart may use one colour per slice.
+"""
+
+
 def build_analysis_prompt(schema_text: str, user_query: str, history_text: str = "") -> str:
     return f"""You are an expert Python data analyst.
 
@@ -371,7 +389,7 @@ Rules:
   just one literally named df. ALWAYS use the .rename() METHOD instead,
   e.g. `result = result.rename(columns={{'old': 'new'}})` — it does the
   same job without ever assigning an attribute.
-"""
+{CHART_COLOUR_RULES}"""
 
 
 def build_retry_prompt(code: str, error: str) -> str:

@@ -358,13 +358,19 @@ def dropped_condition(question: str, plan: Plan) -> Optional[str]:
             f"so part of the question may have been ignored")
 
 
+def _could_not_run(what: str, exc: Exception) -> str:
+    """The reason shown next to the answer. The exception goes to the server log only."""
+    print(f"[verify] {what}: {type(exc).__name__}: {exc}", flush=True)
+    return what
+
+
 def verify(plan: Plan, df: pd.DataFrame, frame: pd.DataFrame) -> Verification:
     checks: list = []
     try:
         problems = check_invariants(plan, df, frame)
         checks.append("invariants")
     except Exception as e:
-        return Verification("unverified", [f"the invariant checks could not run ({type(e).__name__})"], checks)
+        return Verification("unverified", [_could_not_run("the sanity checks could not run", e)], checks)
     if problems:
         return Verification("disagreement", problems, checks)
     try:
@@ -372,5 +378,5 @@ def verify(plan: Plan, df: pd.DataFrame, frame: pd.DataFrame) -> Verification:
         problems = compare_frames(plan, frame, reference)
         checks.append("independent pandas recomputation")
     except Exception as e:
-        return Verification("unverified", [f"the second computation could not run ({type(e).__name__})"], checks)
+        return Verification("unverified", [_could_not_run("the second computation could not run", e)], checks)
     return Verification("disagreement" if problems else "verified", problems, checks)

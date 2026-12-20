@@ -9,13 +9,13 @@
  */
 
 import { NextRequest, NextResponse } from "next/server";
-import { analyzeCsv, upstreamErrorResponse } from "@/lib/pythonClient";
+import { analyzeCsv, upstreamErrorResponse, INCOMPLETE_REQUEST } from "@/lib/pythonClient";
 
 export async function POST(request: NextRequest) {
   const body = await request.json().catch(() => null);
 
   if (!body || typeof body !== "object") {
-    return NextResponse.json({ error: "Invalid request body" }, { status: 400 });
+    return NextResponse.json({ error: INCOMPLETE_REQUEST }, { status: 400 });
   }
 
   const { fileUrl, filename, query, sessionId } = body as Record<string, unknown>;
@@ -27,13 +27,13 @@ export async function POST(request: NextRequest) {
     typeof sessionId !== "string"
   ) {
     return NextResponse.json(
-      { error: "fileUrl, filename, query, and sessionId are all required strings" },
+      { error: INCOMPLETE_REQUEST },
       { status: 400 }
     );
   }
 
   if (!query.trim()) {
-    return NextResponse.json({ error: "query cannot be empty" }, { status: 400 });
+    return NextResponse.json({ error: "Type a question first." }, { status: 400 });
   }
 
   try {

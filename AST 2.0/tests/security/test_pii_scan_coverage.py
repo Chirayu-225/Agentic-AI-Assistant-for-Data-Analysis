@@ -69,7 +69,8 @@ blob = repr(r)
 check("document: no full value anywhere in the report",
       all(v not in blob for v in (EMAIL, MOBILE, CARD, AADHAAR, PAN, "98765", "priya@")), blob[:300])
 check("document: sections counted", r["sectionsWithPii"] == 1 and r["sectionCount"] == 3, (r["sectionsWithPii"], r["sectionCount"]))
-check("document: names-not-detected note", r["namesDetected"] is False and "PII_USE_NER" in r["summary"], r["summary"])
+check("document: names-not-detected note", r["namesDetected"] is False and r["summary"].endswith(
+      "Names of people are not detected, only emails, phone numbers and similar values."), r["summary"])
 
 clean = pr.scan_text("Quarterly revenue grew 12% to 4,500,000. Order 7234567890.5 shipped. " + UUIDS[0])
 check("document: clean text -> risk none", clean["risk"] == "none" and clean["totalFound"] == 0, clean)

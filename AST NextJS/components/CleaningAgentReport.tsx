@@ -21,7 +21,7 @@ function DefectCard({ defect }: { defect: DataQualityDefect }) {
     <div className="border-l-2 border-finding/40 pl-3 border border-border rounded-lg bg-panel p-3">
       <div className="flex items-center gap-2 mb-1">
         <span className="font-mono text-xs px-2 py-0.5 rounded bg-accent/15 text-accent tracking-widest">
-          {DEFECT_TYPE_LABELS[defect.type] ?? defect.type.toUpperCase()}
+          {DEFECT_TYPE_LABELS[defect.type] ?? defect.type.replace(/_/g, " ").toUpperCase()}
         </span>
         <span className="font-mono text-sm text-text">{defect.column}</span>
         <span className="font-mono text-xs text-muted ml-auto">model-suggested, unverified</span>

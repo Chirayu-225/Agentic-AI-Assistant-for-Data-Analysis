@@ -59,6 +59,7 @@ export interface AnalyzeResponse {
   resultType: "table" | "scalar" | "chart" | "error";
   resultData: unknown; // shape depends on resultType — table rows, a number/string, or a Plotly figure JSON
   error?: string;
+  errorDetail?: string; // the calculation's own technical error; shown only in the code panel the user opens
   // How the answer was produced — replaces the old HIGH/MEDIUM/LOW
   // "confidence", which only measured whether code ran, not correctness.
   code?: string;
@@ -269,11 +270,21 @@ export class RateLimitedError extends Error {
   }
 }
 
+/** Shown when a request reaches this app without what it needs: only a stale page or a hand-made request does that. */
+export const INCOMPLETE_REQUEST = "Something was missing from that request. Reload the page and try again.";
+
+/** Why a call to the Python service failed, in words for the user. The technical text goes to the server log. */
+function plainReason(err: unknown): string {
+  const name = (err as Error)?.name;
+  if (name === "TimeoutError" || name === "AbortError") return "It took too long and was stopped. Please try again.";
+  return "Please try again in a moment.";
+}
+
 /**
  * Shared catch-block response for every route that forwards to the Python
  * service. A rate-limit rejection becomes a real HTTP 429 with Retry-After
  * (the user did nothing wrong and the service is fine); anything else keeps
- * the original 502 "<label>: <message>" behavior.
+ * a 502 with "<label>." and a plain reason; the technical message is logged.
  */
 export function upstreamErrorResponse(err: unknown, label: string): NextResponse {
   if (err instanceof RateLimitedError) {
@@ -282,10 +293,8 @@ export function upstreamErrorResponse(err: unknown, label: string): NextResponse
       { status: 429, headers: { "Retry-After": String(err.retryAfterSeconds) } }
     );
   }
-  return NextResponse.json(
-    { error: `${label}: ${(err as Error).message}` },
-    { status: 502 }
-  );
+  console.error(`[pythonClient] ${label}:`, err);
+  return NextResponse.json({ error: `${label}. ${plainReason(err)}` }, { status: 502 });
 }
 
 async function callPythonService<TResponse>(
@@ -369,12 +378,12 @@ export async function uploadToPython(
   }
   if (!res.ok) {
     const text = await res.text().catch(() => "");
-    let message = text || res.statusText;
+    let message = "The file could not be stored. Please try again.";
     try {
       const j = JSON.parse(text);
       message = j.error || j.detail || message;
     } catch {
-      /* not JSON — keep the raw text */
+      console.error(`[pythonClient] upload failed (${res.status}): ${text || res.statusText}`);
     }
     throw new UploadRejectedError(message, res.status);
   }
@@ -864,6 +873,7 @@ export interface MultiTableQueryResponse {
   rowCount?: number;
   columns?: string[];
   error?: string;
+  errorDetail?: string; // the query's own technical error; shown only in the code panel the user opens
   llmFallbackUsed?: boolean;
 }
 

@@ -30,6 +30,7 @@ export default function ShowWork({
   method,
   evidence,
   question,
+  errorDetail,
   label = "How this was computed",
 }: {
   code?: string | null;
@@ -37,6 +38,7 @@ export default function ShowWork({
   method?: string | null;
   evidence?: string | null;
   question?: string | null;
+  errorDetail?: string | null; // the technical error, for the failed-code panel only
   label?: string;
 }) {
   const [open, setOpen] = useState(false);
@@ -81,6 +83,12 @@ export default function ShowWork({
                 </button>
               </div>
               <pre className="text-sm font-mono text-text overflow-x-auto whitespace-pre">{code}</pre>
+            </div>
+          )}
+          {errorDetail && (
+            <div>
+              <p className="font-mono text-xs text-muted tracking-widest mb-1">ERROR REPORTED</p>
+              <pre className="text-sm font-mono text-text overflow-x-auto whitespace-pre-wrap">{errorDetail}</pre>
             </div>
           )}
           {evidence && (

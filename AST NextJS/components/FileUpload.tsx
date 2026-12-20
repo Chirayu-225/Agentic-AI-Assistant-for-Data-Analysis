@@ -1,6 +1,7 @@
 "use client";
 
 import { useRef, useState } from "react";
+import { plainError } from "@/lib/plainError";
 
 /**
  * Sends the file to /api/upload as a raw body (XMLHttpRequest, because fetch
@@ -30,10 +31,10 @@ function uploadFile(
       if (xhr.status >= 200 && xhr.status < 300 && body.url) {
         resolve({ url: body.url, bytes: body.bytes ?? file.size });
       } else {
-        reject(new Error(body.error || `Upload failed (HTTP ${xhr.status})`));
+        reject(new Error(body.error || "The upload failed. Please try again."));
       }
     };
-    xhr.onerror = () => reject(new Error("Network error during upload — is the app server running?"));
+    xhr.onerror = () => reject(new Error("The connection was lost during the upload. Please try again."));
     xhr.onabort = () => reject(new Error("Upload cancelled"));
     xhr.send(file);
   });
@@ -80,7 +81,7 @@ export default function FileUpload({
       setUploadedName(file.name);
       onUploaded({ url, filename: file.name });
     } catch (err) {
-      setError((err as Error).message);
+      setError(plainError(err));
     } finally {
       setProgress(null);
     }

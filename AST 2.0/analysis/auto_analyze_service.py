@@ -32,10 +32,13 @@ HOW IT REUSES EXISTING INFRASTRUCTURE
 
 from __future__ import annotations
 
+import hashlib
 import io
 import json
+import os
 import sys
 import re
+import threading
 from typing import Any
 
 import numpy as np
@@ -45,8 +48,7 @@ from data_cleaning.cleaning import rule_based_clean
 from storage.cache_layer import cached_rule_clean
 from collections import OrderedDict
 
-from llm.llm_provider import DailyLimitReached
-from llm.resilience import DeadlineExceeded, ProviderUnavailable
+from llm.resilience import DeadlineExceeded, UserFacingError
 from ingestion.file_reader import read_tabular_file
 
 UNREADABLE_FILE_ERROR = "This file could not be read as a table. Check that it is a valid CSV or Excel file."
@@ -203,6 +205,7 @@ def _run_one_chart(plan: dict, schema_text: str, df: pd.DataFrame, session_id: s
     Plotly figure) gets ONE repair retry: the model is shown its own code and
     the error and asked to rewrite it. Generated code differs run to run, so
     a single blocked method shouldn't cost the user a whole chart."""
+    from analysis.chart_colours import explain_or_neutral
     from analysis.query_engine import build_chart_code_prompt, llm_with_fallback, extract_and_clean_code
     from execution.sandbox_limits import run_sandboxed
 
@@ -231,14 +234,14 @@ def _run_one_chart(plan: dict, schema_text: str, df: pd.DataFrame, session_id: s
 
             return {
                 **base, "resultType": "chart",
-                "resultData": json.loads(sbr.value.to_json()), "error": None,
+                "resultData": explain_or_neutral(json.loads(sbr.value.to_json()), plan["title"]), "error": None,
                 "code": code,
             }
 
         return _failed_chart(base, plan, last_error, code)
     except DeadlineExceeded:
         raise   # the request's time is spent: the caller stops and reports how far it got
-    except (DailyLimitReached, ProviderUnavailable):
+    except UserFacingError:
         raise   # the caller shows the plain cap / provider message
     except Exception as e:
         import traceback
@@ -254,8 +257,37 @@ def _failed_chart(base: dict, plan: dict, detail: str, code: str) -> dict:
 
 
 MAX_CHART_REDOS = 2
-_redo_counts: "OrderedDict[tuple, int]" = OrderedDict()
 _REDO_MEMORY = 2000
+_REDO_PATH = os.environ.get("CHART_REDO_PATH", os.path.join(
+    os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "logs", "chart_redos.json"))
+_redo_lock = threading.Lock()
+
+
+def _load_redo_counts() -> "OrderedDict[str, int]":
+    """The counts from before a restart. A missing or unreadable file means none."""
+    try:
+        with open(_REDO_PATH, encoding="utf-8") as f:
+            return OrderedDict((str(k), int(v)) for k, v in json.load(f).items())
+    except (OSError, ValueError, TypeError, AttributeError):
+        return OrderedDict()
+
+
+_redo_counts = _load_redo_counts()
+
+
+def _count_redo(key: str, used: int) -> None:
+    with _redo_lock:
+        _redo_counts[key] = used
+        _redo_counts.move_to_end(key)
+        while len(_redo_counts) > _REDO_MEMORY:
+            _redo_counts.popitem(last=False)
+        try:
+            os.makedirs(os.path.dirname(_REDO_PATH), exist_ok=True)
+            with open(_REDO_PATH + ".tmp", "w", encoding="utf-8") as f:
+                json.dump(_redo_counts, f)
+            os.replace(_REDO_PATH + ".tmp", _REDO_PATH)
+        except OSError:
+            pass        # still counted in memory
 
 
 def redo_chart(csv_bytes: bytes, filename: str, session_id: str, title: str, spec: str, why: str = "",
@@ -263,7 +295,8 @@ def redo_chart(csv_bytes: bytes, filename: str, session_id: str, title: str, spe
     """Draw ONE chart again (the "Redo analysis" button). The other charts and the insights are not touched.
     At most MAX_CHART_REDOS redos per chart; each one makes model calls, so it counts against the daily cap and runs
     inside the request deadline like any other request (the caller wraps it). A refused redo makes no model call."""
-    key = (session_id, file_key or filename, title.strip().lower())
+    # hashed: the file on disk holds no session id, file name or title
+    key = hashlib.sha256("\0".join((session_id, file_key or filename, title.strip().lower())).encode()).hexdigest()[:32]
     used = _redo_counts.get(key, 0)
     if used >= MAX_CHART_REDOS:
         return {"success": True, "redosLeft": 0, "chart": {"title": title, "why": why, "resultType": "error",
@@ -273,10 +306,7 @@ def redo_chart(csv_bytes: bytes, filename: str, session_id: str, title: str, spe
     df, _log = cached_rule_clean(df, csv_bytes, rule_based_clean)
     chart = _run_one_chart({"title": title, "supports": why, "spec": spec}, ", ".join(map(str, df.columns)), df,
                            session_id)
-    _redo_counts[key] = used + 1          # only a redo that ran is counted (a spent cap raises before this line)
-    _redo_counts.move_to_end(key)
-    while len(_redo_counts) > _REDO_MEMORY:
-        _redo_counts.popitem(last=False)
+    _count_redo(key, used + 1)            # only a redo that ran is counted (a spent cap raises before this line)
     left = MAX_CHART_REDOS - used - 1
     if chart.get("failed") and left <= 0:
         chart["limitReached"] = True
@@ -363,24 +393,26 @@ def run_auto_analyze(csv_bytes: bytes, filename: str, session_id: str) -> dict:
                 # a visualizations section that just quietly never appears.
                 print(f"[auto-analyze] chart plan parsing found 0 blocks. "
                       f"Raw LLM response was:\n{plan_raw}", flush=True)
-                charts_error = "Could not parse a chart plan from the model's response."
+                charts_error = "The charts could not be planned. The findings above are complete."
             else:
                 schema_text = ", ".join(df.columns.tolist())
                 try:
                     for plan in chart_plans:
                         charts.append(_run_one_chart(plan, schema_text, df, session_id))
-                except (DailyLimitReached, ProviderUnavailable) as e:
-                    charts_error = str(e)       # the plain cap / provider message; finished charts are kept
                 except DeadlineExceeded:
                     # Keep every chart that finished; do not add an error card for the ones that never started.
                     timed_out = True
                     done = sum(1 for c in charts if c.get("resultType") == "chart")
                     charts_error = (f"Ran out of time after drawing {done} of {len(chart_plans)} charts. "
                                     "The findings and charts shown are complete; run Auto-Analyze again for the rest.")
+                except UserFacingError as e:
+                    charts_error = str(e)       # the plain cap / provider message; finished charts are kept
         except DeadlineExceeded:
             timed_out = True
             charts_error = ("Ran out of time before the charts could be drawn. "
                             "The findings above are complete; run Auto-Analyze again for the charts.")
+        except UserFacingError as e:
+            charts_error = str(e)
         except Exception as e:
             # Chart planning itself failed (not an individual chart) —
             # insights are still good, return them without charts rather
@@ -398,11 +430,12 @@ def run_auto_analyze(csv_bytes: bytes, filename: str, session_id: str) -> dict:
             **({"timedOut": True} if timed_out else {}),
             "error": None,
         }
-    except DeadlineExceeded as e:
-        # Out of time before any finding was verified: nothing to show, so say so plainly.
+    except UserFacingError as e:
+        # Out of time, or no model could answer, before any finding was verified: nothing to show, so say so plainly.
         return {"success": False, "error": str(e)}
     except Exception as e:
-        return {"success": False, "error": f"Auto-analyze failed: {e}"}
+        _log(f"[auto-analyze] failed: {type(e).__name__}: {e}")
+        return {"success": False, "error": "Auto-Analyze could not finish because of a problem on our side. Please try again."}
 
 
 def _format_computed_value(value) -> str:
@@ -452,7 +485,8 @@ def answer_followup(
         currencies = detect_currencies(df)  # from the RAW frame — cleaning strips symbols
         df, _ = cached_rule_clean(df, csv_bytes, rule_based_clean)
     except Exception as e:
-        return {"success": False, "error": f"Could not load dataset: {e}"}
+        _log(f"[auto-analyze followup] could not read file: {type(e).__name__}: {e}")
+        return {"success": False, "error": UNREADABLE_FILE_ERROR}
 
     try:
         from analysis.profiler import build_followup_decision_prompt, build_followup_answer_prompt
@@ -511,8 +545,11 @@ def answer_followup(
         answer = insight_llm(answer_prompt, temperature=0.2)
 
         return {"success": True, "answer": answer.strip(), "error": None}
+    except UserFacingError as e:
+        return {"success": False, "error": str(e)}
     except Exception as e:
-        return {"success": False, "error": f"Follow-up failed: {e}"}
+        _log(f"[auto-analyze followup] failed: {type(e).__name__}: {e}")
+        return {"success": False, "error": "This follow-up question could not be answered. Please try again."}
 
 def _extract_labelled_code_blocks(raw: str) -> list[tuple[str, str]]:
     """[(label, code)] for every ```python block, the label taken from an

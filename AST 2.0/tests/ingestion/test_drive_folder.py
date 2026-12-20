@@ -142,7 +142,7 @@ def main():
     # the key must not leak through errors either
     err = raises(dc.import_drive_many, f"https://drive.google.com/drive/folders/{FOLDER}", http=Net(boom=True))
     check("a network error while listing gives a plain message without the key or a URL", err is not None and KEY not in err and "http" not in err.lower(), str(err))
-    for status, body, expect in [(400, {"error": {"errors": [{"reason": "keyInvalid"}]}}, "GOOGLE_API_KEY"),
+    for status, body, expect in [(400, {"error": {"errors": [{"reason": "keyInvalid"}]}}, "access key"),
                                  (403, {"error": {"errors": [{"reason": "accessNotConfigured"}]}}, "not enabled"),
                                  (404, {}, "could not find that folder"), (403, {}, "private")]:
         err = raises(dc.import_drive_many, f"https://drive.google.com/drive/folders/{FOLDER}", http=Net(list_status=status, list_json=body))

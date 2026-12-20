@@ -360,13 +360,14 @@ def classify_failure(error: str) -> str:
     # The model PROVIDER was unavailable (rate limit / daily quota). That says
     # nothing about answer quality, so it is kept out of accuracy (summarize).
     if ("429" in e and "rate limit" in e) or "daily ai usage limit" in e \
+            or "ai service could not answer" in e \
             or ("ai provider" in e and ("rate-limiting" in e or "quota" in e)):
         return "infra_error"
     if "memory limit" in e:
         return "memory_limit"
     if "execution limit" in e or "timed out" in e or "timeout" in e:
         return "timeout"
-    if e.startswith(("analysis pipeline failed", "large-file analysis pipeline failed")) or "llm" in e or "api" in e:
+    if e.startswith(("analysis pipeline failed", "large-file analysis pipeline failed")) or "problem on our side" in e or "llm" in e or "api" in e:
         return "pipeline_error"
     return "execution_error"
 
@@ -445,7 +446,8 @@ def run_eval(
                 err = out.get("error") or "unknown error"
                 # Withheld on purpose ("I can't verify this") is not an error: its own outcome.
                 res = QuestionResult(q.id, run, q.question, q.category, q.answer_type, q.expected, "", False, False,
-                                     "abstained" if out.get("abstained") else classify_failure(err), err[:300], latency,
+                                     "abstained" if out.get("abstained") else classify_failure(out.get("errorDetail") or err),
+                                     str(out.get("errorDetail") or err)[:300], latency,
                                      out.get("resultType", ""), out.get("confidence", ""), q.manual_seconds)
             else:
                 v = check_answer(q, out)

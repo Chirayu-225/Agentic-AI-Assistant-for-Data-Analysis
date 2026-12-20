@@ -64,7 +64,7 @@ def main():
                        ("get_insights", lambda: get_insights("no-such-doc", "x.txt"))):
         r = call()
         check(f"{name}: unknown doc_id gives the re-upload message",
-              r.get("success") is False and "Document not found" in (r.get("error") or ""), str(r))
+              r.get("success") is False and "no longer available" in (r.get("error") or ""), str(r))
 
     print()
     print("=" * 70)

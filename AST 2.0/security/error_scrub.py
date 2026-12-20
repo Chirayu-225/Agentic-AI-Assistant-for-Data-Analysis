@@ -3,6 +3,7 @@ error_scrub.py — keep tracebacks, file paths and file names out of any text a 
 
 Pure standard library; it imports nothing from this project, so any layer can use it.
 
+    plain_run_error(text)  -> str   what a user is told when a calculation failed, in plain words
     scrub_error_text(text) -> str   one error string
     scrub_result(obj)      -> obj   a service result (dict / list), every error-ish string scrubbed
 
@@ -101,6 +102,27 @@ def scrub_error_text(text):
     if len(s) > MAX_CHARS:
         s = s[: MAX_CHARS - len(ELLIPSIS)].rstrip() + ELLIPSIS
     return s
+
+
+_MISSING_COLUMN = re.compile(r"""KeyError: ['"]([^'"\n]{1,60})['"]|column ["']([^"'\n]{1,60})["'] not found"""
+                             r"""|Referenced column ["']([^"'\n]{1,60})["']|["']([^"'\n]{1,60})["'] not in index""", re.I)
+
+
+def plain_run_error(text) -> str:
+    """A failed calculation in words a user can act on. `text` is the sandbox's or the database engine's own error:
+    callers log it and return it separately as errorDetail, which is shown only in the code panel the user opens."""
+    s = str(text or "")
+    low = s.lower()
+    if "time limit" in low or "timed out" in low or re.search(r"exceeded the \d+s", low) or "execution limit" in low:
+        return "This calculation took too long and was stopped. Try a simpler question or a smaller file."
+    if "memory" in low:
+        return "This calculation needed more memory than is allowed. Try a simpler question or a smaller file."
+    m = _MISSING_COLUMN.search(s)
+    if m:
+        name = next(g for g in m.groups() if g)
+        return (f'The calculation looked for a column called "{name}", which is not in your data. '
+                "Try asking again with the exact column name.")
+    return "The calculation for this question could not be completed. Try rephrasing it, or name the columns you mean."
 
 
 def _walk(value, in_error: bool):

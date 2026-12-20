@@ -7,8 +7,10 @@ import { Plot, themeTraces, themedLayout } from "@/components/ResultDisplay";
 import { useChartTheme } from "@/lib/theme";
 import ShowWork from "@/components/ShowWork";
 import MiniMarkdown from "@/components/MiniMarkdown";
+import { showHidden } from "@/lib/hiddenValues";
 import FallbackNotice from "@/components/FallbackNotice";
 import { CHECK_TOOLTIPS } from "@/lib/checkTooltips";
+import { plainError } from "@/lib/plainError";
 
 export const MAX_REDOS = 2;
 export const FAILED_TEXT = "This chart could not be drawn.";
@@ -139,7 +141,7 @@ function FollowUpSection({
         setAskError(res.error ?? "Could not answer that question.");
       }
     } catch (err) {
-      setAskError((err as Error).message);
+      setAskError(plainError(err));
     } finally {
       setAsking(false);
     }
@@ -306,7 +308,7 @@ export default function AutoAnalyzeReport({
         {insights.map((ins, i) => (
           <div key={i} className="border-l-2 border-finding/40 pl-3 border-b border-b-border/50 pb-3">
             <div className="flex items-start gap-2">
-              <p className="text-finding text-base flex-1">{ins.finding}</p>
+              <p className="text-finding text-base flex-1">{showHidden(ins.finding)}</p>
               {ins.verified && (
                 <span
                   className="font-mono text-xs text-accent border border-accent/50 rounded px-1.5 py-0.5 shrink-0"

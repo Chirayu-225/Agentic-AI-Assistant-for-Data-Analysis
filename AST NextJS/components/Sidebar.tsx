@@ -34,6 +34,12 @@ function prettyModel(id?: string): string {
   return name.replace(/-(\d+b)$/i, " $1").toUpperCase();
 }
 
+/** Which providers can answer: says BACKUP only when the server has a second one set up. */
+export function inferenceLabel(health: Health | null): string {
+  if (!health?.online) return "—";
+  return health.fallbackConfigured ? "GROQ + BACKUP" : "GROQ API";
+}
+
 /** Polls /api/health so the sidebar shows real status, not decoration. */
 function useBackendHealth(): Health | null {
   const [health, setHealth] = useState<Health | null>(null);
@@ -112,9 +118,9 @@ export default function Sidebar({
           value={health === null ? "CHECKING…" : health.online ? "ONLINE" : "OFFLINE"}
           valueClassName={health === null ? "text-muted" : health.online ? "text-accent" : "text-danger"}
         />
-        <StatRow label="CODE_MODEL" value={health?.online ? prettyModel(health.models?.code) : "—"} />
-        <StatRow label="CHAT_MODEL" value={health?.online ? prettyModel(health.models?.chat) : "—"} />
-        <StatRow label="INFERENCE" value={health?.online ? (health.fallbackConfigured ? "GROQ + BACKUP" : "GROQ API") : "—"} />
+        <StatRow label="CODE MODEL" value={health?.online ? prettyModel(health.models?.code) : "—"} />
+        <StatRow label="CHAT MODEL" value={health?.online ? prettyModel(health.models?.chat) : "—"} />
+        <StatRow label="INFERENCE" value={inferenceLabel(health)} />
         <StatRow label="EMBEDDINGS" value="LOCAL · CPU" />
       </div>
 

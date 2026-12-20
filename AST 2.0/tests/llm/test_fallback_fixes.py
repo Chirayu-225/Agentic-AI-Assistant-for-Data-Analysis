@@ -136,7 +136,9 @@ def main():
         e, _ = fails(lambda: lp.llm_code_call("p"))
     finally:
         lp._fallback_config = real_config
-    check("no backup configured: the wrapper message has no URL, body or org id", e is not None and clean(str(e)) and "HTTP 500" in str(e), str(e))
+    check("no backup configured: one plain sentence, no status code, URL, body or org id",
+          str(e) == "The AI service could not answer right now: the model is busy or temporarily unavailable. "
+                    "Please try again in a minute.", str(e))
 
     # ── 2. one short retry on the backup call ───────────────────────────────
     print("\n" + "=" * 70 + "\nPART 2 - backup retry\n" + "=" * 70)
