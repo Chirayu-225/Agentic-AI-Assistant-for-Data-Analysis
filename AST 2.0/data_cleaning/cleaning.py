@@ -11,6 +11,7 @@ import warnings
 import pandas as pd
 import numpy as np
 
+from data_cleaning.date_text import LOOKS_LIKE_MONTH_YEAR, read_dates
 from data_cleaning.missing_tokens import AMBIGUOUS_TOKENS, ambiguous_is_marker, check_policy, kept_note
 
 
@@ -26,10 +27,12 @@ _CURRENCY = re.compile(
 _NUMBER = re.compile(r"^-?\d+(?:\.\d+)?$")
 
 _DATE_LIKE = (
-    r"^\s*(?:\d{4}[-/.]\d{1,2}[-/.]\d{1,2}"          # 2026-03-05, 2026/03/05
+    r"(?i)^\s*(?:\d{4}[-/.]\d{1,2}[-/.]\d{1,2}"          # 2026-03-05, 2026/03/05
     r"|\d{1,2}[-/.]\d{1,2}[-/.]\d{2,4}"               # 05/03/2026
     r"|\d{1,2}\s+[A-Za-z]{3,9}\.?,?\s+\d{2,4}"        # 05 Mar 2026
-    r"|[A-Za-z]{3,9}\.?\s+\d{1,2},?\s+\d{2,4})"       # Mar 5, 2026
+    r"|[A-Za-z]{3,9}\.?\s+\d{1,2},?\s+\d{2,4}"        # Mar 5, 2026
+    r"|\d{4}[-/]\d{1,2}|\d{1,2}[-/]\d{4}"              # 2026-03, 03/2026 (a month)
+    rf"|{LOOKS_LIKE_MONTH_YEAR})"                          # Mar 2026, Mar-26
     r"(?:[ T]\d{1,2}:\d{2}(?::\d{2})?)?\s*$"          # optional time
 )
 
@@ -54,10 +57,11 @@ def _parse_money(series: pd.Series) -> tuple[pd.Series, bool]:
     return values, had_currency
 
 
+_BLANK_TEXT = {"", "nan", "none", "null", "nat"}
 _NUMERIC_DATE = re.compile(r"^\s*(\d{1,2})[-/.](\d{1,2})[-/.](\d{2}|\d{4})(?:[ T].*)?\s*$")
 
 
-def _parse_dates(series: pd.Series) -> tuple[pd.Series, str]:
+def _parse_dates_ex(series: pd.Series):
     """Parses a date column with ONE convention for the whole column.
 
     Numeric dates like 05/03/2026 are ambiguous: 5 March (day-first, the
@@ -73,8 +77,14 @@ def _parse_dates(series: pd.Series) -> tuple[pd.Series, str]:
     target users' convention) and the returned note says so. ISO
     (2026-03-05) and named-month dates are unambiguous and parsed as-is.
 
-    Returns (parsed dates, note for the cleaning log — '' if nothing to say)."""
+    Values with no day or no year are read one at a time by data_cleaning.date_text: "Mar 2026" is the first of March, and
+    "May-25" is May 2025 only when the rest of the column is written as month and year — otherwise it is left blank and
+    reported as ambiguous. A value that is not a date never stops the step.
+
+    Returns (parsed dates, note for the cleaning log — '' if nothing to say, ambiguous mask, unreadable mask)."""
     text = series.astype(str).str.strip()
+    ambiguous = pd.Series(False, index=series.index)
+    unreadable = pd.Series(False, index=series.index)
     parts = text.str.extract(_NUMERIC_DATE)
     numeric = parts[0].notna()
     note = ""
@@ -87,7 +97,7 @@ def _parse_dates(series: pd.Series) -> tuple[pd.Series, str]:
         if day_first_evidence and month_first_evidence:
             return pd.Series(pd.NaT, index=series.index), (
                 "mixes day-first and month-first dates (e.g. both 25/03 and 03/25) — "
-                "left as text; fix the source so one convention is used")
+                "left as text; fix the source so one convention is used"), ambiguous, unreadable
         if month_first_evidence:
             dayfirst = False
             note = "read as month-first (MM/DD/YYYY): some values have a day part above 12"
@@ -105,14 +115,22 @@ def _parse_dates(series: pd.Series) -> tuple[pd.Series, str]:
         day, month = (a, b) if dayfirst else (b, a)
         out.loc[numeric] = pd.to_datetime(
             pd.DataFrame({"year": y, "month": month, "day": day}), errors="coerce")
-    rest = ~numeric
+    unreadable.loc[numeric] = out[numeric].isna()
+    blank = series.isna() | text.str.lower().isin(_BLANK_TEXT)
+    rest = ~numeric & ~blank
     if rest.any():
-        with warnings.catch_warnings():
-            warnings.simplefilter("ignore", UserWarning)
-            try:
-                out.loc[rest] = pd.to_datetime(text[rest], errors="coerce", format="mixed")
-            except (TypeError, ValueError):  # pandas < 2.0 has no format="mixed"
-                out.loc[rest] = pd.to_datetime(text[rest], errors="coerce")
+        read = read_dates(text[rest])
+        out.loc[rest] = read.values
+        ambiguous.loc[rest] = read.ambiguous
+        unreadable.loc[rest] = read.unreadable
+        if read.note:
+            note = "; ".join(x for x in (note, read.note) if x)
+    return out, note, ambiguous, unreadable
+
+
+def _parse_dates(series: pd.Series) -> tuple[pd.Series, str]:
+    """(parsed dates, note) — see _parse_dates_ex."""
+    out, note, _, _ = _parse_dates_ex(series)
     return out, note
 
 
@@ -127,7 +145,7 @@ def _currency_labels(series: pd.Series) -> list[str]:
 
 
 def _keep_unparsed(df_c: pd.DataFrame, col: str, original: pd.Series, parsed: pd.Series,
-                   present: pd.Series, what: str, log: list) -> None:
+                   present: pd.Series, what: str, log: list, ambiguous: pd.Series | None = None) -> None:
     """A non-blank cell that couldn't be converted ('pending', 'TBD') is not
     the same as an empty cell. Keep its original text in a side column and
     name it in the log, instead of silently turning it into a blank."""
@@ -135,15 +153,23 @@ def _keep_unparsed(df_c: pd.DataFrame, col: str, original: pd.Series, parsed: pd
     n = int(lost.sum())
     if not n:
         return
+    unsure = (lost & ambiguous) if ambiguous is not None else lost & False
+    n_unsure = int(unsure.sum())
+    n = n - n_unsure
     side = f"{col}_original"
     k = 2
     while side in df_c.columns:
         side = f"{col}_original_{k}"
         k += 1
     df_c[side] = original.where(lost)
-    examples = ", ".join(repr(v) for v in original[lost].astype(str).unique()[:4])
-    log.append(f"⚠ {n} value(s) in '{col}' aren't {what} ({examples}) — blank in '{col}', "
-               f"original text kept in '{side}'")
+    if n:
+        examples = ", ".join(repr(v) for v in original[lost & ~unsure].astype(str).unique()[:4])
+        log.append(f"⚠ {n} value(s) in '{col}' aren't {what} ({examples}) — blank in '{col}', "
+                   f"original text kept in '{side}'")
+    if n_unsure:
+        examples = ", ".join(repr(v) for v in original[unsure].astype(str).unique()[:4])
+        log.append(f"⚠ {n_unsure} ambiguous value(s) in '{col}' ({examples}) were not guessed — blank in '{col}', "
+                   f"original text kept in '{side}'")
 
 
 def _category_key(value: str) -> str:
@@ -456,15 +482,18 @@ def rule_based_clean(raw_df: pd.DataFrame, drop_exact_duplicates: bool = False,
         #     and codes are never coerced.
         looks_like_date = series[present].str.contains(_DATE_LIKE, regex=True, na=False)
         if looks_like_date.sum() >= n_present * 0.6:
-            parsed_date, date_note = _parse_dates(series)
+            parsed_date, date_note, ambiguous_dates, _ = _parse_dates_ex(series)
             if parsed_date[present].notna().sum() >= n_present * 0.8:
                 original = df_c[col].copy()
                 df_c[col] = parsed_date.where(present)
                 log.append(f"✓ Parsed dates in '{col}'" + (f": {date_note}" if date_note else ""))
-                _keep_unparsed(df_c, col, original, parsed_date, present, "valid dates", log)
+                _keep_unparsed(df_c, col, original, parsed_date, present, "valid dates", log, ambiguous_dates)
                 continue
             if date_note.startswith("mixes"):
                 log.append(f"⚠ '{col}' {date_note}")
+                continue
+            if (present & ambiguous_dates).any():
+                log.append(f"⚠ '{col}' looks like dates but was left as text: {date_note}")
                 continue
 
     # ── 6. Strip whitespace from remaining strings (preserve real NaN) ─────────

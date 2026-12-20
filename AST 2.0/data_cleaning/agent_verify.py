@@ -103,13 +103,24 @@ def _exact_equal(b: np.ndarray, a: np.ndarray) -> np.ndarray:
     return np.fromiter((bool(x == y) for x, y in zip(b, a)), dtype=bool, count=len(b))
 
 
+MIN_REAL_YEAR = 1000                                          # below this a parsed date is a missing year, not a date
+
+
 def _parse_datetimes(text: pd.Series) -> pd.Series:
+    """Each value read as a date, or NaT. A value pandas fills in without a year (pandas 3 reads "May-25" as year 1) is not a
+    date here, so two different-looking values can never be called "the same date" because both lost their year."""
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         try:
-            return pd.to_datetime(text, errors="coerce", format="mixed")
-        except (TypeError, ValueError):                       # pandas < 2.0 has no format="mixed"
-            return pd.to_datetime(text, errors="coerce")
+            try:
+                out = pd.to_datetime(text, errors="coerce", format="mixed")
+            except (TypeError, ValueError):                   # pandas < 2.0 has no format="mixed"
+                out = pd.to_datetime(text, errors="coerce")
+            if getattr(out.dt, "tz", None) is not None:
+                out = out.dt.tz_convert("UTC").dt.tz_localize(None)
+            return out.where(out.dt.year >= MIN_REAL_YEAR)
+        except (TypeError, ValueError, AttributeError, OverflowError):   # a column pandas cannot read: no value is a date
+            return pd.Series(pd.NaT, index=text.index, dtype="datetime64[ns]")
 
 
 def _equivalent(b_vals: np.ndarray, a_vals: np.ndarray, allow_case: bool) -> np.ndarray:
