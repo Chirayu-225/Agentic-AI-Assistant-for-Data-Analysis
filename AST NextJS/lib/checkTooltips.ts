@@ -17,6 +17,10 @@ export const CHECK_TOOLTIPS = {
   auditExplained:
     "Checked: every cell that differs between your file and the cleaned table is matched to a recorded fix. " +
     "Not proven: that each fix was the right one.",
+  // RagResultDisplay: rag/figure_check.py looks every number up in the cited passages
+  figuresFound:
+    "Checked: every number in this answer, with its unit, also stands in a passage it cites. " +
+    "Not proven: that the passage says the same thing about it.",
   // PII notices: security/pii_redaction.py pattern scan
   piiPatterns:
     "Checked: patterns for emails, phone numbers, card and ID numbers. " +

@@ -127,10 +127,17 @@ export interface RagSource {
   distance?: number | null;
 }
 
+/** Which numbers in an answer stand in the passages it cites (rag/figure_check.py). Absent when there are none. */
+export interface FigureCheck {
+  status: "found" | "missing";
+  missing: string[];
+}
+
 export interface RagQueryResponse {
   success: boolean;
   answer?: string;
   sources?: RagSource[];
+  figureCheck?: FigureCheck | null;
   error?: string;
   llmFallbackUsed?: boolean;
 }
@@ -144,6 +151,7 @@ export interface RagInsightsResponse {
   success: boolean;
   insights?: string;
   sources?: RagSource[]; // the passages the insights were drawn from
+  figureCheck?: FigureCheck | null;
   error?: string;
   llmFallbackUsed?: boolean;
 }

@@ -1,7 +1,8 @@
 "use client";
 
 import { useId, useState } from "react";
-import type { RagSource } from "@/lib/pythonClient";
+import type { FigureCheck, RagSource } from "@/lib/pythonClient";
+import { CHECK_TOOLTIPS } from "@/lib/checkTooltips";
 import MiniMarkdown from "@/components/MiniMarkdown";
 import FallbackNotice from "@/components/FallbackNotice";
 import { showHidden } from "@/lib/hiddenValues";
@@ -13,6 +14,25 @@ interface RagResultDisplayProps {
   error?: string;
   sources?: RagSource[];
   fallbackUsed?: boolean;
+  figureCheck?: FigureCheck | null;
+}
+
+// A quiet line when every number stands in the cited passages; a plain notice naming the ones that do not. The answer
+// itself is always shown.
+function Figures({ check }: { check?: FigureCheck | null }) {
+  if (!check) return null;
+  if (check.status === "found") {
+    return (
+      <p className="font-mono text-[13px] text-muted mt-3 cursor-help" title={CHECK_TOOLTIPS.figuresFound}>
+        Figures found in the cited passages
+      </p>
+    );
+  }
+  return (
+    <p role="status" className="font-mono text-[13px] text-action border border-action/40 bg-action/10 rounded-md px-3 py-2 mt-3">
+      These figures were not found in the cited passages: {check.missing.join(", ")}
+    </p>
+  );
 }
 
 function Sources({ sources, idFor, active }: { sources: RagSource[]; idFor: (n: number) => string; active: number | null }) {
@@ -106,7 +126,7 @@ function Structured({ answer, ...chips }: { answer: RagAnswer } & ChipProps) {
   );
 }
 
-export default function RagResultDisplay({ kind, text, error, sources, fallbackUsed }: RagResultDisplayProps) {
+export default function RagResultDisplay({ kind, text, error, sources, fallbackUsed, figureCheck }: RagResultDisplayProps) {
   const uid = useId().replace(/[^a-zA-Z0-9_-]/g, "");
   const [active, setActive] = useState<number | null>(null);
 
@@ -142,6 +162,7 @@ export default function RagResultDisplay({ kind, text, error, sources, fallbackU
         // Not the shape asked for: show what the model wrote as ordinary text (never HTML, never an error).
         <MiniMarkdown text={text} className="text-text text-base leading-relaxed" />
       )}
+      <Figures check={figureCheck} />
       {list.length > 0 && <Sources sources={list} idFor={idFor} active={active} />}
     </div>
   );

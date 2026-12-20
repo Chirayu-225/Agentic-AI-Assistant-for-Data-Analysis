@@ -69,6 +69,8 @@ process.stdout.write(JSON.stringify({
   missing: show("- **Key details:** something [Passage 9]"),
   evilList: show("Lead " + evil + "\n- **" + evil + ":** " + evil + " [Passage 1]"),
   evilPlain: show(evil),
+  figuresOk: show("Costs were 412 [Passage 1]", { figureCheck: { status: "found", missing: [] } }),
+  figuresBad: show("Costs were $61.3 M and 9 [Passage 1]", { figureCheck: { status: "missing", missing: ["$61.3 M", "9"] } }),
   masked: show("Write to [REDACTED_EMAIL] [Passage 1]") + show("# Contact\n\ncall [REDACTED_INDIAN_MOBILE]"),
   insights: show("- **Cost risk:** one supplier, so renegotiate [Passage 2]", { kind: "insights" }),
 }));
@@ -142,6 +144,12 @@ def main():
         check(f"{name}: HTML and script are shown as text, not markup",
               "<script" not in h and "<img" not in h and "&lt;script&gt;" in h and "&lt;img" in h, h[:300])
 
+    check("figures found: a small line, and no claim beyond that", "Figures found in the cited passages" in o["figuresOk"]
+          and "not found" not in o["figuresOk"] and not re.search(r"verified|cross-checked", o["figuresOk"], re.I), o["figuresOk"][-900:])
+    check("figures not found: named in a notice, and the answer is still shown",
+          "These figures were not found in the cited passages: $61.3 M, 9" in o["figuresBad"] and "Costs were $61.3 M and 9" in o["figuresBad"]
+          and not re.search(r"verified|cross-checked", o["figuresBad"], re.I), o["figuresBad"][-900:])
+    check("no figure check: no line at all", "cited passages" not in o["narrow"])
     check("masked personal data is shown in words, not as a code", "[email hidden]" in o["masked"]
           and "[mobile number hidden]" in o["masked"] and "REDACTED" not in o["masked"], o["masked"][:400])
 

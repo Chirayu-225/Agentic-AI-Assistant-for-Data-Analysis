@@ -429,6 +429,7 @@ Instructions:
 - Keep the answer concise and factual. Plain English only.
 - Never guess. If the question asks for a point the passages do not cover, write "Not mentioned in the document" for that point, or leave it out.
 - Keep names, numbers and dates exactly as written in the passages.
+- Copy every figure exactly as the passages write it, with its units and wording: for example "61,300 (USD thousands)", not "$61.3 M". Never convert, round, rescale or add up figures.
 
 Answer format (choose by the kind of question):
 
@@ -471,6 +472,7 @@ Rules:
 - Use only what is in the passages. Never guess; write fewer bullets rather than invent one
 - Reference specific facts, numbers, names, or claims from the passages
 - Keep names, numbers and dates exactly as written in the passages
+- Copy every figure exactly as the passages write it, with its units and wording: for example "61,300 (USD thousands)", not "$61.3 M". Never convert, round, rescale or add up figures.
 - Be direct — no filler phrases
 - If you see risks, flag them first
 - If data or statistics are present, include them
@@ -502,6 +504,16 @@ def rag_answer(doc_id: str, query: str, doc_name: str,
     return rag_answer_with_sources(doc_id, query, doc_name, top_k, temperature)["answer"]
 
 
+def _figure_check(answer: str, sources: list[dict]) -> Optional[dict]:
+    """Which numbers in the answer stand in the passages it cites (figure_check.py). It never costs the user the answer."""
+    from rag.figure_check import check_figures
+    try:
+        return check_figures(answer, sources)
+    except Exception as e:
+        print(f"[rag] the figure check failed: {type(e).__name__}: {e}", flush=True)
+        return None
+
+
 def rag_answer_with_sources(doc_id: str, query: str, doc_name: str,
                             top_k: int = 5, temperature: float = 0.2) -> dict:
     """Same pipeline as rag_answer, plus the passages it was grounded in.
@@ -524,7 +536,7 @@ def rag_answer_with_sources(doc_id: str, query: str, doc_name: str,
             "text": text,
             "distance": round(float(dist), 4) if dist is not None else None,
         })
-    return {"answer": answer, "sources": sources}
+    return {"answer": answer, "sources": sources, "figureCheck": _figure_check(answer, sources)}
 
 
 def extract_document_insights(doc_id: str, doc_name: str,
@@ -550,7 +562,7 @@ def extract_insights_with_sources(doc_id: str, doc_name: str, temperature: float
     insights = llm_chat_call(prompt, temperature).strip()
     sources = [{"passage": i, "text": redact_pii_logged(chunk, context=f"RAG insight source {i}"), "distance": None}
                for i, chunk in enumerate(sample, start=1)]
-    return {"insights": insights, "sources": sources}
+    return {"insights": insights, "sources": sources, "figureCheck": _figure_check(insights, sources)}
 
 
 # ─────────────────────────────────────────────────────────────────────────────

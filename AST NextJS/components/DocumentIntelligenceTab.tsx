@@ -6,7 +6,7 @@ import RagQueryPanel from "@/components/RagQueryPanel";
 import RagResultDisplay from "@/components/RagResultDisplay";
 import { getOrCreateSessionId } from "@/lib/sessionId";
 import { DocumentPiiNotice } from "@/components/PiiNotice";
-import type { RagIndexResponse, RagQueryResponse, RagInsightsResponse, ExtractedTable, RagSource, DocumentPiiReport } from "@/lib/pythonClient";
+import type { RagIndexResponse, RagQueryResponse, RagInsightsResponse, ExtractedTable, RagSource, DocumentPiiReport, FigureCheck } from "@/lib/pythonClient";
 import { plainError } from "@/lib/plainError";
 
 type IndexState =
@@ -16,8 +16,8 @@ type IndexState =
   | { status: "error"; message: string };
 
 type ResultState =
-  | { kind: "answer"; text?: string; error?: string; question: string; sources?: RagSource[]; fallbackUsed?: boolean }
-  | { kind: "insights"; text?: string; error?: string; sources?: RagSource[]; fallbackUsed?: boolean }
+  | { kind: "answer"; text?: string; error?: string; question: string; sources?: RagSource[]; fallbackUsed?: boolean; figureCheck?: FigureCheck | null }
+  | { kind: "insights"; text?: string; error?: string; sources?: RagSource[]; fallbackUsed?: boolean; figureCheck?: FigureCheck | null }
   | null;
 
 export default function DocumentIntelligenceTab({
@@ -106,7 +106,7 @@ export default function DocumentIntelligenceTab({
         }),
       });
       const data = (await res.json()) as RagQueryResponse;
-      setResult({ kind: "answer", text: data.answer, error: data.error, question: query, sources: data.sources, fallbackUsed: data.llmFallbackUsed });
+      setResult({ kind: "answer", text: data.answer, error: data.error, question: query, sources: data.sources, fallbackUsed: data.llmFallbackUsed, figureCheck: data.figureCheck });
     } catch (err) {
       setResult({ kind: "answer", error: plainError(err), question: query });
     } finally {
@@ -129,7 +129,7 @@ export default function DocumentIntelligenceTab({
         }),
       });
       const data = (await res.json()) as RagInsightsResponse;
-      setResult({ kind: "insights", text: data.insights, error: data.error, sources: data.sources, fallbackUsed: data.llmFallbackUsed });
+      setResult({ kind: "insights", text: data.insights, error: data.error, sources: data.sources, fallbackUsed: data.llmFallbackUsed, figureCheck: data.figureCheck });
     } catch (err) {
       setResult({ kind: "insights", error: plainError(err) });
     } finally {
@@ -213,11 +213,11 @@ export default function DocumentIntelligenceTab({
       {result && result.kind === "answer" && (
         <div>
           <p className="font-mono text-[13px] text-muted mb-2">Q: {result.question}</p>
-          <RagResultDisplay kind="answer" text={result.text} error={result.error} sources={result.sources} fallbackUsed={result.fallbackUsed} />
+          <RagResultDisplay kind="answer" text={result.text} error={result.error} sources={result.sources} fallbackUsed={result.fallbackUsed} figureCheck={result.figureCheck} />
         </div>
       )}
       {result && result.kind === "insights" && (
-        <RagResultDisplay kind="insights" text={result.text} error={result.error} sources={result.sources} fallbackUsed={result.fallbackUsed} />
+        <RagResultDisplay kind="insights" text={result.text} error={result.error} sources={result.sources} fallbackUsed={result.fallbackUsed} figureCheck={result.figureCheck} />
       )}
     </div>
   );

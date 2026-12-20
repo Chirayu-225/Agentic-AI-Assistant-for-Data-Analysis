@@ -66,7 +66,7 @@ def answer_question(doc_id: str, query: str, doc_name: str) -> dict:
         from rag.rag_engine import rag_answer_with_sources
 
         out = rag_answer_with_sources(doc_id, query, doc_name)
-        return {"success": True, "answer": out["answer"], "sources": out["sources"]}
+        return {"success": True, "answer": out["answer"], "sources": out["sources"], "figureCheck": out.get("figureCheck")}
     except KeyError:
         # get_collection() raises this when doc_id doesn't exist: the index was removed or never finished.
         return {
@@ -84,7 +84,7 @@ def get_insights(doc_id: str, doc_name: str) -> dict:
         from rag.rag_engine import extract_insights_with_sources
 
         out = extract_insights_with_sources(doc_id, doc_name)
-        return {"success": True, "insights": out["insights"], "sources": out["sources"]}
+        return {"success": True, "insights": out["insights"], "sources": out["sources"], "figureCheck": out.get("figureCheck")}
     except KeyError:
         return {
             "success": False,
