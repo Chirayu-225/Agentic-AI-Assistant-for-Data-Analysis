@@ -40,7 +40,7 @@ uvicorn>=0.29.0
 requests>=2.31.0
 # ── Data connectors (data_connectors.py) ──────────────────────────────────────
 pymysql>=1.1.0  # Join SQL Analysis: import a table from MySQL
-# ── Versioned datasets (storage/dataset_store.py), only needed with DATABASE_URL ──
+# ── Accounts database (storage/database.py) ──
 psycopg[binary]>=3.1
 PyJWT>=2.10  # the signed token naming the user of a request, see auth/assertion.py
 psycopg_pool>=3.2  # connections of the accounts database, see storage/database.py
