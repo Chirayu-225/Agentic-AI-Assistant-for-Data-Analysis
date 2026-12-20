@@ -205,7 +205,7 @@ def _run_one_chart(plan: dict, schema_text: str, df: pd.DataFrame, session_id: s
     Plotly figure) gets ONE repair retry: the model is shown its own code and
     the error and asked to rewrite it. Generated code differs run to run, so
     a single blocked method shouldn't cost the user a whole chart."""
-    from analysis.chart_colours import explain_or_neutral
+    from analysis.chart_layout import finish_chart
     from analysis.query_engine import build_chart_code_prompt, llm_with_fallback, extract_and_clean_code
     from execution.sandbox_limits import run_sandboxed
 
@@ -234,7 +234,7 @@ def _run_one_chart(plan: dict, schema_text: str, df: pd.DataFrame, session_id: s
 
             return {
                 **base, "resultType": "chart",
-                "resultData": explain_or_neutral(json.loads(sbr.value.to_json()), plan["title"]), "error": None,
+                "resultData": finish_chart(json.loads(sbr.value.to_json()), plan["title"]), "error": None,
                 "code": code,
             }
 

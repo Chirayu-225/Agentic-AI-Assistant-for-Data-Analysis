@@ -136,8 +136,8 @@ def _shape_result(value: Any) -> dict:
         }
 
     if _is_plotly_fig(value):
-        from analysis.chart_colours import explain_or_neutral
-        return {"resultType": "chart", "resultData": explain_or_neutral(json.loads(value.to_json()))}
+        from analysis.chart_layout import finish_chart
+        return {"resultType": "chart", "resultData": finish_chart(json.loads(value.to_json()))}
 
     if _is_matplotlib_fig(value):
         return {
