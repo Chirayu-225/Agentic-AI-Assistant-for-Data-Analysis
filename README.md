@@ -13,7 +13,7 @@ Ask plain-English questions about a spreadsheet and get numbers you can check. T
 
 | | |
 |---|---|
-| Automated test modules | **119**, all offline (no network, no API key) |
+| Automated test modules | **121**, all offline (no network, no API key) |
 | Eval gate | **56** hand-checked questions over 4 datasets: 56 correct, **0 wrong answers shown as verified** |
 | Adversarial suite | **91** attack checks: query-plan, sandbox, prompt injection, hijacked model, cross-session, resource |
 | Double computation | **10 of 10** injected engine faults caught; no false alarms over **2,500** random plans |
@@ -184,6 +184,7 @@ flowchart LR
 | `security/` | Rate limiter, PII redaction, prompt-injection fence |
 | `storage/` | Caches, session-scoped storage, local uploads, versioned dataset store |
 | `audit/` | Hash-chained audit log and the change ledger |
+| `auth/` | Accounts, linked sign-ins, sessions and the signed user token |
 | `evaluation/` | Eval harness, eval gate, cleaning benchmark — measures the rest, imported by nothing |
 | `tests/` | One folder per package, plus `tests/architecture/` |
 
@@ -282,7 +283,7 @@ Web app (`AST NextJS\.env.local`): `PYTHON_SERVICE_URL`, `PYTHON_SERVICE_SECRET`
 From `AST 2.0` with the virtual environment active:
 
 ```bat
-python run_tests.py                          :: all 119 test modules, offline
+python run_tests.py                          :: all 121 test modules, offline
 python run_tests.py storage llm              :: only modules whose name contains these words
 python -m tests.security.test_adversarial_suite
 python -m evaluation.eval_gate               :: release gate (replays recorded model answers)
@@ -343,6 +344,7 @@ All routes are `POST` unless noted, take JSON, and require the `X-Service-Secret
 | `/multi-table/result` | A join result as CSV, Excel or a new dataset |
 | `/rag/index/start`, `/rag/index/status` | Start indexing a document in the background; its stage, time and result |
 | `/rag/index`, `/rag/query`, `/rag/insights` | Document indexing in one request, cited Q&A, key insights |
+| `/auth/sign-in`, `/auth/sign-out`, `GET /me` | Accounts (in progress, not used by the web app yet): sign-in report, sign-out, who is signed in. They also need a signed `X-User-Assertion` |
 | `GET /health` | Liveness |
 | `GET /admin/stats` | Cache hit rates, limiter counters, audit-chain status, circuit breakers, model calls today and how many the backup answered or failed, dataset store status |
 

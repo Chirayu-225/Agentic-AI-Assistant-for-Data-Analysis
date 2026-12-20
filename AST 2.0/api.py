@@ -42,7 +42,8 @@ _HOSTED = bool(os.environ.get("RENDER")) or os.environ.get("APP_ENV", "").lower(
 load_dotenv(override=not _HOSTED)
 
 import requests
-from fastapi import FastAPI, Header, HTTPException, Request
+from fastapi import Depends, FastAPI, Header, HTTPException, Request
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
@@ -66,6 +67,8 @@ from storage import cache_layer
 from security import rate_limiter
 from storage import local_store
 from storage import database
+from auth import assertion as auth_assertion
+from auth import service as auth_service
 from ingestion import data_connectors
 from llm.llm_provider import usage_stats as llm_usage_stats
 from llm import llm_provider, resilience
@@ -386,6 +389,27 @@ def _check_secret(x_service_secret: str = Header(default="")) -> None:
         raise HTTPException(status_code=401, detail="The web app and the analysis service are not set up to work together.")
 
 
+def _auth_errors(fn):
+    """Runs one step of the sign-in code and turns what it raises into a status and a plain sentence."""
+    try:
+        return fn()
+    except auth_service.NotSignedIn as e:
+        raise HTTPException(status_code=401, detail=str(e)) from None
+    except auth_assertion.NotConfigured:
+        print("[api] refused: AUTH_ASSERTION_SECRET is missing or shorter than 32 characters", flush=True)
+        raise HTTPException(status_code=503, detail=auth_service.NOT_SET_UP) from None
+    except database.DatabaseUnavailable as e:
+        raise HTTPException(status_code=503, detail=str(e)) from None
+
+
+def current_user(request: Request, x_service_secret: str = Header(default=""),
+                 x_user_assertion: str = Header(default="")) -> auth_service.User:
+    """The signed-in user a request is for: the service secret, the signed assertion for this very path and an active
+    session, all three. Used as a dependency. The routes below do not use it yet, except /me and /auth/sign-out."""
+    _check_secret(x_service_secret)
+    return _auth_errors(lambda: auth_service.current_user(x_user_assertion, request.url.path))
+
+
 def _limit(group: str, key: str, session_id: str | None = None, filename: str | None = None) -> None:
     """Per-caller rate limit (see rate_limiter.py for the policy table and
     why it keys on sessionId, not IP). Also binds who/what to the audit
@@ -540,6 +564,41 @@ def health():
         "fallbackConfigured": llm_provider.fallback_configured(),
         "sandboxMemoryCap": _SANDBOX_HAS_MEMORY_CAP,
     }
+
+
+class SignOutRequest(BaseModel):
+    everywhere: bool = False
+
+
+MAX_SIGN_IN_BYTES = 64 * 1024
+
+
+@app.post("/auth/sign-in")
+async def auth_sign_in(request: Request, x_service_secret: str = Header(default=""),
+                       x_user_assertion: str = Header(default="")):
+    """The web app reports what Google or GitHub said. Answers with a new session, or with why there is none."""
+    _check_secret(x_service_secret)
+    body = b""
+    async for chunk in request.stream():
+        body += chunk
+        if len(body) > MAX_SIGN_IN_BYTES:
+            raise HTTPException(status_code=413, detail="That sign-in request is too large.")
+
+    def work():
+        req = auth_service.read_sign_in(x_user_assertion, request.url.path, body)
+        _limit("light", "sign-in:" + audit_log.sha_short(f"{req.provider}:{req.providerAccountId}"))
+        return auth_service.sign_in(req)
+    return await run_in_threadpool(_auth_errors, work)
+
+
+@app.post("/auth/sign-out")
+def auth_sign_out(req: SignOutRequest, user: auth_service.User = Depends(current_user)):
+    return _auth_errors(lambda: auth_service.sign_out(user, req.everywhere))
+
+
+@app.get("/me")
+def me(user: auth_service.User = Depends(current_user)):
+    return _auth_errors(lambda: auth_service.profile(user))
 
 
 @app.post("/analyze")

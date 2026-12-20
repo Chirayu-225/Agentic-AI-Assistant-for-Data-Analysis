@@ -13,6 +13,8 @@ It fails when
 Layers, lowest first (a package may use the ones above it in this list, never below):
   audit, llm, storage            leaf packages: import no other package
   security, execution            use audit only
+  auth                           accounts and sessions; uses audit and storage. The only package whose SQL may name the
+                                 account tables, which have no row rules of their own
   ingestion <-> data_cleaning    one ACCEPTED cycle: the file reader applies the cleaning
                                  package's missing-value rules, and the cleaning agent reads
                                  files. Splitting it means moving the NA-token and stage-0
@@ -24,17 +26,19 @@ Layers, lowest first (a package may use the ones above it in this list, never be
 """
 import ast
 import os
+import re
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-PACKAGES = ["analysis", "audit", "data_cleaning", "evaluation", "execution",
+PACKAGES = ["analysis", "audit", "auth", "data_cleaning", "evaluation", "execution",
             "ingestion", "llm", "rag", "security", "storage"]
 
 ALLOWED = {
     "audit": set(),
     "llm": set(),
     "storage": set(),
+    "auth": {"audit", "storage"},
     "security": {"audit"},
     "execution": {"audit"},
     "ingestion": {"data_cleaning", "storage"},
@@ -42,7 +46,7 @@ ALLOWED = {
     "analysis": {"audit", "data_cleaning", "execution", "ingestion", "llm", "security", "storage"},
     "rag": {"ingestion", "llm", "security"},
     "evaluation": {"analysis", "data_cleaning", "execution", "ingestion", "rag"},
-    "api": {"analysis", "audit", "data_cleaning", "execution", "ingestion", "llm", "rag",
+    "api": {"analysis", "audit", "auth", "data_cleaning", "execution", "ingestion", "llm", "rag",
             "security", "storage"},
 }
 
@@ -68,6 +72,12 @@ def modules():
                     out.append((pkg, os.path.relpath(os.path.join(dirpath, f), ROOT)))
     out.append(("api", "api.py"))
     return sorted(out)
+
+
+def sources():
+    for _, path in modules():
+        with open(os.path.join(ROOT, path), encoding="utf-8") as f:
+            yield path, f.read()
 
 
 def imported_packages(path):
@@ -147,6 +157,13 @@ def main():
     check("nothing but api.py imports the HTTP layer", not any("api" in d for d in edges.values()))
     check("nothing but tests imports the evaluation package", importers_of("evaluation") == [],
           str(importers_of("evaluation")))
+
+    print("\n" + "=" * 70 + "\nPART 5 - the account tables belong to auth\n" + "=" * 70)
+    table = re.compile(r"\b(?:FROM|JOIN|INTO|UPDATE)\s+(?:public\.)?(users|identities|sessions)\b")
+    inside = {p for p, text in sources() if table.search(text) and p.startswith("auth" + os.sep)}
+    outside = [p for p, text in sources() if table.search(text) and not p.startswith("auth" + os.sep)]
+    check("auth reads and writes them", len(inside) >= 2, str(inside))
+    check("no other package does", not outside, str(outside))
 
     print("\n" + "=" * 70)
     if FAIL:
