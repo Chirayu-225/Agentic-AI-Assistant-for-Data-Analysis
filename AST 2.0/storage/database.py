@@ -1,0 +1,127 @@
+"""
+database.py - the app's connection to the accounts database (AST_DATABASE_URL).
+
+    open_at_startup()              refuses to start with a role the row rules would not hold back
+    with transaction(user_id) ...  one transaction in which only that user's rows exist
+    with transaction() ...         no user: the account tables only, every other table looks empty
+
+A superuser, an owner of the tables and a BYPASSRLS role all ignore row-level security. With one of them every isolation
+rule in the database would be silently off, so the role is checked at start-up and again on every new connection.
+
+This is separate from dataset_store.py and its DATABASE_URL, which keep working as before until datasets move here.
+"""
+from __future__ import annotations
+
+import contextlib
+import os
+import threading
+import uuid
+from typing import Iterator, Optional
+
+TIMEOUT_S = 5
+UNAVAILABLE = "Saved data cannot be reached right now. Check that PostgreSQL is running, then reload."
+
+
+class UnsafeRole(RuntimeError):
+    """The app must not run with this database role."""
+
+
+class DatabaseUnavailable(RuntimeError):
+    """str(e) is one plain sentence for the user."""
+
+    def __init__(self, why: str = ""):
+        super().__init__(UNAVAILABLE)
+        if why:
+            print(f"[database] {why}", flush=True)
+
+
+def url() -> str:
+    return os.environ.get("AST_DATABASE_URL", "").strip()
+
+
+def configured() -> bool:
+    return bool(url())
+
+
+def check_role(conn) -> None:
+    """Raises UnsafeRole unless row-level security applies to this connection and it cannot delete user data."""
+    role, is_super, bypass, owns_db, owns_table, member, deletes = conn.execute(f"""
+        SELECT r.rolname, r.rolsuper, r.rolbypassrls, d.datdba = r.oid,
+               EXISTS (SELECT 1 FROM pg_class c WHERE c.relowner = r.oid AND c.relkind IN ('r', 'p')),
+               pg_has_role(r.oid, d.datdba, 'MEMBER'),
+               coalesce(has_table_privilege(r.oid, {_table("datasets")}, 'DELETE'), false)
+        FROM pg_roles r, pg_database d WHERE r.rolname = current_user AND d.datname = current_database()""").fetchone()
+    why = ("is a superuser" if is_super else "has BYPASSRLS" if bypass else
+           "owns the database or its tables" if owns_db or owns_table or member else
+           "may delete user data directly" if deletes else None)
+    if why:
+        raise UnsafeRole(f"The database role {role} {why}, so one user could see another user's data. "
+                         "Use the role ast_app in AST_DATABASE_URL (docs/design/login-persistence.md, section 11).")
+
+
+def _table(name: str) -> str:
+    """A table's id from the catalog, which any role may read, even one with no rights on the schema."""
+    return ("(SELECT c.oid FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace "
+            f"WHERE n.nspname = 'public' AND c.relname = '{name}')")
+
+
+_pool = None
+_lock = threading.Lock()
+
+
+def _on_connect(conn) -> None:
+    check_role(conn)
+    conn.commit()
+
+
+def _get_pool():
+    global _pool
+    with _lock:
+        if _pool is None:
+            if not configured():
+                raise DatabaseUnavailable("AST_DATABASE_URL is not set")
+            from psycopg_pool import ConnectionPool
+            _pool = ConnectionPool(url(), min_size=1, max_size=10, timeout=TIMEOUT_S, configure=_on_connect, name="ast",
+                                   check=ConnectionPool.check_connection, kwargs={"connect_timeout": TIMEOUT_S}, open=True)
+        return _pool
+
+
+def open_at_startup() -> None:
+    """Does nothing when the database is not configured. An unsafe role stops the app. A server that is down does not:
+    it may come back, and until then requests that need it say so."""
+    if not configured():
+        return
+    import psycopg
+    try:
+        with psycopg.connect(url(), connect_timeout=TIMEOUT_S) as conn:
+            check_role(conn)
+            ready = conn.execute(f"SELECT {_table('schema_migrations')} IS NOT NULL").fetchone()[0]
+    except psycopg.OperationalError as e:
+        print(f"[database] not reachable at start-up ({type(e).__name__}); requests that need it will say so", flush=True)
+        return
+    print("[database] ready" if ready else "[database] has no tables yet: run python -m storage.migrate", flush=True)
+
+
+def close() -> None:
+    global _pool
+    with _lock:
+        if _pool is not None:
+            _pool.close()
+            _pool = None
+
+
+@contextlib.contextmanager
+def transaction(user_id: Optional[uuid.UUID] = None) -> Iterator:
+    """Commits at the end, rolls back on an exception. The user is set for this transaction only, so a pooled connection
+    never carries one user's identity into the next request."""
+    import psycopg
+    from psycopg_pool import PoolTimeout
+    try:
+        with _get_pool().connection() as conn:
+            if user_id is not None:
+                conn.execute("SELECT set_config('ast.user_id', %s, true)", (str(uuid.UUID(str(user_id))),))
+            yield conn
+    except PoolTimeout:
+        raise DatabaseUnavailable("no connection within the time limit") from None
+    except (psycopg.OperationalError, psycopg.errors.UndefinedTable) as e:
+        raise DatabaseUnavailable(type(e).__name__) from None

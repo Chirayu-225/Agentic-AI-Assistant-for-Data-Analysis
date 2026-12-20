@@ -1,0 +1,235 @@
+"""
+test_database_rules.py - the accounts database keeps users apart by itself, whatever the app's code does.
+
+On a throwaway PostgreSQL (tests/support/postgres.py), through the same role the app uses:
+  * row rules: no user set, 0 rows; the wrong user, 0 rows; a row for another user is refused
+  * rights: exactly the listed ones, no DELETE on user data, no way to become an administrator
+  * versions, history and audit entries cannot be changed, not even by the owner of the tables
+  * the erase functions act for the current user only, and take everything that belongs to the item with them
+The migrations and the role check have their own test, test_database_setup.py.
+
+Run from the "AST 2.0" folder:   python -m tests.storage.test_database_rules
+"""
+import os
+import uuid
+
+from tests.support import postgres as pg
+
+FAIL = []
+OWNED = ["datasets", "dataset_versions", "documents", "history", "results", "result_sources", "usage_daily"]
+SHA = "a" * 64
+
+
+def check(label, cond, detail=""):
+    print(f"[{'OK' if cond else 'FAIL'}] {label}" + (f" - {detail}" if detail and not cond else ""))
+    if not cond:
+        FAIL.append(label)
+
+
+def refused(fn):
+    """The name of the database error fn() ends in, or None when it went through."""
+    import psycopg
+    try:
+        fn()
+    except psycopg.Error as e:
+        return type(e).__name__
+    return None
+
+
+def fill(u):
+    """One of everything for a user; returns the ids."""
+    from storage import database
+    i = {k: uuid.uuid4() for k in ("dataset", "version", "version2", "document", "question", "result", "derived")}
+    with database.transaction(u) as c:
+        c.execute("INSERT INTO datasets (id, user_id, name, file_sha256, bytes, source) VALUES (%s,%s,'orders.csv',%s,10,'upload')",
+                  (i["dataset"], u, SHA))
+        for n, v, parent in ((1, "version", None), (2, "version2", i["version"])):
+            c.execute("INSERT INTO dataset_versions (id, dataset_id, user_id, version_no, parent_version_id, kind, content_sha256, file_path) "
+                      "VALUES (%s,%s,%s,%s,%s,'upload',%s,%s)", (i[v], i["dataset"], u, n, parent, SHA, f"users/{u}/versions/{i[v]}.parquet"))
+        c.execute("UPDATE datasets SET current_version_id = %s WHERE id = %s", (i["version2"], i["dataset"]))
+        c.execute("INSERT INTO documents (id, user_id, name, file_sha256, file_type, status) VALUES (%s,%s,'r.pdf',%s,'.pdf','ready')",
+                  (i["document"], u, SHA))
+        c.execute("INSERT INTO history (id, user_id, kind, dataset_id, version_id, question, response) VALUES (%s,%s,'question',%s,%s,'q','x')",
+                  (i["question"], u, i["dataset"], i["version2"]))
+        c.execute("INSERT INTO history (user_id, kind, document_id, question, response) VALUES (%s,'document_question',%s,'q','x')", (u, i["document"]))
+        c.execute("INSERT INTO results (id, user_id, kind, response, file_path) VALUES (%s,%s,'join','x',%s)",
+                  (i["result"], u, f"users/{u}/results/{i['result']}.parquet"))
+        c.execute("INSERT INTO result_sources (result_id, dataset_id, version_id, user_id) VALUES (%s,%s,%s,%s)",
+                  (i["result"], i["dataset"], i["version2"], u))
+        c.execute("INSERT INTO datasets (id, user_id, name, file_sha256, bytes, source, origin_result_id) "
+                  "VALUES (%s,%s,'join_result.csv',%s,5,'join',%s)", (i["derived"], u, SHA, i["result"]))
+        c.execute("INSERT INTO usage_daily (user_id, day, calls) VALUES (%s, current_date, 3)", (u,))
+    return i
+
+
+def counts(u):
+    from storage import database
+    with database.transaction(u) as c:
+        return {t: c.execute(f"SELECT count(*) FROM {t}").fetchone()[0] for t in OWNED}
+
+
+def row_rules(a, b, mine, theirs, want):
+    from storage import database
+    print("== row rules ==")
+    check("no user set: 0 rows in every table", set(counts(None).values()) == {0}, counts(None))
+    check("a user nobody knows: 0 rows", set(counts(uuid.uuid4()).values()) == {0})
+    check("each user sees their own rows, not the sum", counts(a) == want and counts(b) == want, counts(a))
+    ids = {"datasets": "dataset", "dataset_versions": "version", "documents": "document", "history": "question", "results": "result"}
+    with database.transaction(a) as c:
+        seen = {t: c.execute(f"SELECT count(*) FROM {t} WHERE id = %s", (theirs[k],)).fetchone()[0] for t, k in ids.items()}
+    check("the wrong user asking for a row by its id: 0 rows", set(seen.values()) == {0}, seen)
+
+    def insert_for(u, owner):
+        with database.transaction(u) as c:
+            c.execute("INSERT INTO datasets (user_id, name, file_sha256, bytes, source) VALUES (%s,'planted',%s,1,'upload')", (owner, SHA))
+    check("writing a row for another user is refused", refused(lambda: insert_for(a, b)) == "InsufficientPrivilege", refused(lambda: insert_for(a, b)))
+    check("... and without any user set too", refused(lambda: insert_for(None, b)) == "InsufficientPrivilege")
+    with database.transaction(a) as c:
+        n = c.execute("UPDATE datasets SET name = 'taken' WHERE id = %s", (theirs["dataset"],)).rowcount
+    check("changing another user's row changes nothing", n == 0, n)
+
+    def link(dataset):
+        with database.transaction(a) as c:
+            c.execute("INSERT INTO history (user_id, kind, dataset_id, question, response) VALUES (%s,'question',%s,'q','x')", (a, dataset))
+    check("a row cannot point at another user's dataset, with the same error as for one that does not exist",
+          refused(lambda: link(theirs["dataset"])) == refused(lambda: link(uuid.uuid4())) == "ForeignKeyViolation")
+
+    def path(p):
+        with database.transaction(a) as c:
+            c.execute("INSERT INTO results (user_id, kind, response, file_path) VALUES (%s,'join','x',%s)", (a, p))
+    check("a file path outside the user's own folder is refused", all(refused(lambda p=p: path(p)) == "CheckViolation" for p in
+          (f"users/{b}/results/x", f"users/{a}/../{b}/x", "C:/x", "/etc/x")))
+    with database._get_pool().connection() as c:
+        check("a pooled connection does not remember the last user", c.execute("SELECT ast_current_user()").fetchone()[0] is None)
+
+
+def rights(db, a):
+    from storage import database
+    print("\n== rights of the app's role ==")
+    with db.connect("ast_owner") as c:
+        def right(table, what):
+            return c.execute("SELECT has_table_privilege('ast_app', %s, %s)", (table, what)).fetchone()[0]
+        tables = [r[0] for r in c.execute("SELECT tablename FROM pg_tables WHERE schemaname = 'public' ORDER BY 1")]
+        check("no table of the design is missing", set(tables) == {*OWNED, "users", "identities", "sessions", "audit_entries", "erasures",
+                                                                  "schema_migrations"}, tables)
+        check("DELETE only on the list of files still to remove", [t for t in tables if right(t, "DELETE")] == ["erasures"])
+        check("TRUNCATE, REFERENCES and TRIGGER nowhere", not [t for t in tables for w in ("TRUNCATE", "REFERENCES", "TRIGGER") if right(t, w)])
+        check("whole-row UPDATE nowhere: only named columns", not [t for t in tables if right(t, "UPDATE")])
+        check("nothing at all on audit entries yet", not any(right("audit_entries", w) for w in ("SELECT", "INSERT", "UPDATE", "DELETE")))
+        updatable = {(r[0], r[1]) for r in c.execute("SELECT table_name, column_name FROM information_schema.column_privileges "
+                                                     "WHERE grantee = 'ast_app' AND privilege_type = 'UPDATE'")}
+        check("the columns the app may change are the intended ones", updatable == {
+            ("users", "display_name"), ("users", "erasing"), ("identities", "email"), ("identities", "verified_emails"),
+            ("sessions", "last_seen"), ("sessions", "ended_at"), ("datasets", "name"), ("datasets", "current_version_id"),
+            ("results", "title"), ("results", "response"), ("results", "redo_counts"), ("documents", "name"), ("documents", "status"),
+            ("documents", "chunk_count"), ("documents", "pii_report"), ("documents", "tables"), ("usage_daily", "calls")}, sorted(updatable))
+        check("USAGE on the schema, no CREATE", c.execute("SELECT has_schema_privilege('ast_app', 'public', 'USAGE'), "
+                                                          "has_schema_privilege('ast_app', 'public', 'CREATE')").fetchone() == (True, False))
+        check("nobody else has any right", c.execute("SELECT count(*) FROM information_schema.role_table_grants WHERE grantee = 'PUBLIC' "
+                                                     "AND table_schema = 'public'").fetchone()[0] == 0
+              and not c.execute("SELECT has_schema_privilege('public', 'public', 'USAGE')").fetchone()[0])
+        loose = [r[0] for r in c.execute("SELECT p.proname FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace "
+                                         "AND has_function_privilege('public', p.oid, 'EXECUTE')")]
+        check("no function is open to everyone", not loose, loose)
+        unruled = [r[0] for r in c.execute("SELECT relname FROM pg_class WHERE relkind = 'r' AND relnamespace = 'public'::regnamespace "
+                                           "AND NOT relrowsecurity ORDER BY 1")]
+        check("every table with a user's data has row rules", unruled == ["erasures", "identities", "schema_migrations", "sessions", "users"], unruled)
+
+    def app(sql):
+        def go():
+            with database.transaction(a) as c:
+                c.execute(sql)
+        return refused(go)
+    for label, sql in {
+        "deleting rows directly": "DELETE FROM datasets",
+        "becoming an administrator": "UPDATE users SET is_admin = true",
+        "being created as one": "INSERT INTO users (email, is_admin) VALUES ('x@y', true)",
+        "raising one's own limit": "UPDATE users SET daily_call_limit = 9999",
+        "reading the audit table": "SELECT * FROM audit_entries",
+        "turning the rules off": "ALTER TABLE datasets DISABLE ROW LEVEL SECURITY",
+        "taking the owner's role": "SET ROLE ast_owner",
+        "creating a table": "CREATE TABLE mine (x int)",
+        "changing the owner of a row": "UPDATE datasets SET user_id = gen_random_uuid()",
+        "rewriting a version": "UPDATE dataset_versions SET note = 'x'",
+        "rewriting an answer": "UPDATE history SET question = 'x'",
+        "noting a file to remove by hand": "INSERT INTO erasures (path) VALUES ('users/x')",
+    }.items():
+        check(f"refused: {label}", app(sql) == "InsufficientPrivilege", app(sql))
+
+
+def never_changed(db, a, b, mine, theirs):
+    print("\n== never changed ==")
+    with db.connect("ast_owner", autocommit=True) as c:
+        for t, col in (("dataset_versions", "note"), ("history", "question")):
+            check(f"{t}: even the owner cannot change a row", refused(lambda: c.execute(f"UPDATE {t} SET {col} = 'x'")) == "RaiseException")
+            check(f"{t}: or empty the table", refused(lambda: c.execute(f"TRUNCATE {t} CASCADE")) == "RaiseException")
+        actors = [c.execute("SELECT audit_actor FROM users WHERE id = %s", (u,)).fetchone()[0] for u in (a, b)]
+        for seq, who, ds in ((1, actors[0], mine["dataset"]), (2, actors[0], None), (3, actors[1], theirs["dataset"])):
+            c.execute("INSERT INTO audit_entries VALUES (%s, now(), %s, %s, 'body', 'orders.csv', 's', 'd', 'p', 'h')", (seq, who, ds))
+        for label, sql in {"the body cannot be changed": "UPDATE audit_entries SET body = 'x', detail = NULL, detail_salt = NULL",
+                           "the detail cannot be replaced": "UPDATE audit_entries SET detail = 'x'",
+                           "no entry can be deleted": "DELETE FROM audit_entries", "or all at once": "TRUNCATE audit_entries"}.items():
+            check(f"audit: {label}", refused(lambda s=sql: c.execute(s)) == "RaiseException")
+    return actors
+
+
+def erasing(db, a, b, mine, theirs, want, actors):
+    from storage import database
+    print("\n== erasing ==")
+
+    def erase(u, call, *params):
+        with database.transaction(u) as c:
+            return c.execute(f"SELECT {call}", params).fetchone()[0]
+    calls = {"ast_erase_dataset(%s)": "dataset", "ast_erase_document(%s)": "document", "ast_erase_history(%s)": "question",
+             "ast_erase_result(%s)": "result"}
+    check("another user's item: nothing happens, the same answer as for an unknown one",
+          not any(erase(a, f, theirs[k]) or erase(a, f, uuid.uuid4()) for f, k in calls.items()) and counts(b) == want, counts(b))
+    check("with no user set: nothing happens", not any(erase(None, f, mine[k]) for f, k in calls.items()) and not erase(None, "ast_erase_user()"))
+    check("a dataset goes with its versions, its answers and the join made from it", erase(a, "ast_erase_dataset(%s)", mine["dataset"]) is True)
+    got = counts(a)
+    check("... while the document and the dataset made from the join stay", got == {
+        "datasets": 1, "dataset_versions": 0, "documents": 1, "history": 1, "results": 0, "result_sources": 0, "usage_daily": 1}, got)
+    with database.transaction() as c:
+        paths = {r[0] for r in c.execute("SELECT path FROM erasures")}
+    check("... and its files are noted for removal", paths == {
+        f"users/{a}/versions/{mine['version']}.parquet", f"users/{a}/versions/{mine['version2']}.parquet",
+        f"users/{a}/results/{mine['result']}.parquet"}, paths)
+    with db.connect("ast_owner") as c:
+        left = [r[0] for r in c.execute("SELECT detail FROM audit_entries ORDER BY seq")]
+    check("... and the file name is gone from that dataset's audit entries only", left == [None, "orders.csv", "orders.csv"], left)
+    check("a single answer, result and document of the other user", erase(b, "ast_erase_history(%s)", theirs["question"])
+          and erase(b, "ast_erase_result(%s)", theirs["result"]) and erase(b, "ast_erase_document(%s)", theirs["document"])
+          and counts(b)["history"] == counts(b)["results"] == counts(b)["documents"] == 0 and counts(b)["datasets"] == 2, counts(b))
+    check("everything of one user", erase(a, "ast_erase_user()") is True and set(counts(a).values()) == {0})
+    with db.connect("ast_owner") as c:
+        gone = c.execute("SELECT (SELECT count(*) FROM users WHERE id = %s), (SELECT count(*) FROM erasures WHERE path = %s), "
+                         "(SELECT count(*) FROM audit_entries WHERE actor = %s AND detail IS NULL AND body = 'body')",
+                         (a, f"users/{a}", actors[0])).fetchone()
+        kept = c.execute("SELECT detail FROM audit_entries WHERE actor = %s", (actors[1],)).fetchone()[0]
+    check("... the account too, its folder noted, the audit bodies kept without detail", gone == (0, 1, 2), gone)
+    check("the other user is untouched", counts(b)["datasets"] == 2 and kept == "orders.csv", counts(b))
+
+
+def main():
+    pg.skip_without_postgres()
+    from storage import database
+    with pg.database() as db:
+        os.environ["AST_DATABASE_URL"] = db.url("ast_app")
+        a, b = uuid.uuid4(), uuid.uuid4()
+        with database.transaction() as c:
+            for u, mail in ((a, "a@example.com"), (b, "b@example.com")):
+                c.execute("INSERT INTO users (id, email) VALUES (%s, %s)", (u, mail))
+        mine, theirs = fill(a), fill(b)
+        want = {"datasets": 2, "dataset_versions": 2, "documents": 1, "history": 2, "results": 1, "result_sources": 1, "usage_daily": 1}
+        row_rules(a, b, mine, theirs, want)
+        rights(db, a)
+        actors = never_changed(db, a, b, mine, theirs)
+        erasing(db, a, b, mine, theirs, want, actors)
+        database.close()
+
+    print("\n" + ("DONE - all passed" if not FAIL else f"DONE - {len(FAIL)} FAILURE(S): {FAIL}"))
+    raise SystemExit(1 if FAIL else 0)
+
+
+if __name__ == "__main__":
+    main()

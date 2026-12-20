@@ -1,6 +1,11 @@
 # Design notes: login and persistence
 
-Status: proposal, waiting for approval. No feature code exists yet.
+Status: approved, with the recommended answer to every question in section 15. Being built step by step (section 14).
+
+**Changed while building**
+- The new database has its own setting, `AST_DATABASE_URL`. `DATABASE_URL` stays as it is until step 7: the current dataset store still uses it, and both use the table names `datasets` and `dataset_versions`.
+- `identities` also keeps `verified_emails`, every address the provider had verified at the last sign-in. With only one address per sign-in, a GitHub account's second verified address could not link a later Google sign-in.
+- `audit_entries` exists but is closed to the app until step 5 adds the functions that write and read it.
 
 ## 0. What is there today
 
@@ -74,7 +79,7 @@ Two database roles. `ast_owner` owns the tables and is used only for migrations.
 | Table | Key columns | Indexes |
 |---|---|---|
 | `users` | `id` uuid, `email`, `display_name`, `audit_actor` (random uuid), `is_admin`, `daily_call_limit`, `erasing`, `created_at` | unique `lower(email)`, unique `audit_actor` |
-| `identities` | `provider`, `provider_account_id`, `user_id`, `email`, `linked_at` | primary key (`provider`, `provider_account_id`), `user_id` |
+| `identities` | `provider`, `provider_account_id`, `user_id`, `email`, `verified_emails`, `linked_at` | primary key (`provider`, `provider_account_id`), `user_id`, `verified_emails` |
 | `sessions` | `id_hash`, `user_id`, `provider`, `created_at`, `last_seen`, `expires_at`, `ended_at` | primary key, `user_id` |
 | `datasets` | `id`, `user_id`, `name`, `file_sha256`, `bytes`, `source` (upload, drive, mysql, postgres, document table, join), `current_version_id`, `origin_result_id`, `created_at` | (`user_id`, `created_at`), unique (`user_id`, `file_sha256`, `name`) |
 | `dataset_versions` | as today plus `user_id`; `file_path` replaces the stored bytes | (`dataset_id`, `version_no`) unique, `user_id` |
@@ -249,7 +254,7 @@ GRANT CONNECT ON DATABASE analyst_assistant TO ast_app;
 \q
 ```
 
-Use letters and digits in the `ast_app` password, or percent-encode other characters in the URL. After step 1 of the plan exists, `python -m storage.migrate` creates the tables. It asks for the `ast_owner` password, which is never stored.
+Use letters and digits in the `ast_app` password, or percent-encode other characters in the URL. Then, in the `AST 2.0` folder, `python -m storage.migrate` creates the tables. It asks for the `ast_owner` password, which is never stored.
 
 ### Google (free)
 
@@ -271,7 +276,7 @@ Use letters and digits in the `ast_app` password, or percent-encode other charac
 `AST 2.0/.env.example`
 ```
 # The app's own database role (not postgres, not ast_owner)
-DATABASE_URL=postgresql://ast_app:your_password@localhost:5432/analyst_assistant
+AST_DATABASE_URL=postgresql://ast_app:your_password@localhost:5432/analyst_assistant
 # Proves which signed-in user a request is for. Same value in the web app. At least 32 random characters
 AUTH_ASSERTION_SECRET=change-me
 # LLM_USER_DAILY_LIMIT=100
@@ -289,7 +294,7 @@ GITHUB_CLIENT_ID=
 GITHUB_CLIENT_SECRET=
 ```
 
-**You fill in yourself**: in `AST 2.0/.env` the new `DATABASE_URL` (replacing the current one) and `AUTH_ASSERTION_SECRET`; in `AST NextJS/.env.local` all seven values above. Make each secret with `python -c "import secrets; print(secrets.token_urlsafe(32))"`. Do this only when the step that needs it is ready: the app as it is now would create its old tables in whatever database `DATABASE_URL` names.
+**You fill in yourself**: in `AST 2.0/.env` the new `AST_DATABASE_URL` and `AUTH_ASSERTION_SECRET` (leave `DATABASE_URL` as it is); in `AST NextJS/.env.local` all seven values above. Make each secret with `python -c "import secrets; print(secrets.token_urlsafe(32))"`.
 
 ## 12. Tests
 

@@ -65,6 +65,7 @@ from audit import audit_log
 from storage import cache_layer
 from security import rate_limiter
 from storage import local_store
+from storage import database
 from ingestion import data_connectors
 from llm.llm_provider import usage_stats as llm_usage_stats
 from llm import llm_provider, resilience
@@ -85,8 +86,10 @@ FETCH_TIMEOUT_SECONDS = 120
 
 @contextlib.asynccontextmanager
 async def _lifespan(_app):
+    database.open_at_startup()      # stops here when the role would ignore the row rules
     start_warmup()      # in the background: startup does not wait for it
     yield
+    database.close()
 
 
 app = FastAPI(title="Analyst Assistant API", lifespan=_lifespan)
