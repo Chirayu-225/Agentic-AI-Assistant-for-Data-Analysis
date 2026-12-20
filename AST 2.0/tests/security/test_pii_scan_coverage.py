@@ -102,7 +102,7 @@ check("rag index: piiReport attached", meta.get("piiReport", {}).get("kind") == 
 check("rag index: report uses the real chunks", meta["piiReport"]["sectionCount"] == meta["chunk_count"], meta["piiReport"])
 real_scan = pr.scan_text
 pr.scan_text = lambda *a, **k: (_ for _ in ()).throw(RuntimeError("boom"))
-meta = rag_engine.index_document(b"ignored", "policy.txt", namespace="s1")
+meta = rag_engine.index_document(b"ignored too", "policy.txt", namespace="s1")
 pr.scan_text = real_scan
 check("rag index: a scan failure never breaks indexing", meta.get("doc_id") and meta.get("piiReport") is None, meta)
 

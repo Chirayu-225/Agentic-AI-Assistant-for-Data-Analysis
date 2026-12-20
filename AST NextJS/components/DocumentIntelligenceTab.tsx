@@ -12,7 +12,7 @@ import { plainError } from "@/lib/plainError";
 type IndexState =
   | { status: "idle" }
   | { status: "indexing" }
-  | { status: "ready"; docId: string; filename: string; chunkCount: number; tables: ExtractedTable[]; piiReport: DocumentPiiReport | null }
+  | { status: "ready"; docId: string; filename: string; chunkCount: number; tables: ExtractedTable[]; piiReport: DocumentPiiReport | null; reused: boolean }
   | { status: "error"; message: string };
 
 type ResultState =
@@ -74,6 +74,7 @@ export default function DocumentIntelligenceTab({
             chunkCount: data.chunk_count ?? 0,
             tables: (data.tables ?? []).filter((t) => t.url), // only tables that made it to Blob successfully are actionable
             piiReport: data.piiReport ?? null,
+            reused: data.reused === true,
           });
         } else {
           setIndexState({ status: "error", message: data.error ?? "Indexing failed" });
@@ -153,6 +154,7 @@ export default function DocumentIntelligenceTab({
       {indexState.status === "ready" && (
         <p className="font-mono text-sm text-accent">
           ✓ Indexed: {indexState.filename} ({indexState.chunkCount} chunks)
+          {indexState.reused && " · same file as before, so its index was reused"}
         </p>
       )}
       {indexState.status === "ready" && indexState.piiReport && <DocumentPiiNotice report={indexState.piiReport} />}

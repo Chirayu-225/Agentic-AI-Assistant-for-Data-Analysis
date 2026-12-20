@@ -33,9 +33,11 @@ PER-USER ISOLATION
 
 import os
 import re
+import copy
 import hashlib
 import base64
 import threading
+from collections import OrderedDict
 from pathlib import Path
 from typing import Optional
 
@@ -569,6 +571,66 @@ def extract_insights_with_sources(doc_id: str, doc_name: str, temperature: float
 # 7. FULL INDEXING PIPELINE (called once per document upload)
 # ─────────────────────────────────────────────────────────────────────────────
 
+# The same file uploaded again in the same session is not indexed again: its result is kept here, under the session, the
+# file's SHA-256 and its type (which decides how it is read). The session is part of the key and of doc_id, so another
+# session uploading the very same file gets an index of its own and can never reach this one. Kept in memory only: after
+# a restart the file is simply indexed again.
+_MAX_REMEMBERED = 200
+_indexed: "OrderedDict[tuple[str, str, str], dict]" = OrderedDict()
+_index_lock = threading.Lock()
+
+
+def _index_key(file_bytes: bytes, filename: str, namespace: str) -> tuple[str, str, str]:
+    return namespace, hashlib.sha256(file_bytes).hexdigest(), Path(filename).suffix.lower()
+
+
+def _reuse_index(key: tuple[str, str, str], filename: str) -> Optional[dict]:
+    """The stored result for this exact file in this session, when its collection is still there."""
+    with _index_lock:
+        known = _indexed.get(key)
+        if known is None:
+            return None
+        _indexed.move_to_end(key)
+        known = copy.deepcopy(known["result"])
+    try:
+        get_collection(known["doc_id"])
+    except Exception:
+        with _index_lock:
+            _indexed.pop(key, None)
+        return None
+    with _index_lock:
+        if key in _indexed:
+            _indexed[key]["names"].add(filename)
+    _drop_older_versions(key, filename)
+    print("[rag] the same file was uploaded again; its index is reused", flush=True)
+    return {**known, "filename": filename, "reused": True}
+
+
+def _remember_index(key: tuple[str, str, str], filename: str, result: dict) -> None:
+    with _index_lock:
+        _indexed[key] = {"names": {filename}, "result": copy.deepcopy(result)}
+        while len(_indexed) > _MAX_REMEMBERED:
+            _indexed.popitem(last=False)
+    _drop_older_versions(key, filename)
+
+
+def _drop_older_versions(key: tuple[str, str, str], filename: str) -> None:
+    """Deletes the session's index of another version of this file, unless the same content was also uploaded under
+    another name: nothing can open it any more."""
+    stale = []
+    with _index_lock:
+        for other in [k for k, v in _indexed.items() if k[0] == key[0] and k != key and filename in v["names"]]:
+            _indexed[other]["names"].discard(filename)
+            if not _indexed[other]["names"]:
+                stale.append(_indexed.pop(other)["result"]["doc_id"])
+    for doc_id in stale:
+        _collections.pop(doc_id, None)
+        try:
+            get_chroma_client().delete_collection(name=doc_id)
+        except Exception as e:
+            print(f"[rag] could not delete an older index: {type(e).__name__}", flush=True)
+
+
 def index_document(file_bytes: bytes, filename: str, namespace: str = "") -> dict:
     """
     Parse → Chunk → Embed → Store. Returns metadata dict with doc_id,
@@ -583,6 +645,12 @@ def index_document(file_bytes: bytes, filename: str, namespace: str = "") -> dic
     for backward compatibility with any existing direct callers; every
     real call site should pass a real namespace.
     """
+    # The same bytes indexed before in this namespace: hand back that result, its personal-data report included.
+    key = _index_key(file_bytes, filename, namespace)
+    reused = _reuse_index(key, filename)
+    if reused is not None:
+        return reused
+
     # Parse
     raw_text = parse_document(file_bytes, filename)
     if not raw_text.strip():
@@ -598,8 +666,8 @@ def index_document(file_bytes: bytes, filename: str, namespace: str = "") -> dic
 
     stop_if_abandoned()
 
-    # Store — hash of namespace + filename as stable, per-user doc_id
-    doc_id = hashlib.md5(f"{namespace}:{filename}".encode()).hexdigest()[:16]
+    # Store — hash of namespace + content, so a changed file gets an id of its own and another user's copy a different one
+    doc_id = hashlib.md5(":".join(key).encode()).hexdigest()[:16]
     build_collection(doc_id, chunks, embeddings)
 
     # Structured-data detection — PDF only, best-effort. A table
@@ -623,7 +691,7 @@ def index_document(file_bytes: bytes, filename: str, namespace: str = "") -> dic
         print(f"[rag] PII scan failed (continuing without it): {type(e).__name__}", flush=True)
         pii_report = None
 
-    return {
+    result = {
         "doc_id":      doc_id,
         "filename":    filename,
         "piiReport":   pii_report,
@@ -645,3 +713,6 @@ def index_document(file_bytes: bytes, filename: str, namespace: str = "") -> dic
             for t in tables
         ],
     }
+    if pii_report is not None:          # without its report the next upload must run the scan again
+        _remember_index(key, filename, result)
+    return result

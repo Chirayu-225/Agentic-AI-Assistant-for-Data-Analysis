@@ -97,6 +97,7 @@ export interface RagIndexResponse {
   word_count?: number;
   tables?: ExtractedTable[];
   piiReport?: DocumentPiiReport | null;
+  reused?: boolean; // the same file was indexed earlier in this session, so its index was used again
   error?: string;
 }
 
