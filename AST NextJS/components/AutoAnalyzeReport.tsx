@@ -1,19 +1,28 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import type { AutoAnalyzeResponse, AutoAnalyzeChart, ChartRedoResponse, FollowUpQaPair, FollowUpResponse } from "@/lib/pythonClient";
+import type { AutoAnalyzeResponse, AutoAnalyzeChart, ChartRedoResponse, FollowUpQaPair, FollowUpResponse, SavedMark } from "@/lib/pythonClient";
 import { Plot, themeTraces, themedLayout } from "@/components/ResultDisplay";
 import { useChartTheme } from "@/lib/theme";
 import ShowWork from "@/components/ShowWork";
 import MiniMarkdown from "@/components/MiniMarkdown";
 import { showHidden } from "@/lib/hiddenValues";
 import FallbackNotice from "@/components/FallbackNotice";
+import SaveNote from "@/components/SaveNote";
 import { CHECK_TOOLTIPS } from "@/lib/checkTooltips";
 import { plainError } from "@/lib/plainError";
 
 export const MAX_REDOS = 2;
 export const FAILED_TEXT = "This chart could not be drawn.";
 export const GAVE_UP_TEXT = "Could not be drawn. Try asking for this chart in the chat.";
+
+/** A report opened from the History page. `closed`: the data has changed since, so nothing new is added to it. */
+export interface SavedReport {
+  reportId: string;
+  followUps: FollowUpQaPair[];
+  redosUsed: Record<number, number>;
+  closed: boolean;
+}
 
 // A chart that could not be drawn: its title, one short line and a "Redo analysis" button. No error text and no
 // code are shown here; the detail is in the server log only.
@@ -23,12 +32,14 @@ function FailedChartCard({
   busy,
   notice,
   onRedo,
+  closed = false,
 }: {
   chart: AutoAnalyzeChart;
   redosUsed: number;
   busy: boolean;
   notice: string | null;
   onRedo: () => void;
+  closed?: boolean;
 }) {
   const gaveUp = chart.limitReached || redosUsed >= MAX_REDOS || !chart.spec;
   return (
@@ -37,7 +48,7 @@ function FailedChartCard({
       {chart.why && <p className="font-mono text-[13px] text-muted mb-3">supports insight {chart.why}</p>}
       <div className="border border-border rounded-md bg-canvas p-4 flex flex-col items-start gap-3">
         <p className="text-muted text-sm">{gaveUp ? GAVE_UP_TEXT : FAILED_TEXT}</p>
-        {!gaveUp && (
+        {!gaveUp && !closed && (
           <button
             onClick={onRedo}
             disabled={busy}
@@ -95,14 +106,21 @@ function FollowUpSection({
   insights,
   fileUrl,
   filename,
+  reportId,
+  first,
+  closed,
   onHistoryChange,
 }: {
   insights: { finding: string; action: string }[];
   fileUrl: string;
   filename: string;
+  reportId?: string;
+  first: FollowUpQaPair[];
+  closed: boolean;
   onHistoryChange: (history: FollowUpQaPair[]) => void;
 }) {
-  const [qaHistory, setQaHistory] = useState<FollowUpQaPair[]>([]);
+  const [qaHistory, setQaHistory] = useState<FollowUpQaPair[]>(first);
+  const [saved, setSaved] = useState<SavedMark | undefined>();
   const [question, setQuestion] = useState("");
   const [asking, setAsking] = useState(false);
   const [askError, setAskError] = useState<string | null>(null);
@@ -127,6 +145,7 @@ function FollowUpSection({
           insights,
           question: q,
           priorQa: qaHistory,
+          reportId,
         }),
       });
       const res = (await response.json()) as FollowUpResponse;
@@ -134,6 +153,7 @@ function FollowUpSection({
         const updated = [...qaHistory, { question: q, answer: res.answer!, fallbackUsed: res.llmFallbackUsed }];
         setQaHistory(updated);
         onHistoryChange(updated);
+        setSaved(res.saved);
         setQuestion("");
       } else {
         setAskError(res.error ?? "Could not answer that question.");
@@ -145,6 +165,7 @@ function FollowUpSection({
     }
   }
 
+  if (closed && qaHistory.length === 0) return null;
   return (
     <div className="mb-6">
       <p className="font-mono text-[13px] text-muted tracking-widest mb-2">
@@ -163,24 +184,27 @@ function FollowUpSection({
         </div>
       )}
 
-      <div className="flex gap-2">
-        <input
-          type="text"
-          value={question}
-          onChange={(e) => setQuestion(e.target.value)}
-          onKeyDown={(e) => e.key === "Enter" && handleAsk()}
-          disabled={asking}
-          placeholder="Ask about an insight or recommended action..."
-          className="flex-1 bg-canvas border border-border rounded-md px-3 py-2 font-mono text-sm text-text placeholder:text-muted focus:outline-none focus:border-accent disabled:opacity-50"
-        />
-        <button
-          onClick={handleAsk}
-          disabled={asking || !question.trim()}
-          className="px-4 py-2 rounded-md bg-accent text-canvas font-mono text-sm font-semibold disabled:opacity-40"
-        >
-          {asking ? "Asking..." : "Ask"}
-        </button>
-      </div>
+      <SaveNote saved={saved} className="mb-3" />
+      {!closed && (
+        <div className="flex gap-2">
+          <input
+            type="text"
+            value={question}
+            onChange={(e) => setQuestion(e.target.value)}
+            onKeyDown={(e) => e.key === "Enter" && handleAsk()}
+            disabled={asking}
+            placeholder="Ask about an insight or recommended action..."
+            className="flex-1 bg-canvas border border-border rounded-md px-3 py-2 font-mono text-sm text-text placeholder:text-muted focus:outline-none focus:border-accent disabled:opacity-50"
+          />
+          <button
+            onClick={handleAsk}
+            disabled={asking || !question.trim()}
+            className="px-4 py-2 rounded-md bg-accent text-canvas font-mono text-sm font-semibold disabled:opacity-40"
+          >
+            {asking ? "Asking..." : "Ask"}
+          </button>
+        </div>
+      )}
       {askError && <p className="text-danger text-sm mt-2">{askError}</p>}
     </div>
   );
@@ -190,24 +214,31 @@ export default function AutoAnalyzeReport({
   report,
   fileUrl,
   filename,
+  saved,
 }: {
   report: AutoAnalyzeResponse;
   fileUrl: string;
   filename: string;
+  saved?: SavedReport;
 }) {
+  const reportId = saved?.reportId ?? report.saved?.id;
+  const closed = saved?.closed ?? false;
   const graphDivsRef = useRef<Map<number, HTMLElement>>(new Map());
-  const [qaHistory, setQaHistory] = useState<FollowUpQaPair[]>([]);
+  const [qaHistory, setQaHistory] = useState<FollowUpQaPair[]>(saved?.followUps ?? []);
+  const [chartSaved, setChartSaved] = useState<SavedMark | undefined>();
   const [downloading, setDownloading] = useState(false);
   // Charts are kept here so one redone chart can replace its failed card; the others stay as they are.
   const [charts, setCharts] = useState<AutoAnalyzeChart[]>(report.charts ?? []);
-  const [redos, setRedos] = useState<Record<number, number>>({});
+  const [redos, setRedos] = useState<Record<number, number>>(saved?.redosUsed ?? {});
   const [redoing, setRedoing] = useState<Record<number, boolean>>({});
   const [redoNotice, setRedoNotice] = useState<Record<number, string | null>>({});
   useEffect(() => {
     setCharts(report.charts ?? []);
-    setRedos({});
+    setRedos(saved?.redosUsed ?? {});
+    setChartSaved(undefined);
     setRedoing({});
     setRedoNotice({});
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `saved` belongs to the report and changes only with it
   }, [report]);
 
   async function handleRedo(i: number) {
@@ -225,11 +256,13 @@ export default function AutoAnalyzeReport({
           title: chart.title,
           spec: chart.spec,
           why: chart.why ?? "",
+          reportId,
         }),
       });
       const res = (await response.json()) as ChartRedoResponse;
       if (res.success && res.chart) {
         const next = res.chart;
+        setChartSaved(res.saved);
         setRedos((r) => ({ ...r, [i]: MAX_REDOS - (res.redosLeft ?? 0) }));
         setCharts((cs) => cs.map((c, j) => (j === i ? { ...next, spec: next.spec ?? chart.spec } : c)));
       } else {
@@ -285,6 +318,7 @@ export default function AutoAnalyzeReport({
   return (
     <div className="border border-accent/40 rounded-lg bg-panel p-5 mb-6">
       <FallbackNotice used={report.llmFallbackUsed} />
+      <SaveNote saved={report.saved} className="mb-4" />
       <div className="flex items-center justify-between mb-4">
         <p className="font-mono text-sm text-accent tracking-widest">
           // AUTO-ANALYZE REPORT — {report.filename}
@@ -335,6 +369,9 @@ export default function AutoAnalyzeReport({
           insights={insights}
           fileUrl={fileUrl}
           filename={filename}
+          reportId={reportId}
+          first={saved?.followUps ?? []}
+          closed={closed}
           onHistoryChange={setQaHistory}
         />
       )}
@@ -344,6 +381,7 @@ export default function AutoAnalyzeReport({
           <p className="font-mono text-[13px] text-muted tracking-widest mb-2">
             VISUALIZATIONS
           </p>
+          <SaveNote saved={chartSaved} className="mb-3" />
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
             {charts.map((chart, i) =>
               chartFailed(chart) ? (
@@ -354,6 +392,7 @@ export default function AutoAnalyzeReport({
                   busy={!!redoing[i]}
                   notice={redoNotice[i] ?? null}
                   onRedo={() => void handleRedo(i)}
+                  closed={closed}
                 />
               ) : (
                 <ChartPanel

@@ -36,6 +36,13 @@ const MODEL_TIMEOUT_MS = 130_000;
 const CLEAN_AGENT_MODEL_TIMEOUT_MS = 190_000;
 const AUTO_ANALYZE_MODEL_TIMEOUT_MS = 310_000;
 
+/** What became of saving an answer: where it is in the history, or a sentence for the user when it is not (fully) there. */
+export interface SavedMark {
+  type?: "answer" | "result";
+  id?: string;
+  note?: string;
+}
+
 export interface AnalyzeRequest {
   fileUrl: string; // "local://<id>" from /api/upload (or any http(s) URL) — the Python service loads the file from here
   filename: string;
@@ -43,6 +50,7 @@ export interface AnalyzeRequest {
 }
 
 export interface AnalyzeResponse {
+  saved?: SavedMark;
   success: boolean;
   resultType: "table" | "scalar" | "chart" | "error";
   resultData: unknown; // shape depends on resultType — table rows, a number/string, or a Plotly figure JSON
@@ -768,6 +776,7 @@ export interface AutoAnalyzeChart {
 }
 
 export interface ChartRedoRequest {
+  reportId?: string; // the saved report the chart belongs to
   fileUrl: string;
   filename: string;
   title: string;
@@ -776,6 +785,7 @@ export interface ChartRedoRequest {
 }
 
 export interface ChartRedoResponse {
+  saved?: SavedMark;
   success: boolean;
   chart?: AutoAnalyzeChart;
   redosLeft?: number;
@@ -789,6 +799,7 @@ export function redoChart(who: SignedIn, req: ChartRedoRequest): Promise<ChartRe
 }
 
 export interface AutoAnalyzeResponse {
+  saved?: SavedMark;
   success: boolean;
   filename?: string;
   insights?: AutoAnalyzeInsight[];
@@ -817,6 +828,7 @@ export interface FollowUpQaPair {
 }
 
 export interface FollowUpRequest {
+  reportId?: string;
   fileUrl: string;
   filename: string;
   insights: AutoAnalyzeInsight[];
@@ -825,6 +837,7 @@ export interface FollowUpRequest {
 }
 
 export interface FollowUpResponse {
+  saved?: SavedMark;
   success: boolean;
   answer?: string;
   error?: string;
@@ -919,6 +932,7 @@ export function exportJoinResult(who: SignedIn, req: { resultId: string; kind: "
 }
 
 export interface MultiTableQueryResponse {
+  saved?: SavedMark;
   success: boolean;
   reasoning?: string;
   code?: string;
@@ -929,7 +943,7 @@ export interface MultiTableQueryResponse {
   resultData?: Record<string, unknown>[];
   rowCount?: number;
   joinCheck?: JoinCheckReport;
-  resultId?: string | null; // the whole result, kept for half an hour for export; null when it is too large
+  resultId?: string | null; // the whole result, for the download; null when it is too large to keep
   chart?: JoinChart | null;
   takeaway?: string | null;
   summary?: string | null; // the query in plain English; null when any part of it was not recognised
@@ -994,7 +1008,8 @@ export interface OpenDatasetResponse {
 }
 
 // Anything that is not an id is asked for as one that does not exist, so it can never name another route.
-const datasetPath = (id: string) => `/datasets/${/^[0-9a-f-]{36}$/i.test(id) ? id : "none"}`;
+const idOrNone = (id: string) => (/^[0-9a-f-]{36}$/i.test(id) ? id : "none");
+const datasetPath = (id: string) => `/datasets/${idOrNone(id)}`;
 
 export async function listDatasets(who: SignedIn, search: string): Promise<DatasetListResponse> {
   return (await send(who, "GET", `/datasets?${new URLSearchParams({ search })}`, null, FETCH_TIMEOUT_MS)).json();
@@ -1010,6 +1025,76 @@ export async function renameDataset(who: SignedIn, id: string, name: string): Pr
 
 export function openDataset(who: SignedIn, id: string): Promise<OpenDatasetResponse> {
   return callPythonService<OpenDatasetResponse>(who, `${datasetPath(id)}/open`, {}, FILE_READ_TIMEOUT_MS);
+}
+
+// ── History (storage/saved.py) ───────────────────────────────────────────────
+export interface SavedItemRow {
+  id: string;
+  type: "answer" | "result"; // which address opens it: /history or /results
+  kind: "question" | "follow_up" | "auto_analyze" | "join";
+  title: string;
+  status: "cross_checked" | "not_checked" | "not_answered" | "beta" | "findings";
+  findings?: number; // with status "findings": how many there are, and how many were verified
+  verified?: number;
+  datasets: string[];
+  versionNo: number | null; // null when several datasets were used
+  savedAt: string;
+}
+
+export interface HistoryListResponse {
+  success: boolean;
+  items?: SavedItemRow[];
+  total?: number;
+  page?: number;
+  pages?: number;
+  error?: string;
+}
+
+/** A dataset a saved answer was computed from, then and now. */
+export interface SavedSource {
+  id: string;
+  name: string;
+  url: string;
+  alias: string | null; // the table name it had in a join
+  versionNo: number;
+  currentVersionNo: number;
+  changed: boolean;
+}
+
+export interface SavedItemResponse {
+  success: boolean;
+  item?: SavedItemRow;
+  question?: string;
+  response?: Record<string, unknown>; // the answer as it was: the shape depends on item.kind
+  redosUsed?: Record<number, number>;
+  sources?: SavedSource[];
+  error?: string;
+}
+
+/** The filters of a list, from this app's own address: only the three that exist, within their limits. */
+export function listQuery(given: URLSearchParams): string {
+  const page = Number(given.get("page"));
+  return new URLSearchParams({
+    kind: (given.get("kind") ?? "all").slice(0, 20),
+    search: (given.get("search") ?? "").slice(0, 200),
+    page: String(Number.isInteger(page) && page >= 1 && page <= 100_000 ? page : 1),
+  }).toString();
+}
+
+export async function listHistory(who: SignedIn, query: string): Promise<HistoryListResponse> {
+  return (await send(who, "GET", `/history?${query}`, null, FETCH_TIMEOUT_MS)).json();
+}
+
+export async function listResults(who: SignedIn, query: string): Promise<HistoryListResponse> {
+  return (await send(who, "GET", `/results?${query}`, null, FETCH_TIMEOUT_MS)).json();
+}
+
+export async function getAnswer(who: SignedIn, id: string): Promise<SavedItemResponse> {
+  return (await send(who, "GET", `/history/${idOrNone(id)}`, null, FETCH_TIMEOUT_MS)).json();
+}
+
+export async function getResult(who: SignedIn, id: string): Promise<SavedItemResponse> {
+  return (await send(who, "GET", `/results/${idOrNone(id)}`, null, FETCH_TIMEOUT_MS)).json();
 }
 
 // ── Data connectors (Join SQL Analysis: Google Drive / MySQL) ────────────────

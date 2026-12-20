@@ -19,7 +19,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: INCOMPLETE_REQUEST }, { status: 400 });
   }
 
-  const { fileUrl, filename, insights, question, priorQa } = body as Record<string, unknown>;
+  const { fileUrl, filename, insights, question, priorQa, reportId } = body as Record<string, unknown>;
 
   if (
     typeof fileUrl !== "string" ||
@@ -40,6 +40,7 @@ export async function POST(request: NextRequest) {
       insights: insights as { finding: string; action: string }[],
       question,
       priorQa: Array.isArray(priorQa) ? (priorQa as { question: string; answer: string }[]) : [],
+      reportId: typeof reportId === "string" ? reportId : "",
     });
     return NextResponse.json(result);
   } catch (err) {

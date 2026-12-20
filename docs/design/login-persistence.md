@@ -115,6 +115,7 @@ AST 2.0/data/users/<user id>/uploads/<content id>.bin
 - **One Chroma folder per user**, because only removing the folder really erases the text. Deleting a single document rebuilds that user's folder from the remaining collections. A few open clients are kept and the oldest is closed.
 - Files are written under a temporary name, renamed, and only then recorded. A start-up sweep removes unrecorded files. The recorded SHA-256 shows if a file was altered.
 - A backup needs both the database and `data/`.
+- **What counts as an answer** (step 8): one the app gave, or declined in words of its own. A technical failure is not saved. A follow-up is in the history and in its report; a report takes follow-ups and redrawn charts only while the dataset is on the version it was made from.
 
 ## 5. Isolation, route by route
 

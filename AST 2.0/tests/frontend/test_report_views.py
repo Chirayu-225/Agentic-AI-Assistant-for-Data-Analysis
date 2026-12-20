@@ -37,6 +37,7 @@ const { renderToStaticMarkup } = webRequire("react-dom/server");
 const h = React.createElement;
 const STUBS = {
   "@/components/FallbackNotice": { default: () => null },
+  "@/components/SaveNote": { default: () => null },
   "@/components/ShowWork": { default: ({ code }) => (code ? h("pre", null, "CODE:" + code) : null) },
   "@/components/MiniMarkdown": { default: ({ text }) => h("p", null, text) },
   "@/components/ResultDisplay": { Plot: () => h("div", { "data-plot": "1" }), themeTraces: (d) => d, themedLayout: (l) => l },

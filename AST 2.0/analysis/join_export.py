@@ -11,10 +11,11 @@ import io
 import pandas as pd
 
 from ingestion.date_display import show_plain_dates
-from storage import datasets, local_store, result_store
+from storage import datasets, local_store, result_store, saved
 from storage.database import DatabaseUnavailable
 
 EXPIRED = "This result is no longer available. Run the query again, then export it."
+# A result that was made a moment ago is in memory; a saved one is read from its file (storage/saved.py).
 FILENAME = "join_result"
 MAX_EXCEL_ROWS = 1_048_575
 _FORMULA_START = ("=", "+", "-", "@", "\t", "\r")
@@ -84,7 +85,10 @@ def to_excel(df: pd.DataFrame) -> bytes:
 def export_result(session_id: str, result_id: str, kind: str) -> dict:
     """{"success", "content", "mediaType", "filename"} for "csv" and "xlsx"; {"success", "url", "filename", ...} for
     "dataset"; {"success": False, "error"} otherwise."""
+    recorded = saved.get_result(session_id, result_id)
     df = result_store.get(session_id, result_id)
+    if df is None:
+        df = saved.load_table(session_id, result_id)        # after half an hour or a restart: the saved table
     if df is None:
         return {"success": False, "error": EXPIRED}
     if kind == "csv":
@@ -99,7 +103,7 @@ def export_result(session_id: str, result_id: str, kind: str) -> dict:
     if df.empty:
         return {"success": False, "error": "This result has no rows, so it cannot be used as a dataset."}
     try:
-        url = datasets.save(session_id, to_csv(df, False), f"{FILENAME}.csv", "join", df.shape)
+        url = datasets.save(session_id, to_csv(df, False), f"{FILENAME}.csv", "join", df.shape, origin=recorded.id if recorded else None)
     except (local_store.UploadTooLarge, DatabaseUnavailable) as e:
         return {"success": False, "error": str(e)}
     return {"success": True, "url": url, "filename": f"{FILENAME}.csv", "rows": len(df), "columns": df.shape[1]}

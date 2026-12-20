@@ -13,7 +13,7 @@ Ask plain-English questions about a spreadsheet and get numbers you can check. T
 
 | | |
 |---|---|
-| Automated test modules | **128**, all offline (no network, no API key) |
+| Automated test modules | **130**, all offline (no network, no API key) |
 | Eval gate | **56** hand-checked questions over 4 datasets: 56 correct, **0 wrong answers shown as verified** |
 | Adversarial suite | **91** attack checks: query-plan, sandbox, prompt injection, hijacked model, cross-session, resource |
 | Double computation | **10 of 10** injected engine faults caught; no false alarms over **2,500** random plans |
@@ -138,7 +138,7 @@ Every calculated spreadsheet answer has a **"How this was computed"** panel with
 - Upload two or more files, give each an alias, and ask one question across them. Answered with real SQL joins in DuckDB inside the sandbox.
 - **Join check** under every result, worked out by code: rows in each table and in the result, keys that repeat and multiply rows, rows with no match, empty keys, a total that counts a repeated value more than once, and empty and distinct values per column. When the query has a `LIMIT`, the page says so and gives the real total if it can be counted without reading a very large file again.
 - **Chart, takeaway and summary by fixed rules, with no model.** One category and one number gives a bar chart; one date and one number gives a line chart; anything else gives none. The one-line takeaway is computed from the result, and a share of the total is stated only for a sum or a count with every group present. The plain-English summary is read from the SQL by DuckDB's own parser; if any part is not recognised, there is no summary.
-- **Use the result**: download all of it as CSV or Excel, or use it as a new dataset, which goes through the same steps as an upload, the personal-data scan included. Results are kept in memory per user for 30 minutes.
+- **Use the result**: download all of it as CSV or Excel, or use it as a new dataset, which goes through the same steps as an upload, the personal-data scan included. The whole result is saved with the answer, so it can be downloaded again from the history.
 - **Independent recount, for one kind of query only.** A *pure join* (whole tables joined on equal columns; nothing grouped, totalled, filtered, limited, de-duplicated or calculated; no nested query; no file over 50 MB) is joined a second time in pandas, and the row count and one key total are compared: *"Row count matched an independent recount"*, or a mismatch warning. Every other query keeps the BETA label and says why it was not cross-checked.
 
 ### Security and operations
@@ -150,6 +150,7 @@ Every calculated spreadsheet answer has a **"How this was computed"** panel with
 - **Sign-in with Google or GitHub** (required). The same verified email on both is one account; an unverified one is refused. The cookie is encrypted and holds two random ids. A session ends after 7 days without use, after 30 days in any case, or at sign-out, in the database and not only in the browser. Every request that can change something must come from the app's own pages. The web app signs a token that names the user for every single backend call; the backend checks it on every route.
 - **Each user's data apart**: uploads, imports and join results go to `AST 2.0/data/users/<user id>/uploads/` and document indexes to `.../chroma/`. Nothing expires. Two people with the same file have two copies.
 - **My datasets**: every uploaded or imported table is listed with its source, rows, versions and date, and opens again without an upload. Each change that cleaning makes (the Data Quality Agent, a fill, a divide by 1000, removed repeats) is saved as a new version, never changed, and deleted only by its owner. Questions, Auto-Analyze, joins, the profile and the audit trail all use the current version, also after a restart. Every spreadsheet answer names the version it was computed from.
+- **History**: answers, follow-ups, Auto-Analyze reports and join results are saved as they were shown, with the dataset version they were computed from, and open again without a model call. A saved answer keeps its status: cross-checked only if it was, BETA for joins. When the data has changed since, the page says so and offers to ask again. Keys, tokens and passwords are taken out before saving. If saving fails, the answer is still shown, with a note.
 - **Resilience**: a circuit breaker per provider (opens after 3 failures in a row, 60 s cooldown, one trial call), automatic failover from Groq to Gemini, and one time budget per request that caps every model call (120 s; 180 s for the cleaning agent, 300 s for Auto-Analyze). The Groq client's own retries are off; at most two retries on a short outage are ours, and none starts that could not finish inside the request's time. The backup call gets one short retry on a 502/503/504 or a 429 that asks for a brief wait, never more. When both fail, every feature shows one plain sentence that names the real cause for each provider (a used-up daily quota, a per-minute limit, a busy model) and never raw HTTP text. Every model-backed endpoint marks an answer from the second provider with `llmFallbackUsed`, and the web app shows "Answered by the backup model, so this may be slower or less detailed". Backup calls count against the daily cap like any other.
 
 ---
@@ -280,7 +281,7 @@ Web app (`AST NextJS\.env.local`): `PYTHON_SERVICE_URL`, `PYTHON_SERVICE_SECRET`
 From `AST 2.0` with the virtual environment active:
 
 ```bat
-python run_tests.py                          :: all 128 test modules, offline
+python run_tests.py                          :: all 130 test modules, offline
 python run_tests.py storage llm              :: only modules whose name contains these words
 python -m tests.security.test_adversarial_suite
 python -m evaluation.eval_gate               :: release gate (replays recorded model answers)
@@ -293,6 +294,7 @@ python -m evaluation.eval_gate               :: release gate (replays recorded m
 - **Sign-in, end to end.** `tests/web/test_sign_in.py` builds the web app in a temporary folder and runs it on port 3100 with the backend on 8100, against a local stand-in for Google and GitHub. Both ports must be free.
 - **Throwaway PostgreSQL.** The database tests start their own server from `C:\Program Files\PostgreSQL\18\bin` (or the folder in `AST_PG_BIN`) in a temporary folder, on 127.0.0.1 and a free port, with no password, and delete it afterwards. Your own server is not involved. Without those programs the tests are reported as SKIPPED, never as passed.
 - **Golden test.** `tests/data_cleaning/test_na_policy_golden.py` freezes the cleaned output of every eval file; its hashes are for pandas 3.0.5 (it skips on other versions).
+- **Saved answers.** `tests/api/test_history.py` saves every kind of answer, reopens them in a second process whose model must not be asked, makes saving fail, and looks for planted secrets in everything that was stored.
 - **Datasets after a restart.** `tests/api/test_datasets.py` cleans a dataset, starts a second process with nothing in memory, and compares everything the pages show.
 
 ### Eval gate (release check)
@@ -336,6 +338,7 @@ All routes are `POST` unless noted, take JSON, and require the `X-Service-Secret
 | `/connect/google-drive`, `/connect/mysql` | Import from Google Drive or a MySQL table |
 | `/profile` | Dataset profile and PII report |
 | `GET /datasets`, `GET` and `PATCH /datasets/{id}`, `/datasets/{id}/open` | My datasets: list and search, one with its versions, rename, open without an upload |
+| `GET /history`, `GET /history/{id}`, `GET /results`, `GET /results/{id}` | Saved answers: list with filter, search and pages, and one as it was shown |
 | `/analyze` | Answer a question (shortcut → plan → Python fallback) |
 | `/auto-analyze`, `/auto-analyze/follow-up` | Verified findings and charts; grounded follow-ups |
 | `/clean`, `/clean/agent`, `/clean/fill`, `/clean/scale` | Rule cleaning, AI cleaning, exact fills, scale review |
@@ -357,7 +360,8 @@ All routes are `POST` unless noted, take JSON, and require the `X-Service-Secret
 - **The Python fallback can answer a question the data can't support.** Asked for a "profit margin" on data with no cost column, it may invent a definition. Such answers are never labelled cross-checked, but they are not refused either.
 - **The test set is the tuning set.** 56 of 56 shows the fixes hold on those questions; it is not an accuracy estimate for new questions.
 - **36% of gate answers are unverified** (Python route or shortcut): correct on this set, but without a second computation.
-- **Answers are not kept yet.** Uploaded files and cleaned versions are, but questions, Auto-Analyze reports and join results are forgotten with a reload or a restart, and nothing can be deleted in the app. Being changed step by step: `docs/design/login-persistence.md`.
+- **Document answers are not saved yet, and nothing can be deleted in the app.** Being changed step by step: `docs/design/login-persistence.md`.
+- **Taking secrets out of saved answers goes by shape** (known key formats, `password=...`, addresses with a login). A secret that looks like an ordinary word is saved as typed. The whole table of a join is your own data and is not searched.
 - **The sandbox is a hardened process, not a container or VM.**
 - **`SANDBOX_LOCAL_FAST_MODE` is a developer setting that turns off sandbox isolation**; the headings still say "sandbox" when it is on.
 - **Prompt injection is reduced, not solved**; a model that obeys injected text still cannot get past the validator or the sandbox.

@@ -70,7 +70,7 @@ def everything(who, url, others) -> dict:
         "list": send(who, "/datasets", method="GET").json(), "profile": send(who, "/profile", file).json(), "checks": send(who, "/data-checks", file).json(),
         "answer": [answer.get("resultData"), answer.get("rowsAnalyzed"), answer.get("datasetVersion")],
         "audit": audit, "csv": send(who, "/clean/audit/csv", {**file, "scope": "agent"}).text,
-        "auto": send(who, "/auto-analyze", file).json(), "join": send(who, "/multi-table/query", join).json().get("resultData"),
+        "auto": send(who, "/auto-analyze", file).json()["rows"], "join": send(who, "/multi-table/query", join).json().get("resultData"),
     }
 
 
@@ -136,7 +136,7 @@ def main():
     check("answers come from the current version and name it", before["answer"][0] != a0["resultData"] and before["answer"][2]["versionNo"] == counts[-1] and a0["datasetVersion"]["versionNo"] == 1, (a0.get("resultData"), before["answer"]))
     check("the profile is of the cleaned table, and says which version it is", before["profile"]["totalRows"] == 61 and before["profile"]["dataset"]["versionNo"] == counts[-1]
           and before["profile"]["dataset"]["changedBy"] and before["profile"]["dataset"]["agentRan"] is True, before["profile"].get("dataset"))
-    check("Auto-Analyze and the data checks look at it too", before["auto"]["rows"][0] == 61 and "price_is_large" in before["auto"]["rows"] and before["checks"]["nRows"] == 61, (before["auto"], before["checks"].get("nRows")))
+    check("Auto-Analyze and the data checks look at it too", before["auto"][0] == 61 and "price_is_large" in before["auto"] and before["checks"]["nRows"] == 61, (before["auto"], before["checks"].get("nRows")))
     check("so does a join", before["join"] == [{"n": 61, "price": before["answer"][0]}], (before["join"], before["answer"]))
     check("the audit trail has the steps", before["audit"]["summary"]["totals"]["rowsRemoved"] == 2 and before["audit"]["summary"]["unexplained"]["count"] == 0
           and any("Divided by 1000" in r["rule"] for r in before["audit"]["summary"]["byRule"]), before["audit"].get("summary", before["audit"]))

@@ -17,7 +17,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Callable, Optional
 
-from storage import database, local_store, versions
+from storage import database, local_store, saved, versions
 
 SOURCES = ("upload", "drive", "mysql", "postgres", "document_table", "join")
 GRACE_SECONDS = 3600            # an upload of another running copy of the app may still be on its way
@@ -51,20 +51,21 @@ def clean_name(name: str) -> str:
     return text or "upload"
 
 
-def record(owner, sha256: str, name: str, size: int, source: str) -> None:
-    """The same file under the same name is one dataset, however often it is uploaded."""
+def record(owner, sha256: str, name: str, size: int, source: str, origin: Optional[uuid.UUID] = None) -> None:
+    """The same file under the same name is one dataset, however often it is uploaded. `origin` is the saved join result it was
+    made from."""
     with database.transaction(owner) as conn:
-        conn.execute("INSERT INTO datasets (user_id, name, file_sha256, bytes, source) VALUES (%s, %s, %s, %s, %s) "
-                     "ON CONFLICT (user_id, file_sha256, name) DO NOTHING", (str(owner), clean_name(name), sha256, size, source))
+        conn.execute("INSERT INTO datasets (user_id, name, file_sha256, bytes, source, origin_result_id) VALUES (%s, %s, %s, %s, %s, %s) "
+                     "ON CONFLICT (user_id, file_sha256, name) DO NOTHING", (str(owner), clean_name(name), sha256, size, source, origin))
 
 
-def save(owner, data: bytes, name: str, source: str, shape: Optional[tuple[int, int]] = None) -> str:
+def save(owner, data: bytes, name: str, source: str, shape: Optional[tuple[int, int]] = None, origin: Optional[uuid.UUID] = None) -> str:
     """Stores bytes that did not come through POST /upload (an import, a join result) as a dataset; returns its address.
     `shape` is (rows, columns) when the caller knows it."""
     writer = local_store.UploadWriter(owner)
     writer.write(data)
     url = writer.finish()
-    record(owner, writer.sha256, name, writer.size, source)
+    record(owner, writer.sha256, name, writer.size, source, origin)
     found = find(owner, url, clean_name(name)) if shape else None
     if found is not None and found.version is None:
         versions.record_original(owner, found.id, *shape)
@@ -133,7 +134,7 @@ def rename(owner, dataset: Dataset, name: str) -> str:
 
 
 def sweep(is_user: Callable[[str], bool]) -> int:
-    """Removes files that were never recorded and unfinished ones, uploads and versions alike. Returns how many.
+    """Removes files that were never recorded and unfinished ones: uploads, versions and the tables of join results. Returns how many.
 
     Only for users this database knows: pointed at another, empty database the app must not delete anyone's files."""
     removed, before = 0, time.time() - GRACE_SECONDS
@@ -143,8 +144,9 @@ def sweep(is_user: Callable[[str], bool]) -> int:
         with database.transaction(owner) as conn:
             uploads = {local_store.content_id(r[0]) + ".bin" for r in
                        conn.execute("SELECT file_sha256 FROM datasets WHERE user_id = %s", (owner,)).fetchall()}
-        kept = versions.recorded_files(owner)
-        for folder, known, ending in ((local_store.upload_dir(owner), uploads, ".bin"), (versions.folder(owner), kept, versions.ENDING)):
+        kept, results = versions.recorded_files(owner), saved.recorded_files(owner)
+        for folder, known, ending in ((local_store.upload_dir(owner), uploads, ".bin"), (versions.folder(owner), kept, versions.ENDING),
+                                      (saved.folder(owner), results, versions.ENDING)):
             for name in os.listdir(folder) if os.path.isdir(folder) else []:
                 path = os.path.join(folder, name)
                 try:

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 const EXAMPLE_QUERIES = [
   "What are the top 5 rows by sales?",
@@ -12,11 +12,17 @@ const EXAMPLE_QUERIES = [
 export default function QueryPanel({
   disabled,
   onSubmit,
+  suggestion,
 }: {
   disabled: boolean;
+  /** A question to start with. The user still presses Run. */
+  suggestion?: string;
   onSubmit: (query: string) => void;
 }) {
   const [query, setQuery] = useState("");
+  useEffect(() => {
+    if (suggestion) setQuery(suggestion);
+  }, [suggestion]);
 
   function handleSubmit(e: React.FormEvent) {
     e.preventDefault();

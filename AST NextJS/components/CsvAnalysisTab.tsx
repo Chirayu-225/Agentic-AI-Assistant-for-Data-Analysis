@@ -7,6 +7,7 @@ import ResultDisplay from "@/components/ResultDisplay";
 import InfoCards from "@/components/InfoCards";
 import SystemCapabilities from "@/components/SystemCapabilities";
 import DatasetProfile from "@/components/DatasetProfile";
+import SaveNote from "@/components/SaveNote";
 import VersionNotice from "@/components/VersionNotice";
 import CleaningReport, { type AgentBlanks, type LiveStats } from "@/components/CleaningReport";
 import CleaningAgentReport, { type FillChoice, type ScaleChoice } from "@/components/CleaningAgentReport";
@@ -512,7 +513,7 @@ export default function CsvAnalysisTab({ file }: { file: UploadedFile | null }) 
             />
           )}
 
-          <QueryPanel disabled={stage !== "ready" || querying} onSubmit={handleQuery} />
+          <QueryPanel disabled={stage !== "ready" || querying} onSubmit={handleQuery} suggestion={file.question} />
 
           {querying && (
             <p className="font-mono text-base text-accent animate-pulse">
@@ -520,6 +521,7 @@ export default function CsvAnalysisTab({ file }: { file: UploadedFile | null }) 
             </p>
           )}
 
+          <SaveNote saved={result?.saved} />
           {result && (
             <ResultDisplay
               result={result}

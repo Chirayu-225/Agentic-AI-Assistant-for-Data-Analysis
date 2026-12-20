@@ -126,7 +126,9 @@ def main():
           "method": "generated_code", "basis": {"rows": 2}}
     api.run_analysis = lambda *a, **k: ok
     r = post(client, "/analyze", {**FILE, "query": "q"}, "ok")
-    check("a success response is unchanged", r.status_code == 200 and r.json() == ok, r.text[:200])
+    said = r.json().get("saved")     # these files are stand-ins without a dataset, so the answer cannot be saved
+    check("a success response is unchanged, apart from the note about saving it", r.status_code == 200 and {k: v for k, v in r.json().items() if k != "saved"} == ok
+          and said == {"note": api.NOT_SAVED}, r.text[:200])
 
     # ---- upload --------------------------------------------------------------------------------------------------
     class BrokenWriter:

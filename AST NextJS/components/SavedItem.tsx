@@ -1,0 +1,182 @@
+"use client";
+
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useEffect, useState } from "react";
+import AutoAnalyzeReport from "@/components/AutoAnalyzeReport";
+import FallbackNotice from "@/components/FallbackNotice";
+import type { UploadedFile } from "@/components/FileUpload";
+import { StatusLabel } from "@/components/HistoryList";
+import JoinResult from "@/components/JoinResult";
+import MiniMarkdown from "@/components/MiniMarkdown";
+import { useOpenFile } from "@/components/OpenFile";
+import ResultDisplay from "@/components/ResultDisplay";
+import { plainError } from "@/lib/plainError";
+import type {
+  AnalyzeResponse,
+  AutoAnalyzeResponse,
+  FollowUpQaPair,
+  FollowUpResponse,
+  MultiTableQueryResponse,
+  SavedItemResponse,
+  SavedItemRow,
+  SavedSource,
+} from "@/lib/pythonClient";
+
+const day = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric" });
+
+/** "Saved 20 Dec 2026, version 2"; with several datasets, the version of each. */
+export function savedLabel(item: SavedItemRow, sources: SavedSource[]): string {
+  const on = `Saved ${day.format(new Date(item.savedAt))}`;
+  return sources.length === 1 ? `${on}, version ${sources[0].versionNo}` : `${on} · ${sources.map((s) => `${s.name} version ${s.versionNo}`).join(", ")}`;
+}
+
+/** Says that the data is on another version now, and offers to ask again. Renders nothing while it is the same. */
+export function VersionChanged({ sources, again, onAgain }: { sources: SavedSource[]; again: string; onAgain: () => void }) {
+  const changed = sources.filter((s) => s.changed);
+  if (changed.length === 0) return null;
+  return (
+    <div role="status" className="border border-warn-border bg-warn-bg/20 rounded-lg p-4 flex flex-col items-start gap-3">
+      <div className="text-text text-base">
+        {changed.map((s) => (
+          <p key={s.id}>
+            {s.name} has changed since: it is on version {s.currentVersionNo} now, and this was computed from version {s.versionNo}.
+          </p>
+        ))}
+      </div>
+      <button type="button" onClick={onAgain} className="px-4 py-2 rounded-md border border-accent/60 text-accent font-mono text-sm">
+        {again}
+      </button>
+    </div>
+  );
+}
+
+/** What was saved, shown by the same components that showed it the first time. */
+export function SavedAnswer({
+  data,
+  onAnalyze,
+  onAddToJoin,
+}: {
+  data: SavedItemResponse;
+  onAnalyze: (file: UploadedFile) => void;
+  onAddToJoin: (file: UploadedFile) => void;
+}) {
+  const { item, response, sources = [], redosUsed } = data;
+  if (!item || !response) return null;
+  if (item.kind === "auto_analyze") {
+    const report = response as unknown as AutoAnalyzeResponse & { followUps?: FollowUpQaPair[] };
+    const [source] = sources;
+    return (
+      <AutoAnalyzeReport
+        report={report}
+        fileUrl={source?.url ?? ""}
+        filename={source?.name ?? report.filename ?? ""}
+        saved={{ reportId: item.id, followUps: report.followUps ?? [], redosUsed: redosUsed ?? {}, closed: !source || source.changed }}
+      />
+    );
+  }
+  if (item.kind === "join") {
+    return <JoinResult result={response as unknown as MultiTableQueryResponse} onAnalyze={onAnalyze} onAddToJoin={onAddToJoin} beta />;
+  }
+  if (item.kind === "follow_up") {
+    const answer = response as unknown as FollowUpResponse & { reportId?: string };
+    return (
+      <div className="border border-border rounded-lg p-6 bg-panel">
+        <FallbackNotice used={answer.llmFallbackUsed} />
+        <MiniMarkdown text={answer.answer ?? ""} className="text-text text-base leading-relaxed" />
+        {answer.reportId && (
+          <Link href={`/history/result/${answer.reportId}`} className="inline-block mt-4 font-mono text-sm text-accent hover:underline">
+            Open the Auto-Analyze report it was asked about
+          </Link>
+        )}
+      </div>
+    );
+  }
+  return <ResultDisplay result={response as unknown as AnalyzeResponse} />;
+}
+
+export default function SavedItem({ type, id }: { type: "answer" | "result"; id: string }) {
+  const router = useRouter();
+  const { open } = useOpenFile();
+  const [data, setData] = useState<SavedItemResponse | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+
+  useEffect(() => {
+    let stale = false;
+    (async () => {
+      try {
+        const res = await fetch(`/api/${type === "answer" ? "history" : "results"}/${id}`, { cache: "no-store" });
+        const body = (await res.json()) as SavedItemResponse;
+        if (stale) return;
+        if (!res.ok || !body.success || !body.item) throw new Error(body.error ?? "This saved answer could not be opened. Please try again.");
+        setData(body);
+      } catch (err) {
+        if (!stale) setProblem(plainError(err));
+      }
+    })();
+    return () => {
+      stale = true;
+    };
+  }, [type, id]);
+
+  const item = data?.item;
+  const sources = data?.sources ?? [];
+
+  function askAgain() {
+    if (!item || sources.length === 0) return;
+    if (item.kind === "join") {
+      open({ to: "join", files: sources.map((s) => ({ url: s.url, filename: s.name, alias: s.alias })), question: data?.question ?? "" });
+    } else {
+      const question = item.kind === "auto_analyze" ? undefined : data?.question;
+      open({ to: "analysis", file: { url: sources[0].url, filename: sources[0].name }, question });
+    }
+    router.push("/");
+  }
+
+  return (
+    <div className="flex flex-col gap-4">
+      <Link href="/history" className="self-start font-mono text-sm text-muted hover:text-accent">
+        ← Back to the list
+      </Link>
+      {problem && (
+        <p role="alert" className="border border-danger-border bg-danger-bg/30 rounded-lg p-4 text-danger-soft text-base">
+          {problem}
+        </p>
+      )}
+      {!data && !problem && <p className="font-mono text-base text-accent animate-pulse">▸ Opening...</p>}
+      {data && item && (
+        <>
+          <div className="border border-border rounded-lg bg-panel p-5">
+            <p className="text-text text-lg break-words">
+              {item.kind === "follow_up" && <span className="text-muted">Follow-up: </span>}
+              {data.question ?? item.title}
+            </p>
+            <p className="font-mono text-sm text-muted mt-2">
+              {savedLabel(item, sources)}
+              {sources.length === 1 && ` · ${sources[0].name}`}
+            </p>
+            <p className="mt-2">
+              <StatusLabel item={item} />
+            </p>
+          </div>
+          <VersionChanged
+            sources={sources}
+            again={item.kind === "auto_analyze" ? "Open the dataset to run Auto-Analyze again" : "Ask again on the current version"}
+            onAgain={askAgain}
+          />
+          <SavedAnswer
+            data={data}
+            onAnalyze={(file) => {
+              open({ to: "analysis", file });
+              router.push("/");
+            }}
+            onAddToJoin={(file) => {
+              open({ to: "join", files: [file] });
+              router.push("/");
+            }}
+          />
+        </>
+      )}
+    </div>
+  );
+}

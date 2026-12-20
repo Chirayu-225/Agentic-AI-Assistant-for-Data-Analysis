@@ -119,7 +119,7 @@ export default function DatasetList() {
       const res = await fetch(`/api/datasets/${d.id}/open`, { method: "POST" });
       const data = (await res.json()) as OpenDatasetResponse;
       if (!res.ok || !data.success || !data.url || !data.filename) throw new Error(data.error ?? "This dataset could not be opened. Please try again.");
-      open({ url: data.url, filename: data.filename });
+      open({ to: "analysis", file: { url: data.url, filename: data.filename } });
       router.push("/");
     } catch (err) {
       setProblem(plainError(err));

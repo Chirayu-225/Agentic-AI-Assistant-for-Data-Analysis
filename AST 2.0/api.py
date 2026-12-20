@@ -28,6 +28,7 @@ from __future__ import annotations
 
 import contextlib
 import hmac
+import json
 import math
 import os
 import re
@@ -36,6 +37,7 @@ import threading
 import time
 import traceback
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 from typing import Annotated
 from urllib.parse import unquote
 
@@ -47,8 +49,9 @@ _HOSTED = bool(os.environ.get("RENDER")) or os.environ.get("APP_ENV", "").lower(
 load_dotenv(override=not _HOSTED)
 
 import requests
-from fastapi import Depends, FastAPI, Header, HTTPException, Request
+from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request
 from fastapi.concurrency import run_in_threadpool
+from fastapi.encoders import jsonable_encoder
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
@@ -71,10 +74,13 @@ from security.error_scrub import scrub_result
 from audit import audit_ledger, audit_log
 from storage import cache_layer
 from security import rate_limiter
+from security.secret_text import without_secrets
 from storage import local_store
 from storage import database
 from storage import datasets
 from storage import owner
+from storage import result_store
+from storage import saved
 from auth import assertion as auth_assertion
 from auth import service as auth_service
 from ingestion import data_connectors
@@ -184,7 +190,7 @@ def _server_error(exc: BaseException, **shape) -> dict:
     """The catch-all response for a route: the usual {success, ..., error} dict with the safe text. Extra keys
     (resultType / resultData for /analyze) keep the shape the frontend already expects. A saved version that was altered and
     a database that is down have a sentence of their own."""
-    if isinstance(exc, (versions.Damaged, database.DatabaseUnavailable)):
+    if isinstance(exc, (versions.Damaged, saved.TableDamaged, database.DatabaseUnavailable)):
         return {"success": False, **shape, "error": str(exc)}
     return {"success": False, **shape, "error": _safe_error_text(exc)}
 
@@ -203,7 +209,7 @@ _QUIET_PATHS = frozenset({"/health", "/rag/index/status"})
 _NOT_COUNTED = _QUIET_PATHS | {"/auth/sign-out"}        # signing out must always work
 
 
-_IN_PATH = re.compile(r"^/datasets/[^/]+")      # the log says what was asked for, not for which dataset
+_IN_PATH = re.compile(r"^/(datasets|history|results)/[^/]+")      # the log says what was asked for, not for which one
 
 
 @app.middleware("http")
@@ -214,7 +220,7 @@ async def audit_requests(request: Request, call_next):
     constantly and reveal nothing. Limits are counted in current_user()."""
     path = request.url.path
     ip = _client_ip(request)
-    ctx, token = audit_log.begin_request(method=request.method, path=_IN_PATH.sub("/datasets/{id}", path), ip=audit_log.sha_short(ip, 10))
+    ctx, token = audit_log.begin_request(method=request.method, path=_IN_PATH.sub(r"/\1/{id}", path), ip=audit_log.sha_short(ip, 10))
     t0 = time.time()
     status = 500
     try:
@@ -306,6 +312,7 @@ class ChartRedoRequest(BaseModel):
     title: str = Field(max_length=300)
     spec: str = Field(max_length=2000)
     why: str = Field(default="", max_length=300)
+    reportId: str = Field(default="", max_length=64)      # the saved report the chart belongs to
 
 
 class InsightItem(BaseModel):
@@ -324,6 +331,7 @@ class FollowUpRequest(BaseModel):
     insights: list[InsightItem]
     question: str
     priorQa: list[QaPair] = []
+    reportId: str = Field(default="", max_length=64)
 
 
 class DatasetRef(BaseModel):
@@ -511,6 +519,136 @@ class _Open:
                             "agentRan": self.agent_day is not None}}
 
 
+# ── saving what was answered (storage/saved.py) ──────────────────────────────
+# Only what the page shows is kept, named here field by field, so a field added to an answer later is not saved by accident.
+_ANSWER_FIELDS = ("success", "resultType", "resultData", "error", "unmappable", "abstained", "code", "method", "basis", "description",
+                  "rowsAnalyzed", "resultRows", "rowCount", "totalRowCount", "truncated", "llmFallbackUsed")
+_REPORT_FIELDS = ("success", "filename", "droppedUnverified", "chartsError", "timedOut", "llmFallbackUsed")
+_FINDING_FIELDS = ("finding", "action", "question", "code", "evidence", "verified")
+_CHART_FIELDS = ("title", "why", "resultType", "resultData", "code", "failed", "spec", "limitReached")
+_JOIN_FIELDS = ("success", "reasoning", "code", "summary", "takeaway", "relationships", "notes", "tables", "resultType", "resultData",
+                "rowCount", "totalRowCount", "truncated", "columns", "joinCheck", "chart", "llmFallbackUsed")
+
+_savers = ThreadPoolExecutor(max_workers=4, thread_name_prefix="save")
+SAVE_WAIT_S = 3.0           # the longest an answer waits for its saving
+NOT_SAVED = "This answer could not be saved, so it will not be in your History."
+NOT_SAVED_YET = "Saving this answer is taking long, so it may be missing from your History."
+NOT_IN_REPORT = "This was not added to the saved report, because your data has changed since the report was made."
+
+
+def _only(value: dict, fields: tuple) -> dict:
+    return {k: value[k] for k in fields if k in value}
+
+
+def _text(body: dict) -> str:
+    """The answer as the browser gets it, as JSON text without secrets."""
+    return without_secrets(json.dumps(jsonable_encoder(body), ensure_ascii=False, allow_nan=False))
+
+
+def _plain(text: str, limit: int) -> str:
+    return without_secrets(str(text).replace("\x00", ""))[:limit]
+
+
+def _keep(out: dict, work) -> dict:
+    """The answer, with what became of saving it: {"id", "type"} or a {"note"} for the user. Saving runs beside the request
+    and the answer waits a moment for it at most: whatever goes wrong there, the answer is shown."""
+    def failed(job):
+        if job.exception() is not None:
+            print(f"[saved] an answer was not saved: {type(job.exception()).__name__}", flush=True)
+    try:
+        job = _savers.submit(work)
+        job.add_done_callback(failed)
+        return {**out, "saved": job.result(SAVE_WAIT_S)}
+    except TimeoutError:
+        return {**out, "saved": {"note": NOT_SAVED_YET}}
+    except Exception:
+        return {**out, "saved": {"note": NOT_SAVED}}
+
+
+def _keep_answer(this: _Open, question: str, out: dict) -> dict:
+    """A question the app answered, or declined in words of its own. A technical failure is not an answer."""
+    if not (out.get("success") or out.get("unmappable") or out.get("abstained")):
+        return out
+
+    def work():
+        body = _only(out, _ANSWER_FIELDS) | ({"verification": _only(out["verification"], ("status",))} if out.get("verification") else {})
+        return {"type": "answer", "id": str(saved.save_answer(this.owner, "question", saved.source_of(this.dataset), _plain(question, 4000), _text(body)))}
+    return _keep(out, work)
+
+
+def _report_chart(chart: dict) -> dict:
+    return _only(chart, _CHART_FIELDS)
+
+
+def _keep_report(this: _Open, out: dict) -> dict:
+    if not out.get("success"):
+        return out
+
+    def work():
+        findings = [_only(f, _FINDING_FIELDS) for f in out.get("insights") or []]
+        body = _only(out, _REPORT_FIELDS) | {"insights": findings, "charts": [_report_chart(ch) for ch in out.get("charts") or []], "followUps": []}
+        report, n = uuid.uuid4(), len(findings)
+        saved.save_result(this.owner, report, saved.REPORT, f"Auto-Analyze, {n} finding{'' if n == 1 else 's'}", _text(body), [saved.source_of(this.dataset)])
+        return {"type": "result", "id": str(report)}
+    return _keep(out, work)
+
+
+def _keep_followup(this: _Open, req: FollowUpRequest, out: dict) -> dict:
+    """In the history, and in the report it was asked about while that still stands for the same data."""
+    if not out.get("success"):
+        return out
+
+    def work():
+        source = saved.source_of(this.dataset)
+        pair = {"question": req.question, "answer": out["answer"], "fallbackUsed": bool(out.get("llmFallbackUsed"))}
+
+        def add(body, _redos):
+            return _text({**body, "followUps": [*body.get("followUps", []), pair]})
+        added = bool(req.reportId) and saved.change_report(this.owner, req.reportId, source, add)
+        body = _only(out, ("success", "answer", "llmFallbackUsed")) | ({"reportId": req.reportId} if added else {})
+        item = saved.save_answer(this.owner, "follow_up", source, _plain(req.question, 4000), _text(body))
+        return {"type": "answer", "id": str(item), **({"note": NOT_IN_REPORT} if req.reportId and not added else {})}
+    return _keep(out, work)
+
+
+def _keep_chart(this: _Open, req: ChartRedoRequest, out: dict) -> dict:
+    """A redrawn chart takes the place of the failed one in the saved report, with how often it was redone."""
+    if not req.reportId or not out.get("success") or not out.get("chart"):
+        return out
+
+    def work():
+        title, spec = (_plain(t, 2000) for t in (req.title, req.spec))
+
+        def replace(body, redos):
+            at = next((i for i, ch in enumerate(body.get("charts", [])) if ch.get("failed") and ch.get("title") == title and ch.get("spec") == spec), None)
+            if at is None:
+                return None
+            redos[str(at)] = saved.MAX_REDOS - int(out.get("redosLeft") or 0)
+            charts = list(body["charts"])
+            charts[at] = {"spec": spec, **_report_chart(out["chart"])}
+            return _text({**body, "charts": charts})
+        if not saved.change_report(this.owner, req.reportId, saved.source_of(this.dataset), replace):
+            return {"note": NOT_IN_REPORT}
+        return {"type": "result", "id": req.reportId}
+    return _keep(out, work)
+
+
+def _keep_join(opened: list[_Open], aliases: list[str], question: str, out: dict) -> dict:
+    if not out.get("success"):
+        return out
+    owner_id = opened[0].owner
+
+    def work():
+        # The id of the whole table in memory is the saved result's id, so a download works the same before and after a restart.
+        item = uuid.UUID(out["resultId"]) if out.get("resultId") else uuid.uuid4()
+        table = result_store.get(owner_id, out["resultId"]) if out.get("resultId") else None
+        names = {str(this.dataset.id): alias for this, alias in zip(opened, aliases)}
+        body = _only(out, _JOIN_FIELDS) | {"question": question, "aliases": names}
+        saved.save_result(owner_id, item, saved.JOIN, _plain(question, 300), _text(body), [saved.source_of(this.dataset) for this in opened], table)
+        return {"type": "result", "id": str(item)}
+    return _keep(out, work)
+
+
 def _file_key(user: auth_service.User, file_url: str) -> str:
     """For the reports the page asks for by itself after every upload or import: counted per user and file, so that
     importing a folder of 20 files does not use up the minute."""
@@ -689,7 +827,7 @@ def analyze(req: AnalyzeRequest, user: SignedIn):
         if this.dataset is not None and isinstance(out, dict):      # which data the answer was computed from
             now = this.dataset.version
             out["datasetVersion"] = {"datasetId": str(this.dataset.id), "versionId": str(now.id) if now else None, "versionNo": now.number if now else 1}
-        return scrub_result(out)
+        return _keep_answer(this, req.query, scrub_result(out))
     except Exception as e:
         # Last-resort catch-all — analysis_service.py has its own internal
         # guards, but a public endpoint should never return a raw 500
@@ -743,6 +881,8 @@ def rag_index_status(req: RagIndexStatusRequest, user: SignedIn):
     return {"success": True, **job}
 
 
+# The answers of the next two routes are not saved yet: step 9 of docs/design/login-persistence.md does that here, with the
+# kinds storage/saved.py has ready for them (DOCUMENT_ANSWERS).
 @app.post("/rag/query")
 def rag_query(req: RagQueryRequest, user: SignedIn):
     _limit("medium", str(user.id), req.filename)
@@ -999,7 +1139,7 @@ def auto_analyze(req: AutoAnalyzeRequest, user: SignedIn):
 
     try:
         this = _Open(req, user)
-        return scrub_result(_model_request(lambda: run_auto_analyze(content, req.filename, str(user.id), **this.with_table()), "auto_analyze"))
+        return _keep_report(this, scrub_result(_model_request(lambda: run_auto_analyze(content, req.filename, str(user.id), **this.with_table()), "auto_analyze")))
     except Exception as e:
         return _server_error(e)
 
@@ -1016,8 +1156,8 @@ def auto_analyze_chart(req: ChartRedoRequest, user: SignedIn):
 
     try:
         this = _Open(req, user)
-        return scrub_result(_model_request(lambda: redo_chart(
-            content, req.filename, str(user.id), req.title, req.spec, req.why, file_key=this.key, **this.with_table())))
+        return _keep_chart(this, req, scrub_result(_model_request(lambda: redo_chart(
+            content, req.filename, str(user.id), req.title, req.spec, req.why, file_key=this.key, **this.with_table()))))
     except Exception as e:
         return _server_error(e)
 
@@ -1032,14 +1172,14 @@ def auto_analyze_followup(req: FollowUpRequest, user: SignedIn):
 
     try:
         this = _Open(req, user)
-        return scrub_result(_model_request(lambda: answer_followup(
+        return _keep_followup(this, req, scrub_result(_model_request(lambda: answer_followup(
             content, req.filename,
             [i.model_dump() for i in req.insights],
             req.question,
             [qa.model_dump() for qa in req.priorQa],
             str(user.id),
             **this.with_table(),
-        )))
+        ))))
     except Exception as e:
         return _server_error(e)
 
@@ -1057,18 +1197,20 @@ def multi_table_query(req: MultiTableQueryRequest, user: SignedIn):
     for ds in req.datasets:         # every one of them is this user's, before any of them is read
         if not local_store.exists(ds.fileUrl, user.id):
             return refused(ds, _no_file(ds.fileUrl))
-    tables = []
+    tables, opened = [], []
     for ds in req.datasets:
         content, err = _fetch_blob(ds.fileUrl, user)
         if err is not None:
             return refused(ds, err)
         try:
-            tables.append({"alias": ds.alias, "csv_bytes": content, "filename": ds.filename, **_Open(ds, user).with_table()})
+            opened.append(_Open(ds, user))
+            tables.append({"alias": ds.alias, "csv_bytes": content, "filename": ds.filename, **opened[-1].with_table()})
         except versions.Damaged as e:
             return refused(ds, {"error": str(e)})
 
     try:
-        return scrub_result(_model_request(lambda: run_multi_table_query(tables, req.query, str(user.id))))
+        out = scrub_result(_model_request(lambda: run_multi_table_query(tables, req.query, str(user.id))))
+        return _keep_join(opened, [ds.alias for ds in req.datasets], req.query, out)
     except Exception as e:
         return _server_error(e)
 
@@ -1162,6 +1304,59 @@ def open_dataset(dataset_id: str, user: SignedIn):
         audit_log.record("dataset_opened", version=d.version.number if d.version else 1)
         return {"success": True, "url": d.url, "filename": d.name, "versionNo": d.version.number if d.version else 1}
     return _dataset_route(work)
+
+
+NO_SUCH_ITEM = {"success": False, "error": "This saved answer is not available. Reload the page to see your list."}
+
+
+def _item(s: saved.Saved) -> dict:
+    """One row of the history. `status` says how far the answer was checked, as it was said when it was given."""
+    return {"id": str(s.id), "type": "answer" if s.where == "history" else "result", "kind": s.kind, "title": s.title, **s.marks,
+            "datasets": [u.name for u in s.used], "versionNo": s.used[0].version_no if len(s.used) == 1 else None,
+            "savedAt": s.created_at.isoformat(timespec="seconds")}
+
+
+def _item_page(user, kind: str, search: str, page: int, results_only: bool) -> dict:
+    found, total = saved.list_items(user.id, kind if kind in saved.TABS else "all", search, page, results_only)
+    return {"success": True, "items": [_item(s) for s in found], "total": total, "page": page, "pages": max(math.ceil(total / saved.PAGE), 1)}
+
+
+def _opened_item(s: saved.Saved | None) -> dict:
+    """The saved answer as it was, with the datasets it came from, then and now. Nothing is computed and no model is asked."""
+    if s is None:
+        return NO_SUCH_ITEM
+    body = dict(s.body)
+    aliases = body.pop("aliases", {})
+    if s.kind == saved.JOIN:
+        body["resultId"] = str(s.id) if s.has_file else None
+    return {"success": True, "item": _item(s), "response": body, "redosUsed": s.redos, "question": body.pop("question", s.title), "sources": [
+        {"id": str(u.dataset_id), "name": u.name, "url": local_store.SCHEME + local_store.content_id(u.file_sha256), "alias": aliases.get(str(u.dataset_id)),
+         "versionNo": u.version_no, "currentVersionNo": u.current_no, "changed": u.changed} for u in s.used]}
+
+
+PageNumber = Annotated[int, Query(ge=1, le=100_000)]
+
+
+@app.get("/history")
+def list_history(user: SignedIn, kind: str = "all", search: str = "", page: PageNumber = 1):
+    """Everything this user was answered, the newest first: questions, follow-ups, Auto-Analyze reports and joins."""
+    return _dataset_route(lambda: _item_page(user, kind, search, page, False))
+
+
+@app.get("/history/{item_id}")
+def one_answer(item_id: str, user: SignedIn):
+    return _dataset_route(lambda: _opened_item(saved.get_answer(user.id, item_id)))
+
+
+@app.get("/results")
+def list_results(user: SignedIn, kind: str = "all", search: str = "", page: PageNumber = 1):
+    """The same list with the Auto-Analyze reports and join results only."""
+    return _dataset_route(lambda: _item_page(user, kind, search, page, True))
+
+
+@app.get("/results/{item_id}")
+def one_result(item_id: str, user: SignedIn):
+    return _dataset_route(lambda: _opened_item(saved.get_result(user.id, item_id)))
 
 
 @app.get("/admin/stats")

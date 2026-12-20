@@ -3,19 +3,21 @@
 import { createContext, useCallback, useContext, useState, type ReactNode } from "react";
 import type { UploadedFile } from "@/components/FileUpload";
 
-interface Opened {
-  file: UploadedFile | null;
-  open: (file: UploadedFile) => void;
+export interface JoinFile extends UploadedFile {
+  alias?: string | null;
 }
 
-const OpenFileContext = createContext<Opened>({ file: null, open: () => {} });
+/** What another page asks the workspace to open. `question` is put into the question box and not asked by itself. */
+export type Opening = { to: "analysis"; file: UploadedFile; question?: string } | { to: "join"; files: JoinFile[]; question?: string };
 
-/** Hands a dataset opened on "My datasets" to the workspace, which stays mounted behind that page. */
+const OpenFileContext = createContext<{ opening: Opening | null; open: (o: Opening) => void }>({ opening: null, open: () => {} });
+
+/** Hands datasets opened on "My datasets" or "History" to the workspace, which stays mounted behind those pages. */
 export function OpenFileProvider({ children }: { children: ReactNode }) {
-  const [file, setFile] = useState<UploadedFile | null>(null);
+  const [opening, setOpening] = useState<Opening | null>(null);
   // Always a new object: opening the same dataset again loads it again.
-  const open = useCallback((f: UploadedFile) => setFile({ ...f }), []);
-  return <OpenFileContext.Provider value={{ file, open }}>{children}</OpenFileContext.Provider>;
+  const open = useCallback((o: Opening) => setOpening({ ...o }), []);
+  return <OpenFileContext.Provider value={{ opening, open }}>{children}</OpenFileContext.Provider>;
 }
 
 export const useOpenFile = () => useContext(OpenFileContext);

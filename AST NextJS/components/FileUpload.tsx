@@ -43,6 +43,7 @@ function uploadFile(
 export interface UploadedFile {
   url: string;
   filename: string;
+  question?: string; // from the History page: put into the question box, not asked by itself
 }
 
 export default function FileUpload({

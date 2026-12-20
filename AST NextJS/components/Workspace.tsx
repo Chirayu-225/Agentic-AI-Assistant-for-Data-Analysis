@@ -8,7 +8,7 @@ import CsvAnalysisTab from "@/components/CsvAnalysisTab";
 import DocumentIntelligenceTab from "@/components/DocumentIntelligenceTab";
 import MultiTableTab from "@/components/MultiTableTab";
 import type { UploadedFile } from "@/components/FileUpload";
-import { useOpenFile } from "@/components/OpenFile";
+import { useOpenFile, type JoinFile } from "@/components/OpenFile";
 
 type Tab = "csv" | "document" | "multi";
 
@@ -22,13 +22,20 @@ export default function Workspace() {
   const [csvFile, setCsvFile] = useState<UploadedFile | null>(null);
   const [docFile, setDocFile] = useState<UploadedFile | null>(null);
 
-  // A dataset opened on "My datasets" takes the same way as an upload.
-  const { file: opened } = useOpenFile();
+  const [joinPreset, setJoinPreset] = useState<{ files: JoinFile[]; question?: string } | null>(null);
+
+  // A dataset opened on "My datasets" or "History" takes the same way as an upload.
+  const { opening } = useOpenFile();
   useEffect(() => {
-    if (!opened) return;
-    setCsvFile(opened);
-    setTab("csv");
-  }, [opened]);
+    if (!opening) return;
+    if (opening.to === "join") {
+      setJoinPreset({ files: opening.files, question: opening.question });
+      setTab("multi");
+    } else {
+      setCsvFile({ ...opening.file, question: opening.question });
+      setTab("csv");
+    }
+  }, [opening]);
 
   return (
     <div className={visible ? "min-h-screen flex" : "hidden"}>
@@ -106,6 +113,7 @@ export default function Workspace() {
         <div className={tab === "multi" ? "" : "hidden"}>
           {/* A join result used as a new dataset is an ordinary stored file by the time it gets here. */}
           <MultiTableTab
+            preset={joinPreset}
             onAnalyzeResult={(f) => {
               setCsvFile(f);
               setTab("csv");

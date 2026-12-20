@@ -4,13 +4,12 @@ import { CHECK_TOOLTIPS } from "@/lib/checkTooltips";
 import { useEffect, useState } from "react";
 import type { UploadedFile } from "@/components/FileUpload";
 import DataSourcePicker, { ImportedDataset } from "@/components/DataSourcePicker";
-import { TableResult } from "@/components/ResultDisplay";
+import JoinResult, { RelationshipMap } from "@/components/JoinResult";
+import type { JoinFile } from "@/components/OpenFile";
+import SaveNote from "@/components/SaveNote";
 import ShowWork from "@/components/ShowWork";
-import JoinCheck from "@/components/JoinCheck";
-import { JoinChartView, JoinResultActions } from "@/components/JoinResultExtras";
-import FallbackNotice from "@/components/FallbackNotice";
 import { TablePiiNotice } from "@/components/PiiNotice";
-import type { MultiTableQueryResponse, TableRelationships, PiiReport, PiiScanResponse } from "@/lib/pythonClient";
+import type { MultiTableQueryResponse, PiiReport, PiiScanResponse } from "@/lib/pythonClient";
 import { plainError } from "@/lib/plainError";
 
 interface RegisteredDataset extends UploadedFile {
@@ -61,58 +60,14 @@ function defaultAliasFromFilename(filename: string): string {
     .toLowerCase() || "table";
 }
 
-/** Which uploaded tables link to which (from the backend's deterministic
- * check on shared ID columns), shown with every result so "these can't
- * all be joined" always comes with what CAN be joined and what's missing. */
-function RelationshipMap({ rel, notes }: { rel?: TableRelationships; notes?: string[] }) {
-  if (!rel && !(notes && notes.length)) return null;
-  return (
-    <div className="border border-border rounded-md bg-canvas p-3 mb-3 font-mono text-sm flex flex-col gap-1.5">
-      <p className="text-xs text-muted tracking-widest">HOW THE TABLES CONNECT</p>
-      {rel?.links.map((l, i) => (
-        <div key={i}>
-          <p className="text-text">
-            <span className="text-accent">✓</span> {l.a} ↔ {l.b}{" "}
-            <span className="text-muted">
-              on {l.on.join(", ")}{l.kind ? ` · ${l.kind}` : ""}{l.basis === "values" ? " · matched on values" : ""}
-            </span>
-          </p>
-          {(l.kind === "one-to-many" || l.kind === "many-to-one") && (
-            <p className="text-muted pl-4">
-              one {l.kind === "one-to-many" ? l.a : l.b} row ↔ many {l.kind === "one-to-many" ? l.b : l.a} rows —
-              totals of {l.kind === "one-to-many" ? l.a : l.b}-level values must be aggregated first
-            </p>
-          )}
-          {l.kind === "many-to-many" && (
-            <p className="text-warn pl-4">⚠ many-to-many: joining multiplies rows on both sides</p>
-          )}
-          {!!l.orphansInA && <p className="text-warn pl-4">⚠ {l.orphansInA} {l.a} row(s) have no match in {l.b}</p>}
-          {!!l.orphansInB && <p className="text-warn pl-4">⚠ {l.orphansInB} {l.b} row(s) have no match in {l.a}</p>}
-          {l.typeMismatch && <p className="text-warn pl-4">⚠ key is text in one table and a number in the other</p>}
-        </div>
-      ))}
-      {rel?.nameOnly?.map((n, i) => (
-        <p key={`no${i}`} className="text-warn">
-          ⚠ {n.a} and {n.b} both have {n.column}, but none of its values match — it can&apos;t be used to join them
-        </p>
-      ))}
-      {rel && rel.links.length === 0 && <p className="text-muted">No two tables share an ID column.</p>}
-      {rel?.unlinked.map((u, i) => (
-        <p key={`u${i}`} className="text-warn">
-          ⚠ {u.table} doesn&apos;t connect to the others
-          {u.idColumns.length > 0
-            ? ` — add a table that also has ${u.idColumns.join(" or ")} and an ID from the other tables`
-            : " — it has no ID column to join on"}
-        </p>
-      ))}
-      {notes?.map((n, i) => (
-        <p key={`n${i}`} className="text-muted">ℹ {n}</p>
-      ))}
-    </div>
-  );
-}
-
-export default function MultiTableTab({ onAnalyzeResult }: { onAnalyzeResult: (file: UploadedFile) => void }) {
+export default function MultiTableTab({
+  onAnalyzeResult,
+  preset,
+}: {
+  onAnalyzeResult: (file: UploadedFile) => void;
+  /** Opened on the History page: the datasets of a saved join with its question, or, without a question, one more to add. */
+  preset?: { files: JoinFile[]; question?: string } | null;
+}) {
   const [datasets, setDatasets] = useState<RegisteredDataset[]>([]);
   const [showUploadSlot, setShowUploadSlot] = useState(true);
   const [query, setQuery] = useState("");
@@ -121,6 +76,20 @@ export default function MultiTableTab({ onAnalyzeResult }: { onAnalyzeResult: (f
   const [notice, setNotice] = useState<string | null>(null);
   // Personal-data report per dataset, keyed by url (uploads are content-addressed, so one scan per file).
   const [pii, setPii] = useState<Record<string, PiiState>>({});
+
+  useEffect(() => {
+    if (!preset) return;
+    if (preset.question === undefined) {
+      handleDatasetsImported(preset.files);
+      return;
+    }
+    setDatasets(preset.files.map((f) => ({ url: f.url, filename: f.filename, alias: f.alias || defaultAliasFromFilename(f.filename) })));
+    setQuery(preset.question);
+    setResult(null);
+    setNotice(null);
+    setShowUploadSlot(false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once for each time something is opened
+  }, [preset]);
 
   useEffect(() => {
     const pending = datasets.filter((d) => !(d.url in pii));
@@ -320,27 +289,10 @@ export default function MultiTableTab({ onAnalyzeResult }: { onAnalyzeResult: (f
       )}
 
       {result && result.success && (
-        <div className="border border-accent/40 rounded-lg bg-panel p-5">
-          <FallbackNotice used={result.llmFallbackUsed} />
-          {result.reasoning && (
-            <p className="font-mono text-sm text-finding mb-3">{result.reasoning}</p>
-          )}
-          {result.summary && (
-            <p className="font-mono text-sm text-muted mb-3">
-              <span className="text-xs tracking-widest">WHAT THE QUERY DOES:</span> {result.summary}
-            </p>
-          )}
-          <RelationshipMap rel={result.relationships} notes={result.notes} />
-          {result.takeaway && <p className="text-text text-base font-semibold mb-3">{result.takeaway}</p>}
-          <JoinChartView chart={result.chart} />
-          <p className="font-mono text-[13px] text-muted tracking-widest mb-3">
-            {result.joinCheck?.showing ?? `${(result.rowCount ?? 0).toLocaleString()} ROW(S)`}
-          </p>
-          <TableResult data={result.resultData} />
-          <JoinResultActions resultId={result.resultId} onAnalyze={onAnalyzeResult} onAddToJoin={handleDatasetUploaded} />
-          <JoinCheck check={result.joinCheck} />
-          <ShowWork code={result.code} language="sql" method="generated_sql" />
-        </div>
+        <>
+          <SaveNote saved={result.saved} />
+          <JoinResult result={result} onAnalyze={onAnalyzeResult} onAddToJoin={handleDatasetUploaded} />
+        </>
       )}
     </div>
   );

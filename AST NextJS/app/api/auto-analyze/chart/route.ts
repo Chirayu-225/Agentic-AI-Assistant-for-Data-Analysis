@@ -15,7 +15,7 @@ export async function POST(request: NextRequest) {
   if (!body || typeof body !== "object") {
     return NextResponse.json({ error: INCOMPLETE_REQUEST }, { status: 400 });
   }
-  const { fileUrl, filename, title, spec, why } = body as Record<string, unknown>;
+  const { fileUrl, filename, title, spec, why, reportId } = body as Record<string, unknown>;
   if ([fileUrl, filename, title, spec].some((v) => typeof v !== "string")) {
     return NextResponse.json({ error: INCOMPLETE_REQUEST }, { status: 400 });
   }
@@ -26,6 +26,7 @@ export async function POST(request: NextRequest) {
       title: title as string,
       spec: spec as string,
       why: typeof why === "string" ? why : "",
+      reportId: typeof reportId === "string" ? reportId : "",
     });
     return NextResponse.json(result);
   } catch (err) {

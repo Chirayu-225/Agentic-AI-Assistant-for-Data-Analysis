@@ -113,7 +113,7 @@ def main():
         check("no provider cookie is left over", not [c.name for c in asha.http.cookies if any(x in c.name for x in ("pkce", "state", "nonce"))], [c.name for c in asha.http.cookies])
         shown = asha.get("/api/auth/session").json()
         check("a script on the page learns only that there is a session", set(shown) == {"expires"}, shown)
-        for path, title in (("/", "Spreadsheet Analysis"), ("/datasets", "SEARCH BY NAME"), ("/history", "COMING SOON")):
+        for path, title in (("/", "Spreadsheet Analysis"), ("/datasets", "SEARCH BY NAME"), ("/history", "SEARCH QUESTIONS AND DATASETS")):
             r = asha.get(path)
             check(f"{path} opens, with the account in the header", r.status_code == 200 and title in r.text and "asha@example.com" in r.text, r.status_code)
         check("signed in already: the sign-in page leads on", asha.get("/signin?callbackUrl=/history").headers.get("location", "").endswith("/history"))
@@ -294,8 +294,13 @@ def main():
         row = next((d for d in before["datasets"] if d["name"] == "repeats.csv"), {})
         check("the list has it, with its rows and versions", row.get("rows") == 2 and row["versions"] == 2 and row["source"] == "upload" and before["total"] == 2, before)
         trail = b.post("/api/clean/audit", json=mine).json()
+        asked = b.post("/api/analyze", json={**mine, "query": "What is the dataset about?"}).json()
+        saved = f"/api/history/{asked['saved']['id']}"
+        history, opened_before = b.get("/api/history").json(), b.get(saved).json()
+        check("an answer is in the history", history["total"] == 2 and history["items"][0]["title"] == "What is the dataset about?" and opened_before["response"]["description"] == asked["description"], history)
         site.restart()
         check("after both servers were started again: still signed in, and the same list", b.signed_in and listed(b) == before, listed(b))
+        check("the history after the restart: the same list, and the answer opens as it was", b.get("/api/history").json() == history and b.get(saved).json() == opened_before, b.get(saved).text[:300])
         r = b.post(f"/api/datasets/{row['id']}/open").json()
         check("open loads it without an upload", r.get("success") and r["url"] == up and r["filename"] == "repeats.csv" and r["versionNo"] == 2, r)
         r = b.post("/api/profile", json=mine).json()
@@ -311,6 +316,13 @@ def main():
             check(f"somebody else's dataset, {m} {tail or 'itself'}: the same answer as for one that never was", two[0].text == two[1].text and two[0].json()["success"] is False, two[0].text)
         check("... and his list does not have it", listed(ben) == {"success": True, "datasets": [], "total": 0}, listed(ben))
         check("an address made to lead elsewhere finds nothing", b.get("/api/datasets/..%2Fme").json().get("success") is False)
+
+        check("... its page opens too", b.get(f"/history/answer/{asked['saved']['id']}").status_code == 200 and b.get("/history/other/x").status_code == 404)
+        check("its tabs and search, through the web app", b.get("/api/history?kind=joins").json()["total"] == 0 and b.get("/api/history?search=ABOUT&page=x").json()["total"] == 2
+              and b.get("/api/results").json()["total"] == 0)
+        for path in (saved, saved.replace("history", "results")):
+            two = [ben.get(p) for p in (path, f"/api/history/{none}")]
+            check("somebody else's saved answer: the same as one that never was", two[0].text == two[1].text and two[0].json()["success"] is False, two[0].text)
 
         print("\n== where a sign-in may lead ==")
         for bad in ("https://evil.example/", "//evil.example", "/\\evil.example", "/\t/evil.example", "http://localhost:3100.evil.example/", "http://localhost:3100@evil.example",

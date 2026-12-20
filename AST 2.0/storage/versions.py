@@ -144,9 +144,8 @@ def _read(data: bytes) -> pd.DataFrame:
     return df
 
 
-def _store(owner, version_id: uuid.UUID, df: pd.DataFrame) -> tuple[str, str]:
-    """Writes the table for good and returns (SHA-256 of the file, its path inside the data folder)."""
-    where = folder(owner)
+def store_table(where: str, name: uuid.UUID, df: pd.DataFrame) -> str:
+    """Writes the table for good, as <where>/<name>.parquet, and returns the file's SHA-256. Also for join results (saved.py)."""
     os.makedirs(where, exist_ok=True)
     fd, temporary = tempfile.mkstemp(prefix="v_", suffix=local_store.PART, dir=where)
     try:
@@ -156,26 +155,33 @@ def _store(owner, version_id: uuid.UUID, df: pd.DataFrame) -> tuple[str, str]:
             os.fsync(fh.fileno())
             fh.seek(0)
             sha = hashlib.file_digest(fh, "sha256").hexdigest()
-        os.rename(temporary, os.path.join(where, f"{version_id}{ENDING}"))       # never over a file that is there
+        os.rename(temporary, os.path.join(where, f"{name}{ENDING}"))       # never over a file that is there
     except BaseException:
         if os.path.exists(temporary):
             os.remove(temporary)
         raise
-    return sha, f"users/{uuid.UUID(str(owner))}/versions/{version_id}{ENDING}"
+    return sha
 
 
-def load(owner, version: Version) -> pd.DataFrame:
-    """The table as it was saved, or Damaged."""
-    path = os.path.join(folder(owner), os.path.basename(version.path))
+def read_table(path: str, sha256: str) -> Optional[pd.DataFrame]:
+    """The table as it was stored, or None when the file is missing or is not the one that was recorded."""
     try:
         with open(path, "rb") as fh:
             data = fh.read()
     except OSError:
         data = b""
-    if hashlib.sha256(data).hexdigest() != version.sha256:
-        print(f"[versions] a stored version does not match its recorded SHA-256 (version {version.number})", flush=True)
-        raise Damaged(version.number)
+    if hashlib.sha256(data).hexdigest() != sha256:
+        print("[files] a stored table does not match its recorded SHA-256, so it is not used", flush=True)
+        return None
     return _read(data)
+
+
+def load(owner, version: Version) -> pd.DataFrame:
+    """The table as it was saved, or Damaged."""
+    table = read_table(os.path.join(folder(owner), os.path.basename(version.path)), version.sha256)
+    if table is None:
+        raise Damaged(version.number)
+    return table
 
 
 # ── the record ───────────────────────────────────────────────────────────────
@@ -216,7 +222,7 @@ def add(owner, dataset_id, df: pd.DataFrame, kind: str, from_original: bool = Fa
     """Saves `df` as a new version and makes it the current one. It comes from the version before it, or from the original
     when the step started there. The same step with the same result again goes back to the version it made."""
     version_id = uuid.uuid4()
-    sha, path = _store(owner, version_id, df)
+    sha, path = store_table(folder(owner), version_id, df), f"users/{uuid.UUID(str(owner))}/versions/{version_id}{ENDING}"
     try:
         with database.transaction(owner) as conn:
             first, now = _first_and_current(conn, owner, dataset_id)
