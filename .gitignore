@@ -17,7 +17,7 @@ logs/
 *.log
 eval_results/
 questions_template.csv
-# Local upload directory, if LOCAL_UPLOAD_DIR points inside the repo
+# The shared upload folder used before there were accounts
 ast_uploads/
 
 # ─────────────────────────────────────────────────────────────
