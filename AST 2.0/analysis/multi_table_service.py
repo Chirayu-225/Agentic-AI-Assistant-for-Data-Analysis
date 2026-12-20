@@ -395,17 +395,41 @@ def _full_row_count(query, dataframe_tables: dict, file_tables: dict, rows: int)
     return int(out.value.iloc[0, 0]) if out.success and isinstance(out.value, pd.DataFrame) else None
 
 
-def _examine_result(code: str, frames: dict, dataframe_tables: dict, file_tables: dict, result: pd.DataFrame, shown: int) -> dict:
-    """What the page shows about the result besides its rows (join_check.py). It never costs the user the answer: if it
-    fails, the answer is shown without it."""
+def _presented(query, frames: dict, result: pd.DataFrame, total: int | None) -> dict:
+    """The chart, takeaway and plain-English summary (join_present.py); each is absent when its rule does not apply."""
+    from analysis import join_check, join_present, sql_reader
+    found = sql_reader.selects(query, {t: list(f.columns) for t, f in frames.items()}) if query else []
+    outer = found[0] if found and found[0].node is query.node else None
+    chart = join_present.pick_chart(result)
+    additive = bool(chart) and join_present.adds_up(outer, result, chart["yName"])
+    # Every row is here when no LIMIT cut the result, or when the count without it came out the same.
+    complete = query is not None and (total == len(result) or not join_check.may_be_cut(query, len(result)))
+    return {"chart": chart, "summary": join_present.summarise(query, outer),
+            "takeaway": join_present.takeaway(result, chart, additive, complete)}
+
+
+def _examine_result(code: str, frames: dict, dataframe_tables: dict, file_tables: dict, result: pd.DataFrame, shown: int,
+                    session_id: str) -> dict:
+    """What the page shows about the result besides its rows. None of it can cost the user the answer: a part that fails
+    is left out, and the rest is shown."""
     from analysis import join_check, sql_reader
-    try:
-        query = sql_reader.read_query(code)
-        total = _full_row_count(query, dataframe_tables, file_tables, len(result))
-        return {"joinCheck": join_check.build_check(query, frames, set(file_tables), result, shown, total)}
-    except Exception as e:
-        print(f"[multi-table] the result check failed: {type(e).__name__}: {e}", flush=True)
-        return {}
+    from storage import result_store
+    query, total, out = None, None, {}
+
+    def attempt(what, make):
+        try:
+            return make()
+        except Exception as e:
+            print(f"[multi-table] {what} failed: {type(e).__name__}: {e}", flush=True)
+            return None
+    query = attempt("reading the query", lambda: sql_reader.read_query(code))
+    total = attempt("counting the rows", lambda: _full_row_count(query, dataframe_tables, file_tables, len(result)))
+    check = attempt("the result check", lambda: join_check.build_check(query, frames, set(file_tables), result, shown, total))
+    if check:
+        out["joinCheck"] = check
+    out.update(attempt("the chart and summary", lambda: _presented(query, frames, result, total)) or {})
+    out["resultId"] = attempt("keeping the result", lambda: result_store.put(session_id, result))
+    return out
 
 
 def run_multi_table_query(datasets: list[dict], query: str, session_id: str) -> dict:
@@ -617,7 +641,7 @@ def _run_multi_table_query(datasets: list[dict], query: str, session_id: str, in
                 "totalRowCount": total_rows,
                 "truncated": truncated,
                 "columns": list(sbr.value.columns),
-                **_examine_result(code, schema_dfs, dataframe_tables, file_tables, sbr.value, len(records)),
+                **_examine_result(code, schema_dfs, dataframe_tables, file_tables, sbr.value, len(records), session_id),
             }
         except UserFacingError as e:
             return {"success": False, "error": str(e)}

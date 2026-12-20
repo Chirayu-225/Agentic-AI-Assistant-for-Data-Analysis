@@ -70,12 +70,12 @@ def main():
     check("rows in each table and in the result", r["tables"] == [{"table": "orders", "rows": 8}, {"table": "customers", "rows": 4}]
           and r["resultRows"] == 5, r)
     check("repeated keys: the growth is named", "Rows grew from 4 to 5: orders.customer_id has repeated values, so each row of customers repeats." in text, text)
-    check("rows with no match, on both sides", "1 row in orders has no match in customers, so they are left out" in text
+    check("rows with no match, on both sides", "1 row in orders has no match in customers, so it is left out" in text
           and "2 rows in customers have no match in orders, so they are left out" in text, text)
     check("empty keys", "2 rows in orders have an empty customer_id, so they match nothing." in text, text)
     r = examine("SELECT * FROM orders o LEFT JOIN customers c ON o.customer_id = c.customer_id", FRAMES)
     text = " | ".join(r["warnings"])
-    check("LEFT JOIN: unmatched rows are kept with blanks", "no match in customers, so they are kept, with the customers columns blank" in text, text)
+    check("LEFT JOIN: unmatched rows are kept with blanks", "no match in customers, so it is kept, with the customers columns blank" in text, text)
     check("no growth is claimed when there is none", "grew" not in text, text)
 
     sql = "SELECT SUM(c.credit) AS total_credit FROM orders o JOIN customers c ON o.customer_id = c.customer_id"

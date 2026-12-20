@@ -71,7 +71,9 @@ SHOWN_VALUE_ERRORS = ("rag", "storage" + os.sep + "local_store.py")
 
 def strings(node):
     """Every piece of text in an expression, and whether an exception variable is pasted into it."""
-    keys = {id(k) for d in ast.walk(node) if isinstance(d, ast.Dict) for k in d.keys}      # codes, not words
+    # Dict keys and strings that are only compared with something are codes, not words on the screen.
+    keys = {id(k) for d in ast.walk(node) if isinstance(d, ast.Dict) for k in d.keys}
+    keys |= {id(c) for cmp in ast.walk(node) if isinstance(cmp, ast.Compare) for c in ast.walk(cmp)}
     for n in ast.walk(node):
         if id(n) in keys:
             continue
@@ -220,6 +222,8 @@ SAFE_ERROR = "Traceback (most recent call last)"
     check("backend: a name, a flag, a path, a Traceback and a pasted exception are all caught",
           got == {n for n, _ in RULES} | {"exception text pasted into a message"}, str(got))
     texts = [t for _, _, _, t in scan_python(planted, "sample.py")]
+    half = scan_python('msg = "see A_B" if kind == "C_D" else "fine"', "sample.py")
+    check("backend: a code that is only compared is not text, the message beside it is", [t for *_, t in half] == ["see A_B"], str(half))
     check("backend: docstrings, log lines, code and errorDetail are left alone",
           not any("GROQ" in t or "PII_USE" in t or "SOME_NAME" in t for t in texts), str(texts))
     for fine in ("SQL RUN IN SANDBOX", "Use a PDF, DOCX, TXT or MD file.", "Yes/No", "rows and/or columns", "24/7", "a = b", "T1 2024"):

@@ -89,7 +89,13 @@ export default function Home() {
           />
         </div>
         <div className={tab === "multi" ? "" : "hidden"}>
-          <MultiTableTab />
+          {/* A join result used as a new dataset is an ordinary stored file by the time it gets here. */}
+          <MultiTableTab
+            onAnalyzeResult={(f) => {
+              setCsvFile(f);
+              setTab("csv");
+            }}
+          />
         </div>
       </main>
     </div>

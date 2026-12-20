@@ -13,7 +13,7 @@ Ask plain-English questions about a spreadsheet and get numbers you can check. T
 
 | | |
 |---|---|
-| Automated test modules | **111**, all offline (no network, no API key) |
+| Automated test modules | **113**, all offline (no network, no API key) |
 | Eval gate | **56** hand-checked questions over 4 datasets: 56 correct, **0 wrong answers shown as verified** |
 | Adversarial suite | **91** attack checks: query-plan, sandbox, prompt injection, hijacked model, cross-session, resource |
 | Double computation | **10 of 10** injected engine faults caught; no false alarms over **2,500** random plans |
@@ -134,6 +134,8 @@ Every calculated spreadsheet answer has a **"How this was computed"** panel with
 ### Join datasets (beta)
 - Upload two or more files, give each an alias, and ask one question across them. Answered with real SQL joins in DuckDB inside the sandbox.
 - **Join check** under every result, worked out by code: rows in each table and in the result, keys that repeat and multiply rows, rows with no match, empty keys, a total that counts a repeated value more than once, and empty and distinct values per column. When the query has a `LIMIT`, the page says so and gives the real total if it can be counted without reading a very large file again.
+- **Chart, takeaway and summary by fixed rules, with no model.** One category and one number gives a bar chart; one date and one number gives a line chart; anything else gives none. The one-line takeaway is computed from the result, and a share of the total is stated only for a sum or a count with every group present. The plain-English summary is read from the SQL by DuckDB's own parser; if any part is not recognised, there is no summary.
+- **Use the result**: download all of it as CSV or Excel, or use it as a new dataset, which goes through the same steps as an upload, the personal-data scan included. Results are kept in memory per session for 30 minutes.
 - **Independent recount, for one kind of query only.** A *pure join* (whole tables joined on equal columns; nothing grouped, totalled, filtered, limited, de-duplicated or calculated; no nested query; no file over 50 MB) is joined a second time in pandas, and the row count and one key total are compared: *"Row count matched an independent recount"*, or a mismatch warning. Every other query keeps the BETA label and says why it was not cross-checked.
 
 ### Security and operations
@@ -277,7 +279,7 @@ Web app (`AST NextJS\.env.local`): `PYTHON_SERVICE_URL`, `PYTHON_SERVICE_SECRET`
 From `AST 2.0` with the virtual environment active:
 
 ```bat
-python run_tests.py                          :: all 111 test modules, offline
+python run_tests.py                          :: all 113 test modules, offline
 python run_tests.py storage llm              :: only modules whose name contains these words
 python -m tests.security.test_adversarial_suite
 python -m evaluation.eval_gate               :: release gate (replays recorded model answers)
@@ -333,6 +335,7 @@ All routes are `POST` unless noted, take JSON, and require the `X-Service-Secret
 | `/data-checks` | Value checks (negatives, dates, encoding) |
 | `/clean/audit`, `/clean/audit/csv`, `/clean/duplicates` | Audit trail, its CSV, remove-duplicates choice |
 | `/multi-table/query` | Question across several aliased datasets |
+| `/multi-table/result` | A join result as CSV, Excel or a new dataset |
 | `/rag/index`, `/rag/query`, `/rag/insights` | Document indexing, cited Q&A, key insights |
 | `GET /health` | Liveness |
 | `GET /admin/stats` | Cache hit rates, limiter counters, audit-chain status, circuit breakers, model calls today and how many the backup answered or failed, dataset store status |

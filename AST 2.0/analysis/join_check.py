@@ -120,7 +120,8 @@ def _join_warnings(sel: sr.Select, frames: dict, large: set, warnings: list, not
                  (b, a, rcols, m.empty[1], m.unmatched[1], join.kind in ("RIGHT", "FULL"), len(rf))]
         for mine, other, cols, empty, unmatched, kept, _ in sides:
             if unmatched and m.pairs:
-                fate = f"they are kept, with the {other} columns blank" if kept else "they are left out"
+                they = "it is" if unmatched == 1 else "they are"
+                fate = f"{they} kept, with the {other} columns blank" if kept else f"{they} left out"
                 warnings.append(f"{_n(unmatched)} in {mine} {'has' if unmatched == 1 else 'have'} no match in {other}, so {fate}.")
             if empty:
                 warnings.append(f"{_n(empty)} in {mine} {'has' if empty == 1 else 'have'} an empty "
@@ -262,6 +263,16 @@ def needs_total(query: Optional[sr.Query], rows: int) -> bool:
     """Did LIMIT cut the result, so that the real total is still unknown?"""
     cut = limit_of(query)
     return bool(cut and rows and rows >= cut[0] and not cut[1])
+
+
+def may_be_cut(query: Optional[sr.Query], rows: int) -> bool:
+    """Could rows be missing from the result because of a LIMIT or an OFFSET?"""
+    if query is None or "LIMIT_PERCENT_MODIFIER" in query.modifiers:
+        return True
+    if "LIMIT_MODIFIER" not in query.modifiers:
+        return False
+    cut = limit_of(query)
+    return cut is None or bool(cut[1]) or rows >= cut[0]
 
 
 def _showing(query, rows: int, shown: int, total: Optional[int]) -> Optional[str]:

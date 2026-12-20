@@ -7,6 +7,7 @@ import DataSourcePicker, { ImportedDataset } from "@/components/DataSourcePicker
 import { TableResult } from "@/components/ResultDisplay";
 import ShowWork from "@/components/ShowWork";
 import JoinCheck from "@/components/JoinCheck";
+import { JoinChartView, JoinResultActions } from "@/components/JoinResultExtras";
 import FallbackNotice from "@/components/FallbackNotice";
 import { getOrCreateSessionId } from "@/lib/sessionId";
 import { TablePiiNotice } from "@/components/PiiNotice";
@@ -112,7 +113,7 @@ function RelationshipMap({ rel, notes }: { rel?: TableRelationships; notes?: str
   );
 }
 
-export default function MultiTableTab() {
+export default function MultiTableTab({ onAnalyzeResult }: { onAnalyzeResult: (file: UploadedFile) => void }) {
   const [datasets, setDatasets] = useState<RegisteredDataset[]>([]);
   const [showUploadSlot, setShowUploadSlot] = useState(true);
   const [query, setQuery] = useState("");
@@ -326,11 +327,19 @@ export default function MultiTableTab() {
           {result.reasoning && (
             <p className="font-mono text-sm text-finding mb-3">{result.reasoning}</p>
           )}
+          {result.summary && (
+            <p className="font-mono text-sm text-muted mb-3">
+              <span className="text-xs tracking-widest">WHAT THE QUERY DOES:</span> {result.summary}
+            </p>
+          )}
           <RelationshipMap rel={result.relationships} notes={result.notes} />
+          {result.takeaway && <p className="text-text text-base font-semibold mb-3">{result.takeaway}</p>}
+          <JoinChartView chart={result.chart} />
           <p className="font-mono text-[13px] text-muted tracking-widest mb-3">
             {result.joinCheck?.showing ?? `${(result.rowCount ?? 0).toLocaleString()} ROW(S)`}
           </p>
           <TableResult data={result.resultData} />
+          <JoinResultActions resultId={result.resultId} onAnalyze={onAnalyzeResult} onAddToJoin={handleDatasetUploaded} />
           <JoinCheck check={result.joinCheck} />
           <ShowWork code={result.code} language="sql" method="generated_sql" />
         </div>

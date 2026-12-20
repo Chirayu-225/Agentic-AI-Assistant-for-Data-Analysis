@@ -872,6 +872,38 @@ export interface JoinCheckReport {
   recount: { status: "matched" | "mismatch" | "not_covered"; text: string };
 }
 
+/** A chart chosen by a fixed rule, with its points. The page draws it. */
+export interface JoinChart {
+  type: "bar" | "line";
+  x: string[];
+  y: number[];
+  xName: string;
+  yName: string;
+  title: string;
+}
+
+export interface JoinExportResponse {
+  success: boolean;
+  url?: string; // for a new dataset: the same kind of address an upload gets
+  filename?: string;
+  rows?: number;
+  columns?: number;
+  error?: string;
+}
+
+/** The raw response: a file to pass on to the browser, or JSON for a new dataset or a refusal. */
+export async function exportJoinResult(req: { resultId: string; sessionId: string; kind: "csv" | "xlsx" | "dataset" }): Promise<Response> {
+  const res = await fetch(`${PYTHON_SERVICE_URL}/multi-table/result`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "X-Service-Secret": PYTHON_SERVICE_SECRET ?? "" },
+    body: JSON.stringify(req),
+    signal: AbortSignal.timeout(FILE_READ_TIMEOUT_MS),
+  });
+  if (res.status === 429) throw new RateLimitedError(Number(res.headers.get("Retry-After")) || 30);
+  if (!res.ok) throw new Error(`Python service error (${res.status})`);
+  return res;
+}
+
 export interface MultiTableQueryResponse {
   success: boolean;
   reasoning?: string;
@@ -883,6 +915,10 @@ export interface MultiTableQueryResponse {
   resultData?: Record<string, unknown>[];
   rowCount?: number;
   joinCheck?: JoinCheckReport;
+  resultId?: string | null; // the whole result, kept for half an hour for export; null when it is too large
+  chart?: JoinChart | null;
+  takeaway?: string | null;
+  summary?: string | null; // the query in plain English; null when any part of it was not recognised
   columns?: string[];
   error?: string;
   errorDetail?: string; // the query's own technical error; shown only in the code panel the user opens

@@ -57,6 +57,7 @@ from data_cleaning import audit_service
 from data_cleaning import scale_service
 from analysis.auto_analyze_service import run_auto_analyze, answer_followup, redo_chart
 from analysis.multi_table_service import run_multi_table_query
+from analysis.join_export import export_result
 from storage import session_cache
 from security.error_scrub import scrub_result
 from audit import audit_log
@@ -300,6 +301,12 @@ class MultiTableQueryRequest(BaseModel):
     datasets: list[DatasetRef]
     query: str
     sessionId: str
+
+
+class JoinResultRequest(BaseModel):
+    resultId: str = Field(max_length=64)
+    sessionId: str
+    kind: str = Field(max_length=10)      # csv, xlsx or dataset
 
 
 class DriveImportRequest(BaseModel):
@@ -880,6 +887,23 @@ def multi_table_query(req: MultiTableQueryRequest, x_service_secret: str = Heade
         return scrub_result(_model_request(lambda: run_multi_table_query(datasets, req.query, req.sessionId)))
     except Exception as e:
         return _server_error(e)
+
+
+@app.post("/multi-table/result")
+def multi_table_result(req: JoinResultRequest, x_service_secret: str = Header(default="")):
+    """A join result this session made, as a file or as a new dataset. No model is called and no query is run again."""
+    _check_secret(x_service_secret)
+    _limit("light", req.sessionId, req.sessionId, "join-result")
+    try:
+        out = export_result(req.sessionId, req.resultId, req.kind)
+    except Exception as e:
+        return _server_error(e)
+    audit_log.record("join_result_export", kind=req.kind if out["success"] else "refused", rows=out.get("rows"))
+    if "content" in out:
+        from fastapi.responses import Response
+        return Response(out["content"], media_type=out["mediaType"],
+                        headers={"Content-Disposition": f'attachment; filename="{out["filename"]}"'})
+    return out
 
 
 @app.get("/admin/stats")
