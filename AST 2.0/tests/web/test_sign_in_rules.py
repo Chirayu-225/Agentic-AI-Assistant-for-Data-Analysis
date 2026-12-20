@@ -66,13 +66,17 @@ process.stdout.write(JSON.stringify({
 COMPILES = r"""
 const path = require("path"), { createRequire } = require("module");
 const web = process.argv[2], ts = createRequire(path.join(web, "package.json"))("typescript");
-const start = `import { callBackendAs } from "@/lib/auth/backend"; import { authSettings } from "@/lib/auth/config"; import { requireUser } from "@/lib/auth/session"; import { NextResponse } from "next/server";
+const start = `import { callBackendAs } from "@/lib/auth/backend"; import { authSettings } from "@/lib/auth/config"; import { requireUser } from "@/lib/auth/session"; import { NextResponse } from "next/server"; import { getProfile } from "@/lib/pythonClient";
 const s = authSettings()!;\n`;
 const tries = {
   confirmed: "export async function POST() { const who = await requireUser(); if (who instanceof NextResponse) return who; return callBackendAs(who.user, who.settings, '/x', {}); }",
   forgotten: "export async function POST() { return callBackendAs(s, '/x', {}); }",
   "made up": "export async function POST() { return callBackendAs({ userId: 'a', sessionId: 'b', email: 'c', providers: [] }, s, '/x', {}); }",
   "not looked at": "export async function POST() { const who = await requireUser(); return callBackendAs(who.user, s, '/x', {}); }",
+  "confirmed, analysis": "export async function POST() { const who = await requireUser(); if (who instanceof NextResponse) return who; return NextResponse.json(await getProfile(who, { fileUrl: 'a', filename: 'b' })); }",
+  "forgotten, analysis": "export async function POST() { return NextResponse.json(await getProfile({ fileUrl: 'a', filename: 'b' })); }",
+  "made up, analysis": "export async function POST() { return NextResponse.json(await getProfile({ user: { userId: 'a', sessionId: 'b', email: 'c', providers: [] }, settings: s }, { fileUrl: 'a', filename: 'b' })); }",
+  "named in the request": "export async function POST() { const who = await requireUser(); if (who instanceof NextResponse) return who; return NextResponse.json(await getProfile(who, { fileUrl: 'a', filename: 'b', sessionId: 'c' })); }",
 };
 const file = path.join(web, "app/api/try-route.ts").replace(/\\/g, "/"), out = {};
 const options = { ...ts.parseJsonConfigFileContent(ts.readConfigFile(path.join(web, "tsconfig.json"), ts.sys.readFile).config, ts.sys, web).options, baseUrl: web, incremental: false, noEmit: true };
@@ -134,9 +138,34 @@ def main():
 
     print("\n== a confirmed user, or it does not compile ==")
     c = node(COMPILES)
-    check("a route that asks who is calling compiles", c["confirmed"] == [], c["confirmed"])
-    for name in ("forgotten", "made up", "not looked at"):
+    check("a route that asks who is calling compiles", c["confirmed"] == [] and c["confirmed, analysis"] == [], (c["confirmed"], c["confirmed, analysis"]))
+    for name in ("forgotten", "made up", "not looked at", "forgotten, analysis", "made up, analysis", "named in the request"):
         check(f"a route with the user {name} does not", len(c[name]) > 0)
+
+    print("\n== every route asks, and nothing the browser sends can say who it is ==")
+    asked, silent = [], []
+    for d, _, files in os.walk(os.path.join(WEB, "app")):
+        if "route.ts" in files:
+            with open(os.path.join(d, "route.ts"), encoding="utf-8") as f:
+                text = re.sub(r"//[^\n]*|/\*.*?\*/", "", f.read(), flags=re.S)
+            name = os.path.relpath(d, os.path.join(WEB, "app")).replace(os.sep, "/")
+            handlers = re.findall(r"export (?:async )?(?:function|const) (?:GET|POST|PUT|PATCH|DELETE)\b.*?(?=\nexport |\Z)", text, flags=re.S)
+            ok = handlers and all(re.search(r"const who = await requireUser\(\);\s*if \(who instanceof NextResponse\)", h) for h in handlers)
+            (asked if ok else silent).append(name)
+    # The two that cannot: signing in is how one becomes a user, and the other only leads 127.0.0.1 to localhost.
+    check("all 26 API routes call requireUser() and stop when it refuses", len(asked) == 26, (len(asked), asked))
+    check("... and the only ones without it are the two named here", sorted(silent) == ["api/auth/[...nextauth]", "own-address"], silent)
+    sent = []
+    for folder in ("app", "components", "lib"):
+        for d, _, files in os.walk(os.path.join(WEB, folder)):
+            for n in files:
+                where = os.path.relpath(os.path.join(d, n), WEB).replace(os.sep, "/")
+                if n.endswith((".ts", ".tsx")) and not where.startswith("lib/auth/"):
+                    with open(os.path.join(d, n), encoding="utf-8") as f:
+                        sent += [where] if re.search(r"session_?id|X-User-Assertion|X-Service-Secret", f.read(), re.I) else []
+    check("no session id, user token or service secret outside lib/auth", not sent, sent)
+    with open(os.path.join(WEB, "lib", "pythonClient.ts"), encoding="utf-8") as f:
+        check("the analysis client reaches the backend only through fetchAs()", not re.search(r"(?<![\w.])fetch\(", f.read()))
 
     print("\n== settings files ==")
     with open(os.path.join(WEB, ".env.example"), encoding="utf-8") as f:

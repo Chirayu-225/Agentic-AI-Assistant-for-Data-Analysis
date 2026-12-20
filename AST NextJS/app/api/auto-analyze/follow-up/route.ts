@@ -6,21 +6,24 @@
  */
 
 import { NextRequest, NextResponse } from "next/server";
+import { requireUser } from "@/lib/auth/session";
 import { askFollowUp, upstreamErrorResponse, INCOMPLETE_REQUEST } from "@/lib/pythonClient";
 
 export async function POST(request: NextRequest) {
+  const who = await requireUser();
+  if (who instanceof NextResponse) return who;
+
   const body = await request.json().catch(() => null);
 
   if (!body || typeof body !== "object") {
     return NextResponse.json({ error: INCOMPLETE_REQUEST }, { status: 400 });
   }
 
-  const { fileUrl, filename, sessionId, insights, question, priorQa } = body as Record<string, unknown>;
+  const { fileUrl, filename, insights, question, priorQa } = body as Record<string, unknown>;
 
   if (
     typeof fileUrl !== "string" ||
     typeof filename !== "string" ||
-    typeof sessionId !== "string" ||
     typeof question !== "string" ||
     !Array.isArray(insights)
   ) {
@@ -31,10 +34,9 @@ export async function POST(request: NextRequest) {
   }
 
   try {
-    const result = await askFollowUp({
+    const result = await askFollowUp(who, {
       fileUrl,
       filename,
-      sessionId,
       insights: insights as { finding: string; action: string }[],
       question,
       priorQa: Array.isArray(priorQa) ? (priorQa as { question: string; answer: string }[]) : [],

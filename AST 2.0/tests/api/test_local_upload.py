@@ -1,20 +1,19 @@
 """
 test_local_upload.py — POST /upload + local:// ids: the no-Vercel-Blob path.
 Covers auth, streaming a large file, content-addressing, size cap, empty files,
-path-traversal ids, expiry, and that every endpoint family can read a local file.
+path-traversal ids, files that are kept for good, the check for unrecorded files, and that every endpoint family can read a local file.
 
 Run: python -m tests.api.test_local_upload
 """
 import io, os, shutil, sys, tempfile, time
 
 TMP = tempfile.mkdtemp(prefix="upload_test_")
-os.environ["LOCAL_UPLOAD_DIR"] = os.path.join(TMP, "uploads")
 os.environ["AUDIT_LOG_DISABLED"] = "1"
 os.environ["PYTHON_SERVICE_SECRET"] = "s3cret-for-tests"
-for k in ("RATE_LIMIT_ENABLED", "RATE_LIMIT_MULTIPLIER", "CACHE_ENABLED", "MAX_UPLOAD_MB", "LOCAL_UPLOAD_TTL_HOURS"):
+for k in ("RATE_LIMIT_ENABLED", "RATE_LIMIT_MULTIPLIER", "CACHE_ENABLED", "MAX_UPLOAD_MB"):
     os.environ.pop(k, None)
 
-from fastapi.testclient import TestClient
+from tests.support import signed
 import api
 from storage import cache_layer
 from security import rate_limiter
@@ -37,7 +36,7 @@ CSV = b"region,units,price\nNorth,10,2.5\nSouth,20,3.5\nEast,30,4.5\n"
 def main():
     try:
         rate_limiter.limiter.reset(); cache_layer.clear_all()
-        c = TestClient(api.app)
+        c = signed.client(api); me = c.user_id
 
         print("=" * 70); print("PART 1 — auth, basic round trip, content addressing"); print("=" * 70)
         r = c.post("/upload", content=CSV)
@@ -63,7 +62,7 @@ def main():
         r = c.post("/clean", json={"fileUrl": url, "filename": "sales.csv"}, headers=H)
         check("/clean reads the uploaded file", r.json().get("success") is True, r.text[:200])
         r = c.post("/multi-table/query", json={"datasets": [{"alias": "s", "fileUrl": url, "filename": "sales.csv"}],
-                                              "query": "x", "sessionId": "t"}, headers=H)
+                                              "query": "x"}, headers=H)
         check("multi-table fetch path accepts local ids (no 'fetch' error)",
               "Could not fetch" not in r.text and "no longer available" not in r.text, r.text[:200])
 
@@ -74,14 +73,14 @@ def main():
         dt = time.perf_counter() - t0
         check(f"{len(big)/1e6:.0f} MB upload accepted ({dt:.1f}s)", r.status_code == 200 and r.json().get("bytes") == len(big), r.text[:200])
         bigurl = r.json().get("url", "")
-        check("stored bytes are byte-identical", local_store.load(bigurl) == big)
+        check("stored bytes are byte-identical", local_store.load(bigurl, me) == big)
 
         print("\n" + "=" * 70); print("PART 4 — limits and failure modes"); print("=" * 70)
-        before = set(os.listdir(local_store.upload_dir()))
+        before = set(os.listdir(local_store.upload_dir(me)))
         os.environ["MAX_UPLOAD_MB"] = "0.0005"          # ~524 bytes
         r = c.post("/upload", content=b"x" * 5000, headers=H)
         check("over the cap -> 413", r.status_code == 413, str(r.status_code))
-        after = set(os.listdir(local_store.upload_dir()))
+        after = set(os.listdir(local_store.upload_dir(me)))
         check("a rejected upload leaves no partial file behind", after == before, str(after - before))
         del os.environ["MAX_UPLOAD_MB"]
 
@@ -92,7 +91,7 @@ def main():
         check("matching declared size is accepted", r.status_code == 200, r.text[:120])
         r = c.post("/upload", content=b"", headers=H)
         check("empty upload -> 400", r.status_code == 400, str(r.status_code))
-        check("empty upload leaves no partial file", not [f for f in os.listdir(local_store.upload_dir()) if f.endswith(".part")])
+        check("empty upload leaves no partial file", not [f for f in os.listdir(local_store.upload_dir(me)) if f.endswith(".part")])
 
         print("\n" + "=" * 70); print("PART 5 — ids cannot escape the upload folder"); print("=" * 70)
         for bad in ("local://../../etc/passwd", "local://..%2f..%2fsecret", "local://" + "g" * 32,
@@ -101,17 +100,39 @@ def main():
             check(f"malformed id rejected: {bad[:34]}", r.json().get("success") is False and "no longer available" in r.text, r.text[:120])
         r = c.post("/profile", json={"fileUrl": "local://" + "0" * 32, "filename": "a.csv"}, headers=H)
         check("unknown but well-formed id -> clear 're-upload' message", "upload it again" in r.text, r.text[:120])
-        check("load() returns None for traversal ids", local_store.load("local://../../etc/passwd") is None)
+        check("load() returns None for traversal ids", local_store.load("local://../../etc/passwd", me) is None)
 
-        print("\n" + "=" * 70); print("PART 6 — expiry and cleanup"); print("=" * 70)
-        p = local_store._path_for(url[len("local://"):])
-        old = time.time() - 48 * 3600
-        os.utime(p, (old, old))
-        check("a file older than the TTL is treated as expired", local_store.load(url) is None)
-        removed = local_store.cleanup_old()
-        check("cleanup removes expired files", removed >= 1 and not os.path.exists(p), str(removed))
-        r = c.post("/upload", content=CSV, headers=H)
-        check("re-uploading an expired file works again", r.json().get("url") == url and local_store.load(url) == CSV)
+        print("\n" + "=" * 70); print("PART 6 — nothing expires; files nobody recorded are removed"); print("=" * 70)
+        from auth import service as auth_service
+        from storage import database, datasets
+        folder = local_store.upload_dir(me)
+        p = os.path.join(folder, url[len("local://"):] + ".bin")
+        check("the file lies in the user's own folder", os.path.isfile(p) and os.path.join("users", me, "uploads") in p, p)
+        ago = time.time() - 90 * 24 * 3600
+        os.utime(p, (ago, ago))
+        check("a file from 90 days ago is still there", local_store.load(url, me) == CSV)
+        with database.transaction(me) as conn:
+            known = conn.execute("SELECT name, bytes, source FROM datasets WHERE left(file_sha256, 32) = %s", (url[len("local://"):],)).fetchall()
+        check("the upload is recorded once, however often it was sent", known == [("sales.csv", len(CSV), "upload")], str(known))
+
+        def put(where, name, age):
+            os.makedirs(where, exist_ok=True)
+            path = os.path.join(where, name)
+            with open(path, "wb") as f:
+                f.write(b"x")
+            os.utime(path, (time.time() - age,) * 2)
+            return path
+        orphan, half, fresh = put(folder, "a" * 32 + ".bin", 7200), put(folder, "up_x.part", 7200), put(folder, "b" * 32 + ".bin", 5)
+        stranger = put(local_store.upload_dir("00000000-0000-0000-0000-0000000000ff"), "c" * 32 + ".bin", 7200)
+        removed = datasets.sweep(auth_service.is_user)
+        check("an unrecorded file and an unfinished upload are removed", removed == 2 and not os.path.exists(orphan) and not os.path.exists(half), str(removed))
+        check("a recorded file is kept, and one that is only just arriving", os.path.exists(p) and os.path.exists(fresh))
+        check("a folder this database does not know is left alone", os.path.exists(stranger))
+        real = datasets.record
+        datasets.record = lambda *a: (_ for _ in ()).throw(database.DatabaseUnavailable())
+        r = c.post("/upload", content=CSV + b"x,1,2\n", headers=H)
+        datasets.record = real
+        check("an upload that cannot be recorded says so, and gives no address", r.status_code == 503 and r.json().get("error") == database.UNAVAILABLE, r.text)
 
         print("\n" + "=" * 70); print("PART 7 — Excel round trip"); print("=" * 70)
         import pandas as pd

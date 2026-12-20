@@ -5,7 +5,7 @@ Checked:
   * a failed chart carries no error text and no code (the detail goes to the server log only)
   * POST /auto-analyze/chart redraws one chart; a success replaces the card with a normal chart
   * at most 2 redos per chart; after that the card says so and no model call is made
-  * the count survives a backend restart, and the file it is kept in holds no file name, title or session id
+  * the count survives a backend restart, and the file it is kept in holds no file name, title or user id
   * each redo makes real model calls through the daily cap: a spent cap returns the plain cap message and does
     not use up a redo; every redo runs inside the normal request deadline
 
@@ -27,7 +27,7 @@ os.environ["RATE_LIMIT_ENABLED"] = "0"
 os.environ.pop("CACHE_ENABLED", None)
 
 import plotly.express as px
-from fastapi.testclient import TestClient
+from tests.support import signed
 
 import api
 from analysis import auto_analyze_service as aa
@@ -44,7 +44,7 @@ for _k in ("GEMINI_API_KEY", "FALLBACK_LLM_API_KEY", "FALLBACK_LLM_BASE_URL", "R
 FAIL = []
 H = {"x-service-secret": "s3cret-for-tests"}
 CSV = b"unit_price,amount\n5,10\n10,\n15,30\n20,40\n"
-api.local_store.load = lambda url: CSV
+signed.files(api, lambda url: CSV)
 SECRET_ERROR = "ValueError: Invalid element(s) received for the 'data' property C:\\Users\\x\\worker.py"
 state = {"draw": False, "calls": 0, "cap": False, "left": None}
 
@@ -70,13 +70,13 @@ def fake_sandbox(code, df, include_charts=True, timeout_seconds=20, **kw):
     return types.SimpleNamespace(success=False, produced=False, error=SECRET_ERROR, value=None)
 
 
-BODY = {"fileUrl": "local://chart-redo", "filename": "orders.csv", "sessionId": "s1",
+BODY = {"fileUrl": "local://chart-redo", "filename": "orders.csv",
         "title": "Unit Price vs Order Amount", "spec": "scatter of amount against unit_price with a trend line"}
 
 
 def main():
     qe.llm_with_fallback, sl.run_sandboxed = fake_model, fake_sandbox
-    client = TestClient(api.app)
+    client = signed.client(api)
 
     # 1. a failed chart is a neutral card
     log = io.StringIO()
@@ -120,7 +120,7 @@ def main():
     with open(os.environ["CHART_REDO_PATH"], encoding="utf-8") as f:
         stored = f.read()
     check("restart: the counts are on disk, without names or titles",
-          json.loads(stored) and not any(x in stored.lower() for x in ("orders", "price", '"s1')), stored)
+          json.loads(stored) and not any(x in stored.lower() for x in ("orders", "price", client.user_id)), stored)
     aa._redo_counts.clear()
     aa._redo_counts.update(aa._load_redo_counts())          # what a fresh process starts with
     with contextlib.redirect_stdout(io.StringIO()):

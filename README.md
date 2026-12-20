@@ -13,7 +13,7 @@ Ask plain-English questions about a spreadsheet and get numbers you can check. T
 
 | | |
 |---|---|
-| Automated test modules | **125**, all offline (no network, no API key) |
+| Automated test modules | **127**, all offline (no network, no API key) |
 | Eval gate | **56** hand-checked questions over 4 datasets: 56 correct, **0 wrong answers shown as verified** |
 | Adversarial suite | **91** attack checks: query-plan, sandbox, prompt injection, hijacked model, cross-session, resource |
 | Double computation | **10 of 10** injected engine faults caught; no false alarms over **2,500** random plans |
@@ -74,7 +74,7 @@ The system was designed hazard-first: name what must never happen, state the rul
 | # | Hazard | Control | Proof |
 |---|---|---|---|
 | H1 | A wrong number is shown as verified | Typed query plans, double computation, the eval gate, a dropped-condition guard | `tests/analysis/test_plan_verify.py`, `python -m evaluation.eval_gate` |
-| H2 | One user's data reaches another | Every cache, cached model answer and dataset version is scoped to a session; a wrong session gets the same "not found" as a missing item | Part 4 of the adversarial suite, `tests/storage/test_dataset_store.py` |
+| H2 | One user's data reaches another | Every route needs a signed-in user; files, document indexes, caches, jobs and results are looked up among that user's own only, so somebody else's id gets the same answer as one that never existed | `tests/api/test_user_isolation.py`, `tests/api/test_route_coverage.py`, Part 4 of the adversarial suite, `tests/storage/test_dataset_store.py` |
 | H3 | Generated code reaches secrets or the host | Hardened sandbox: AST checks, allowlist proxies, reduced environment, OS memory cap, pickle-free result channel | `tests/execution/`, sandbox cases S01–S18 |
 | H4 | Data is changed without a record | Immutable dataset versions in PostgreSQL; database triggers refuse UPDATE, DELETE and TRUNCATE | `tests/storage/test_dataset_store.py` |
 | H5 | A user or a failing provider exhausts the service | Upload and rate limits, a circuit breaker per model provider, Groq-to-Gemini failover, one deadline per request | Part 5 of the adversarial suite, `tests/llm/test_resilience.py` |
@@ -130,7 +130,7 @@ Every calculated spreadsheet answer has a **"How this was computed"** panel with
 ### Documents (beta)
 - Index PDF, DOCX, TXT and Markdown for question answering. Answers cite `(Passage N)` and list the passages, and say so when the document doesn't contain the answer.
 - **Indexing runs in the background**: the page shows the stage (reading, splitting, embedding with a count of passages, saving, checking for tables and personal data) and the time so far, and no request stays open. It still ends at 170 s with a plain message. A restart of the server loses an unfinished job, and the page says to upload the document again.
-- **The same file uploaded again** in the same session reuses its index (matched by content, not by name) and still shows its personal-data report. A changed file is indexed again and replaces the older version; another session never reaches either. A restart forgets this, and the file is indexed again.
+- **The same file uploaded again** by the same user reuses its index (matched by content, not by name) and still shows its personal-data report. A changed file is indexed again and replaces the older version; another user never reaches either. A restart forgets this, and the file is indexed again.
 - **Figure check**: the model is told to copy figures with their units ("61,300 (USD thousands)", not "$61.3 M"), and code then looks every number in the answer up in the passages it cites. The page says *"Figures found in the cited passages"*, or names the ones that were not. That is all it says: a number can stand in the passage and still belong to something else.
 - Ranked key insights from a document, and **tables inside PDFs** are extracted and sent through the same spreadsheet pipeline.
 
@@ -138,7 +138,7 @@ Every calculated spreadsheet answer has a **"How this was computed"** panel with
 - Upload two or more files, give each an alias, and ask one question across them. Answered with real SQL joins in DuckDB inside the sandbox.
 - **Join check** under every result, worked out by code: rows in each table and in the result, keys that repeat and multiply rows, rows with no match, empty keys, a total that counts a repeated value more than once, and empty and distinct values per column. When the query has a `LIMIT`, the page says so and gives the real total if it can be counted without reading a very large file again.
 - **Chart, takeaway and summary by fixed rules, with no model.** One category and one number gives a bar chart; one date and one number gives a line chart; anything else gives none. The one-line takeaway is computed from the result, and a share of the total is stated only for a sum or a count with every group present. The plain-English summary is read from the SQL by DuckDB's own parser; if any part is not recognised, there is no summary.
-- **Use the result**: download all of it as CSV or Excel, or use it as a new dataset, which goes through the same steps as an upload, the personal-data scan included. Results are kept in memory per session for 30 minutes.
+- **Use the result**: download all of it as CSV or Excel, or use it as a new dataset, which goes through the same steps as an upload, the personal-data scan included. Results are kept in memory per user for 30 minutes.
 - **Independent recount, for one kind of query only.** A *pure join* (whole tables joined on equal columns; nothing grouped, totalled, filtered, limited, de-duplicated or calculated; no nested query; no file over 50 MB) is joined a second time in pandas, and the row count and one key total are compared: *"Row count matched an independent recount"*, or a mismatch warning. Every other query keeps the BETA label and says why it was not cross-checked.
 
 ### Security and operations
@@ -146,8 +146,9 @@ Every calculated spreadsheet answer has a **"How this was computed"** panel with
 - **Prompt-injection fence**: uploaded text sits between randomly tagged markers, and marker look-alikes in the data are removed, including Unicode disguises (zero-width spaces, full-width letters, soft hyphens).
 - **PII protection**: checksum-validated detection (cards, Aadhaar, PAN, UPI, SSN, email, phone); columns named like personal data are withheld from every prompt by default.
 - **Tamper-evident audit log**: JSONL chained with SHA-256; stores no request bodies, prompts or data values.
-- **Rate limits** per session and per IP, upload size caps, and a daily model-call budget.
-- **Sign-in with Google or GitHub** (required). The same verified email on both is one account; an unverified one is refused. The cookie is encrypted and holds two random ids. A session ends after 7 days without use, after 30 days in any case, or at sign-out, in the database and not only in the browser. Every request that can change something must come from the app's own pages. *In progress:* the analysis routes ask only for a sign-in so far, not yet whose data it is.
+- **Rate limits** per user (and per address for requests without one), upload size caps, and a daily model-call budget.
+- **Sign-in with Google or GitHub** (required). The same verified email on both is one account; an unverified one is refused. The cookie is encrypted and holds two random ids. A session ends after 7 days without use, after 30 days in any case, or at sign-out, in the database and not only in the browser. Every request that can change something must come from the app's own pages. The web app signs a token that names the user for every single backend call; the backend checks it on every route.
+- **Each user's data apart**: uploads, imports and join results go to `AST 2.0/data/users/<user id>/uploads/` and document indexes to `.../chroma/`. Nothing expires. Two people with the same file have two copies.
 - **Versioned datasets** (optional, PostgreSQL or SQLite): every upload and cleaned table is stored as a numbered, SHA-256-addressed version with its parent; every spreadsheet-analysis answer records which version it was computed from.
 - **Resilience**: a circuit breaker per provider (opens after 3 failures in a row, 60 s cooldown, one trial call), automatic failover from Groq to Gemini, and one time budget per request that caps every model call (120 s; 180 s for the cleaning agent, 300 s for Auto-Analyze). The Groq client's own retries are off; at most two retries on a short outage are ours, and none starts that could not finish inside the request's time. The backup call gets one short retry on a 502/503/504 or a 429 that asks for a brief wait, never more. When both fail, every feature shows one plain sentence that names the real cause for each provider (a used-up daily quota, a per-minute limit, a busy model) and never raw HTTP text. Every model-backed endpoint marks an answer from the second provider with `llmFallbackUsed`, and the web app shows "Answered by the backup model, so this may be slower or less detailed". Backup calls count against the daily cap like any other.
 
@@ -183,7 +184,7 @@ flowchart LR
 | `llm/` | Model calls, caching, daily budget, fallback provider, circuit breaker, request deadline |
 | `rag/` | Document indexing and cited answers |
 | `security/` | Rate limiter, PII redaction, prompt-injection fence |
-| `storage/` | Caches, session-scoped storage, local uploads, versioned dataset store |
+| `storage/` | Each user's files and their records, caches per user, accounts database, versioned dataset store |
 | `audit/` | Hash-chained audit log and the change ledger |
 | `auth/` | Accounts, linked sign-ins, sessions and the signed user token |
 | `evaluation/` | Eval harness, eval gate, cleaning benchmark — measures the rest, imported by nothing |
@@ -193,9 +194,9 @@ flowchart LR
 
 ### Frontend (`AST NextJS/`)
 - `components/Workspace.tsx` — three tabs: Spreadsheet Analysis, Documents, Join Datasets. `app/(app)/` — the pages for a signed-in user. `app/signin/` — the signed-out landing page with the sign-in card (`components/landing/`, `components/SignInPanel.tsx`).
-- `app/api/*` — one route per backend endpoint; each forwards to the Python service with the shared secret. Uploads are streamed, never buffered.
+- `app/api/*` — one route per backend endpoint; each asks who is signed in (`requireUser()`) and calls the Python service for that user. Uploads are streamed, never buffered.
 - `components/` — query panel, result display, `ShowWork` ("How this was computed"), auto-analyze report, cleaning and audit dashboards, document Q&A.
-- `lib/` — Python client, session id, PDF report. `lib/auth/` — sign-in: settings, Auth.js options, cookie, Origin and redirect rules, calls made for a user.
+- `lib/` — Python client, PDF report. `lib/auth/` — sign-in: settings, Auth.js options, cookie, Origin and redirect rules, calls made for a user.
 
 ---
 
@@ -258,12 +259,12 @@ All settings are environment variables in `AST 2.0\.env` (see `.env.example`).
 | `AST_QUERY_PLAN` | 1 | `0` turns off the typed-plan route |
 | `DATABASE_URL` / `AST_DATASET_DB` | unset | Versioned dataset store: PostgreSQL URL, or a SQLite file path |
 | `DATASET_STORE_MAX_MB` | 50 | Largest table stored as a version |
-| `MAX_UPLOAD_MB` / `LOCAL_UPLOAD_TTL_HOURS` | 200 / 24 | Upload size cap; hours before an upload is deleted |
-| `LOCAL_UPLOAD_DIR` | temp folder | Where uploads are kept |
+| `MAX_UPLOAD_MB` | 200 | Upload size cap |
+| `AST_DATA_DIR` | `AST 2.0/data` | Every user's files and document indexes. A backup needs this folder and the accounts database |
 | `RATE_LIMIT_ENABLED` / `RATE_LIMIT_MULTIPLIER` | 1 / 1 | Rate limiting on/off; scale all limits |
 | `TRUSTED_PROXY_HOPS` | 0 locally, 1 hosted | Proxies to trust for `X-Forwarded-For` |
 | `CACHE_ENABLED` / `CACHE_TTL_SECONDS` | 1 / 1800 | Caches on/off; entry lifetime |
-| `CACHE_BLOB_MB` / `CACHE_FRAME_MB` / `CACHE_RESULT_MB` | 64 / 96 / 16 | Cache memory budgets |
+| `CACHE_FRAME_MB` / `CACHE_RESULT_MB` | 96 / 16 | Cache memory budgets |
 | `PII_WITHHOLD_PERSONAL_COLUMNS` | 1 | `0` sends personal-named columns to the model (not recommended) |
 | `PII_USE_NER` | off | `1` enables the optional spaCy name detector |
 | `AUDIT_LOG_PATH` | `logs/audit.jsonl` | Audit log file |
@@ -284,14 +285,15 @@ Web app (`AST NextJS\.env.local`): `PYTHON_SERVICE_URL`, `PYTHON_SERVICE_SECRET`
 From `AST 2.0` with the virtual environment active:
 
 ```bat
-python run_tests.py                          :: all 125 test modules, offline
+python run_tests.py                          :: all 127 test modules, offline
 python run_tests.py storage llm              :: only modules whose name contains these words
 python -m tests.security.test_adversarial_suite
 python -m evaluation.eval_gate               :: release gate (replays recorded model answers)
 ```
 
 - **Offline by design.** `run_tests.py` removes fallback-provider keys from every test's environment, and `tests/llm/test_offline_suite.py` fails if a test could reach a real provider.
-- **Never on real data.** Importing the `tests` package points the audit log, uploads, counters and the Chroma folder into a temporary folder, ignores `.env`, and fails any test that opens a real file. `run_tests.py` also compares the real folders before and after.
+- **Never on real data.** Importing the `tests` package points the audit log, counters and the folder with every user's files and indexes into a temporary folder, ignores `.env`, and fails any test that opens a real file. `run_tests.py` also compares the real folders before and after.
+- **One user, another user.** `tests/api/test_route_coverage.py` fails when a route does not ask who is calling. `tests/api/test_user_isolation.py` sends one user's ids as another user to every route that takes one.
 - **The signed-out page.** `tests/web/test_sign_in_page.py` renders it from the real TypeScript (no server): both buttons, the toggle, every notice, and the claims it may make.
 - **Sign-in, end to end.** `tests/web/test_sign_in.py` builds the web app in a temporary folder and runs it on port 3100 with the backend on 8100, against a local stand-in for Google and GitHub. Both ports must be free.
 - **Throwaway PostgreSQL.** The database tests start their own server from `C:\Program Files\PostgreSQL\18\bin` (or the folder in `AST_PG_BIN`) in a temporary folder, on 127.0.0.1 and a free port, with no password, and delete it afterwards. Your own server is not involved. Without those programs the tests are reported as SKIPPED, never as passed.
@@ -331,7 +333,7 @@ python -m evaluation.clean_score --adapter stage0   :: cleaning benchmark
 
 ## API
 
-All routes are `POST` unless noted, take JSON, and require the `X-Service-Secret` header. Files are referenced by the `local://…` id returned from `/upload`, and requests carry the browser's `sessionId`.
+All routes are `POST` unless noted, take JSON, and require the `X-Service-Secret` header and, except `/health` and `/auth/sign-in`, an `X-User-Assertion`: a signed token that names the user and the session, for one path and 60 seconds. Files are referenced by the `local://…` id returned from `/upload`, which means something only to the user who uploaded them. `/admin/stats` also needs an administrator, named on the machine with `python -m auth.make_admin <email>`. There is no `/docs` or `/openapi.json`.
 
 | Route | Purpose |
 |---|---|
@@ -359,7 +361,7 @@ All routes are `POST` unless noted, take JSON, and require the `X-Service-Secret
 - **The Python fallback can answer a question the data can't support.** Asked for a "profit margin" on data with no cost column, it may invent a definition. Such answers are never labelled cross-checked, but they are not refused either.
 - **The test set is the tuning set.** 56 of 56 shows the fixes hold on those questions; it is not an accuracy estimate for new questions.
 - **36% of gate answers are unverified** (Python route or shortcut): correct on this set, but without a second computation.
-- **Data is not tied to accounts yet.** Sign-in is required, but uploads and results still belong to an id the browser makes up, as before. Being changed step by step: `docs/design/login-persistence.md`.
+- **Answers and cleaned tables are not kept yet.** Uploaded files stay in the user's folder, but the page has no list of them, and questions, results and cleaning steps are forgotten with a reload, a restart or after 30 minutes. Being changed step by step: `docs/design/login-persistence.md`.
 - **The sandbox is a hardened process, not a container or VM.**
 - **`SANDBOX_LOCAL_FAST_MODE` is a developer setting that turns off sandbox isolation**; the headings still say "sandbox" when it is on.
 - **Prompt injection is reduced, not solved**; a model that obeys injected text still cannot get past the validator or the sandbox.

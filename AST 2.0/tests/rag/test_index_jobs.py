@@ -20,7 +20,6 @@ import time
 
 _TMP = tempfile.mkdtemp(prefix="index_jobs_")
 os.environ["AUDIT_LOG_PATH"] = os.path.join(_TMP, "audit.jsonl")
-os.environ["CHROMA_PERSIST_DIR"] = os.path.join(_TMP, "chroma")
 os.environ["PYTHON_SERVICE_SECRET"] = "s3cret-for-tests"
 os.environ["RATE_LIMIT_ENABLED"] = "1"
 
@@ -72,13 +71,12 @@ def check(label, cond, detail=""):
 
 
 def main():
-    from fastapi.testclient import TestClient
     import api
+    from tests.support import signed
     from rag import index_deadline, index_jobs, rag_engine as engine
     from security import rate_limiter
     api.SERVICE_SECRET = "s3cret-for-tests"
-    engine._CHROMA_PERSIST_DIR = os.environ["CHROMA_PERSIST_DIR"]
-    api.local_store.load = lambda url: TEXT
+    signed.files(api, lambda url: TEXT)
     gate = threading.Event()
 
     class Model:
@@ -87,10 +85,10 @@ def main():
             gate.wait(20)
             return np.ones((len(batch), 4)) / 2
     engine.get_embed_model = lambda: Model()
-    client = TestClient(api.app)
-    post = lambda path, body: client.post(path, json=body, headers=H)
-    body = {"fileUrl": "local://x", "filename": "a.txt", "sessionId": "s1"}
-    ask = lambda job, session="s1": post("/rag/index/status", {"jobId": job, "sessionId": session}).json()
+    client = signed.client(api)
+    post = lambda path, body, who=client: who.post(path, json=body, headers=H)
+    body = {"fileUrl": "local://x", "filename": "a.txt"}
+    ask = lambda job, who=client: post("/rag/index/status", {"jobId": job}, who).json()
 
     def wait_for(job, want, limit=20):
         end = time.time() + limit
@@ -110,9 +108,9 @@ def main():
     check("the status names the stage, the passages and the time", st["status"] == "running" and st["stage"] == "embedding"
           and st["done"] == 0 and st["total"] >= 3 and st["elapsed"] >= 0, st)
     check("the same file asked for again is the same job", post("/rag/index/start", body).json()["jobId"] == job)
-    other = ask(job, "someone-else")
-    check("another session: the same answer as for an unknown id", other == ask("0" * 32) and other["status"] == "lost" and "stage" not in other, other)
-    check("no service secret: refused", client.post("/rag/index/status", json={"jobId": job, "sessionId": "s1"}).status_code == 401)
+    other = ask(job, client.another("ben"))
+    check("another user: the same answer as for an unknown id", other == ask("0" * 32) and other["status"] == "lost" and "stage" not in other, other)
+    check("no service secret: refused", client.post("/rag/index/status", json={"jobId": job}).status_code == 401)
     gate.set()
     st = wait_for(job, lambda s: s["status"] == "done")
     result = st.get("result") or {}
@@ -125,7 +123,7 @@ def main():
     print("\n== every stage, in order ==")
     seen = []
     engine.index_document.__globals__["_indexed"].clear()
-    index_deadline.run_with_index_deadline(lambda: engine.index_document(TEXT, "b.txt", "s2"), on_stage=lambda s, *_: seen.append(s))
+    index_deadline.run_with_index_deadline(lambda: engine.index_document(TEXT, "b.txt", client.another("ben").user_id), on_stage=lambda s, *_: seen.append(s))
     check("reading, splitting, embedding, saving, checking", list(dict.fromkeys(seen)) == ["reading", "splitting", "embedding", "saving", "checking"], seen)
 
     print("\n== when it goes wrong ==")
@@ -149,8 +147,8 @@ def main():
     check("the personal-data scan of the job is on record", any(e.get("event") == "pii_scan" for e in log) or "pii_scan" in text)
     check("asking for the status is not", "/rag/index/status" not in json.dumps([e for e in log if "request" == e.get("event")]))
     rate_limiter.limiter._hits.clear()
-    codes = [post("/rag/index/status", {"jobId": "x", "sessionId": "flood"}).status_code for _ in range(125)]
-    check("a session may ask 120 times a minute, not more", codes.count(200) == 120 and codes[-1] == 429, codes.count(200))
+    codes = [post("/rag/index/status", {"jobId": "x"}).status_code for _ in range(125)]
+    check("a user may ask 120 times a minute, not more", codes.count(200) == 120 and codes[-1] == 429, codes.count(200))
 
     print("\n== the page ==")
     node = shutil.which("node")

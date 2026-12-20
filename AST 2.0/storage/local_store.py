@@ -1,51 +1,48 @@
 """
-local_store.py — on-disk store for uploaded files, so the app runs with NO
-third-party storage (no Vercel Blob, no token).
+local_store.py - each user's uploaded files on disk: data/users/<user id>/uploads/<content id>.bin
 
-Flow: the browser sends the file to the Next.js app, which streams it to the
-backend's POST /upload. The bytes are written to a temp folder and the backend
-returns an id of the form  local://<32 hex chars>.  Every other endpoint keeps
-accepting a `fileUrl`; api._fetch_blob() resolves a local:// id through load().
+A file is addressed as local://<content id>. The id says nothing about who owns the file: it is always looked up inside the
+folder of the signed-in user, so another user's id and an id that never existed are the same missing file.
 
-Design choices
-  * Content-addressed: the id is the first 128 bits of the file's SHA-256, so
-    uploading the same bytes twice reuses one file, and an id can never contain
-    a path separator (it is validated against ^[0-9a-f]{32}$ before any
-    filesystem access — no path traversal).
-  * Written to disk, not memory: survives an uvicorn restart mid-session and
-    does not count against the in-memory cache budgets in cache_layer.py.
-  * Streamed with a hard size cap (MAX_UPLOAD_MB, default 200) so a huge or
-    endless upload cannot fill the disk; a partial file is deleted on failure.
-  * Old files are removed after LOCAL_UPLOAD_TTL_HOURS (default 24).
+  * The content id is the first 128 bits of the file's SHA-256, checked against ^[0-9a-f]{32}$ before the disk is touched,
+    so an id can never contain a path. The folder name is a parsed user id, so it cannot either.
+  * Two users with the same file have two copies. The same user uploading it again keeps one.
+  * Written under a temporary name and renamed when complete. A rejected or broken upload leaves nothing behind.
+  * Streamed with a hard size cap (MAX_UPLOAD_MB, default 200). Nothing expires.
 
-Env vars (all optional):
-  LOCAL_UPLOAD_DIR          default: <system temp dir>/ast_uploads
-  MAX_UPLOAD_MB             default: 200
-  LOCAL_UPLOAD_TTL_HOURS    default: 24
+This module is the disk only. storage/datasets.py records each file in the database and removes files that never were.
+
+Env vars (optional): AST_DATA_DIR (default: the data folder beside this package), MAX_UPLOAD_MB
 """
+from __future__ import annotations
 
 import hashlib
 import os
 import re
 import tempfile
-import time
+import uuid
+from typing import Iterator, Optional
 
 SCHEME = "local://"
-_ID_RE = re.compile(r"^[0-9a-f]{32}$")
+_ID_RE = re.compile(r"[0-9a-f]{32}")
+PART = ".part"
 
 
-def upload_dir() -> str:
-    d = os.environ.get("LOCAL_UPLOAD_DIR") or os.path.join(tempfile.gettempdir(), "ast_uploads")
-    os.makedirs(d, exist_ok=True)
-    return d
+def data_dir() -> str:
+    return os.environ.get("AST_DATA_DIR") or os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data")
+
+
+def user_dir(owner) -> str:
+    """This user's folder. Anything that is not a user id raises ValueError, so it can never become part of a path."""
+    return os.path.join(data_dir(), "users", str(uuid.UUID(str(owner))))
+
+
+def upload_dir(owner) -> str:
+    return os.path.join(user_dir(owner), "uploads")
 
 
 def max_upload_bytes() -> int:
     return int(float(os.environ.get("MAX_UPLOAD_MB", "200")) * 1024 * 1024)
-
-
-def ttl_seconds() -> float:
-    return float(os.environ.get("LOCAL_UPLOAD_TTL_HOURS", "24")) * 3600
 
 
 class UploadTooLarge(Exception):
@@ -56,36 +53,46 @@ def is_local_url(url: str) -> bool:
     return isinstance(url, str) and url.startswith(SCHEME)
 
 
-def _path_for(file_id: str) -> str:
-    return os.path.join(upload_dir(), file_id + ".bin")
+def content_id(sha256: str) -> str:
+    return sha256[:32]
 
 
-def cleanup_old(now: float | None = None) -> int:
-    """Delete stored files older than the TTL. Returns how many were removed."""
-    now = time.time() if now is None else now
-    removed = 0
+def _path_for(url: str, owner) -> Optional[str]:
+    """Where this user's copy would be, or None when the address is malformed."""
+    if not is_local_url(url):
+        return None
+    file_id = url[len(SCHEME):]
+    return os.path.join(upload_dir(owner), file_id + ".bin") if _ID_RE.fullmatch(file_id) else None
+
+
+def exists(url: str, owner) -> bool:
+    path = _path_for(url, owner)
+    return path is not None and os.path.isfile(path)
+
+
+def load(url: str, owner) -> Optional[bytes]:
+    """The bytes, or None when this user has no such file: malformed, unknown and somebody else's are all the same."""
+    path = _path_for(url, owner)
+    if path is None:
+        return None
     try:
-        for name in os.listdir(upload_dir()):
-            p = os.path.join(upload_dir(), name)
-            try:
-                if now - os.path.getmtime(p) > ttl_seconds():
-                    os.remove(p)
-                    removed += 1
-            except OSError:
-                pass
+        with open(path, "rb") as fh:
+            return fh.read()
     except OSError:
-        pass
-    return removed
+        return None
 
 
 class UploadWriter:
-    """Streams chunks to a temp file while hashing and enforcing the size cap."""
+    """Streams chunks to a temporary file while hashing and enforcing the size cap."""
 
-    def __init__(self, limit: int | None = None):
+    def __init__(self, owner, limit: int | None = None):
         self.limit = max_upload_bytes() if limit is None else limit
         self.size = 0
+        self.sha256 = ""
         self._hash = hashlib.sha256()
-        fd, self._tmp = tempfile.mkstemp(prefix="up_", suffix=".part", dir=upload_dir())
+        self._folder = upload_dir(owner)
+        os.makedirs(self._folder, exist_ok=True)
+        fd, self._tmp = tempfile.mkstemp(prefix="up_", suffix=PART, dir=self._folder)
         self._fh = os.fdopen(fd, "wb")
         self._done = False
 
@@ -98,17 +105,22 @@ class UploadWriter:
         self._fh.write(chunk)
 
     def finish(self) -> str:
-        """Finalize and return the local:// id. Empty uploads are rejected."""
+        """Puts the file in place and returns its address. Empty uploads are rejected."""
         if self.size == 0:
             self.abort()
             raise ValueError("The uploaded file is empty.")
         self._fh.close()
         self._done = True
-        file_id = self._hash.hexdigest()[:32]
-        os.replace(self._tmp, _path_for(file_id))   # atomic; same bytes -> same file
-        os.utime(_path_for(file_id), None)          # re-upload refreshes the TTL
-        cleanup_old()
-        return SCHEME + file_id
+        self.sha256 = self._hash.hexdigest()
+        target = os.path.join(self._folder, content_id(self.sha256) + ".bin")
+        try:
+            os.replace(self._tmp, target)                     # atomic; the same bytes give the same file
+        except PermissionError:
+            # Windows refuses to replace a file that is being read. The one in place has the same content.
+            os.remove(self._tmp)
+            if not os.path.isfile(target):
+                raise
+        return SCHEME + content_id(self.sha256)
 
     def abort(self) -> None:
         if self._done:
@@ -124,25 +136,14 @@ class UploadWriter:
             pass
 
 
-def save_bytes(data: bytes) -> str:
-    """Convenience for small in-memory payloads (and tests)."""
-    w = UploadWriter()
-    w.write(data)
-    return w.finish()
-
-
-def load(url: str) -> bytes | None:
-    """Bytes for a local:// id, or None if it is malformed, unknown or expired."""
-    if not is_local_url(url):
-        return None
-    file_id = url[len(SCHEME):]
-    if not _ID_RE.match(file_id):
-        return None
-    p = _path_for(file_id)
+def users_on_disk() -> Iterator[str]:
     try:
-        if time.time() - os.path.getmtime(p) > ttl_seconds():
-            return None
-        with open(p, "rb") as fh:
-            return fh.read()
+        names = os.listdir(os.path.join(data_dir(), "users"))
     except OSError:
-        return None
+        return
+    for name in names:
+        try:
+            if str(uuid.UUID(name)) == name:
+                yield name
+        except ValueError:
+            continue

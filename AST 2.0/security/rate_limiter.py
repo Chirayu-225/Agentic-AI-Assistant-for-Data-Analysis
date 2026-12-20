@@ -11,10 +11,10 @@ WHY THIS EXISTS
 
 HOW IT KEYS REQUESTS
     Behind the Next.js server, every request reaches this API from the
-    SAME network address, so per-IP limiting alone would throttle all
-    users together. Limits are therefore keyed on the caller's sessionId
-    (docId for the document endpoints that carry no session), with a
-    generous per-IP backstop on top (see api.py).
+    SAME network address, so per-IP limiting would throttle all users
+    together. Limits are therefore keyed on the signed-in user, with a
+    generous backstop per user on top. Only requests that turn out to have
+    no user are counted per address (see api.py).
 
 POLICY (requests per window; env var RATE_LIMIT_MULTIPLIER scales all)
     heavy  — auto-analyze, clean/agent: several LLM calls each
@@ -22,10 +22,11 @@ POLICY (requests per window; env var RATE_LIMIT_MULTIPLIER scales all)
     medium — analyze, follow-up, multi-table, rag/query, rag/insights
                20 / minute and 200 / hour
     light  — profile, clean, rag/index: file parsing only
-               30 / minute
+               30 / minute (for the reports shown for one file: per user and file)
     poll   — rag/index/status: asked about once a second while a document is indexed, no work done
                120 / minute
-    ip     — backstop per source address:  300 / minute
+    user   — backstop over everything one user asks:  300 / minute
+    ip     — refused requests and sign-ins, per source address:  300 / minute
 
 DESIGN NOTES
     - Sliding-window LOG (a deque of timestamps per key): exact, simple,
@@ -55,6 +56,7 @@ POLICIES: dict[str, list[tuple[int, int]]] = {
     "medium": [(20, 60), (200, 3600)],
     "light":  [(30, 60)],
     "poll":   [(120, 60)],
+    "user":   [(300, 60)],
     "ip":     [(300, 60)],
 }
 

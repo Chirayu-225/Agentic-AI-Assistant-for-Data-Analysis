@@ -29,11 +29,13 @@ import json
 import os
 import re
 import sys
+import tempfile
 import unicodedata
 from datetime import datetime, timezone
 
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 HELDOUT = os.path.join(HERE, "eval_data", "heldout")
+EVAL_USER = "00000000-0000-0000-0000-000000000000"
 def norm(text: str) -> str:
     """Unicode-normalise and collapse every kind of space, lowercase."""
     text = unicodedata.normalize("NFKC", text)
@@ -48,12 +50,13 @@ def main() -> int:
     if not os.environ.get("GROQ_API_KEY"):
         print("GROQ_API_KEY is not set.", file=sys.stderr)
         return 2
+    os.environ["AST_DATA_DIR"] = tempfile.mkdtemp(prefix="eval_rag_")      # never among the users' own files
     from evaluation.eval_harness import wilson_interval
     from rag.rag_engine import rag_answer_with_sources
     from rag.rag_service import index_document
 
     with open(os.path.join(HELDOUT, "policy_doc.txt"), "rb") as f:
-        meta = index_document(f.read(), "policy_doc.txt", session_id="eval-rag")
+        meta = index_document(f.read(), "policy_doc.txt", session_id=EVAL_USER)
     if not meta.get("success"):
         print(f"indexing failed: {meta.get('error')}", file=sys.stderr)
         return 1
@@ -62,7 +65,7 @@ def main() -> int:
 
     rows = []
     for q in questions:
-        out = rag_answer_with_sources(meta["doc_id"], q["question"], "policy_doc.txt")
+        out = rag_answer_with_sources(meta["doc_id"], q["question"], "policy_doc.txt", owner=EVAL_USER)
         ans, sources = out["answer"], out["sources"]
         n_ans = norm(ans)
         source_text = norm(" ".join(s["text"] for s in sources))

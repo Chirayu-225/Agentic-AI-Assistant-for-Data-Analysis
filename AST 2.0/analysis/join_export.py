@@ -11,7 +11,8 @@ import io
 import pandas as pd
 
 from ingestion.date_display import show_plain_dates
-from storage import local_store, result_store
+from storage import datasets, local_store, result_store
+from storage.database import DatabaseUnavailable
 
 EXPIRED = "This result is no longer available. Run the query again, then export it."
 FILENAME = "join_result"
@@ -98,7 +99,7 @@ def export_result(session_id: str, result_id: str, kind: str) -> dict:
     if df.empty:
         return {"success": False, "error": "This result has no rows, so it cannot be used as a dataset."}
     try:
-        url = local_store.save_bytes(to_csv(df, False))
-    except local_store.UploadTooLarge as e:
+        url = datasets.save(session_id, to_csv(df, False), f"{FILENAME}.csv", "join")
+    except (local_store.UploadTooLarge, DatabaseUnavailable) as e:
         return {"success": False, "error": str(e)}
     return {"success": True, "url": url, "filename": f"{FILENAME}.csv", "rows": len(df), "columns": df.shape[1]}

@@ -32,10 +32,9 @@ BACKENDS
     hash, shape and lineage but not its content.
 
 LIMITS, STATED PLAINLY
-    * Immutable means kept: there is no automatic deletion. Uploaded files
-      elsewhere expire after 24 hours; versions recorded here do not.
-    * "Session" is the id the frontend sends. This store checks ownership by
-      that id; it does not authenticate people.
+    * Immutable means kept: there is no automatic deletion.
+    * "Session" is the signed-in user's id, confirmed by api.py before this
+      store is called. It checks ownership by that id and authenticates nobody.
 """
 from __future__ import annotations
 

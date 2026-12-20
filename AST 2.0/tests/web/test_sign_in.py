@@ -261,6 +261,26 @@ def main():
         r = b.post("/api/profile", json={"fileUrl": up.json().get("url"), "filename": "a.csv"}).json()
         check("a profile of it", r.get("success") and r["totalRows"] == 2, str(r)[:200])
         check("the status in the sidebar", b.get("/api/health").json()["online"] is True)
+        url = up.json()["url"]
+        for path, key in {"clean": "log", "data-checks": "cards", "pii-scan": "piiReport", "clean/audit": "summary", "clean/fill": "after", "clean/duplicates": "rows"}.items():
+            r = b.post("/api/" + path, json={"fileUrl": url, "filename": "a.csv"})
+            check(f"{path} of it", r.status_code == 200 and r.json().get("success") and key in r.json(), r.text[:200])
+        r = b.post("/api/clean/audit/csv", json={"fileUrl": url, "filename": "a.csv"})
+        check("the audit as a file", r.status_code == 200 and r.headers["content-type"].startswith("text/csv"), r.text[:200])
+        r = b.post("/api/analyze", json={"fileUrl": url, "filename": "a.csv", "query": "What is the dataset about?"}).json()
+        check("a question that needs no model", r.get("success") is True, str(r)[:200])
+        check("a join result that never was: the backend's own sentence", b.post("/api/multi-table/result", json={"resultId": "0" * 32, "kind": "csv"}).json()["success"] is False)
+        check("a job that never was", b.post("/api/rag/index/status", json={"jobId": "0" * 32}).json()["status"] == "lost")
+
+        print("\n== somebody else's file, through the web app ==")
+        asha_id = opened(b.cookie, w.COOKIE_SECRET)["uid"]
+        for path, extra in {"profile": {}, "clean": {}, "data-checks": {}, "pii-scan": {}, "clean/audit": {}, "clean/audit/csv": {}, "clean/fill": {}, "clean/duplicates": {},
+                            "analyze": {"query": "What is the dataset about?"}}.items():
+            answers = [ben.post("/api/" + path, json={"fileUrl": u, "filename": "a.csv", **extra, **who}) for u in (url, "local://" + "0" * 32)
+                       for who in ({}, {"sessionId": asha_id, "userId": asha_id})]
+            check(f"{path}: the same answer as for a file that never was, whoever the request says it is from",
+                  len({(r.status_code, r.text) for r in answers}) == 1 and "no longer available" in answers[0].text, [r.text[:120] for r in answers])
+        check("... and it is still there for its owner", b.post("/api/profile", json={"fileUrl": url, "filename": "a.csv"}).json()["success"] is True)
 
         print("\n== where a sign-in may lead ==")
         for bad in ("https://evil.example/", "//evil.example", "/\\evil.example", "/\t/evil.example", "http://localhost:3100.evil.example/", "http://localhost:3100@evil.example",

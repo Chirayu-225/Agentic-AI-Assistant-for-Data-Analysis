@@ -8,7 +8,7 @@ On a throwaway PostgreSQL, with tests/support/signing.py in the place of the web
   * a session ends after 7 days without use, after 30 days in any case, at sign-out, and everywhere at once
   * a sign-in report cannot be changed on the way, used twice for something else, or made without its own token
   * nothing secret reaches the database, the audit log or the server's output
-  * the existing routes still work without any of this
+  * the service secret alone opens none of the other routes (every route: tests/api/test_route_coverage.py)
 
 Run from the "AST 2.0" folder:   python -m tests.auth.test_sessions
 """
@@ -210,9 +210,7 @@ def main():
         print("\n== the rest of the app ==")
         with contextlib.redirect_stdout(output):
             r = client.post("/profile", json={"fileUrl": "local://" + "0" * 32, "filename": "a.csv"}, headers={"x-service-secret": signing.SERVICE_SECRET})
-        check("existing routes do not ask for a user yet", r.status_code == 200 and "no longer available" in r.json()["error"], r.text)
-        check("no existing route uses current_user yet", {r.path for r in api.app.routes if any(d.call is api.current_user for d in getattr(getattr(r, "dependant", None), "dependencies", []))}
-              == {"/me", "/auth/sign-out"})
+        check("the service secret alone opens no other route", r.status_code == 401 and r.json()["detail"] == service.SIGNED_OUT, r.text)
         database.close()
 
     print("\n== the database is down ==")

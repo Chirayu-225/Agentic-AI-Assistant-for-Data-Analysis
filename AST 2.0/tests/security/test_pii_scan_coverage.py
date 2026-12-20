@@ -8,7 +8,6 @@ Run: python -m tests.security.test_pii_scan_coverage
 """
 import os, sys, tempfile, uuid
 
-os.environ["LOCAL_UPLOAD_DIR"] = tempfile.mkdtemp(prefix="pii_cov_")
 os.environ["AUDIT_LOG_PATH"] = os.path.join(tempfile.mkdtemp(prefix="pii_cov_audit_"), "audit.jsonl")
 os.environ["PYTHON_SERVICE_SECRET"] = "s3cret-for-tests"
 os.environ.pop("PII_USE_NER", None)
@@ -95,7 +94,7 @@ from rag import rag_engine
 calls = {}
 rag_engine.parse_document = lambda b, f: doc
 rag_engine.embed_chunks = lambda ch: [[0.0]] * len(ch)
-rag_engine.build_collection = lambda doc_id, ch, emb: calls.setdefault("stored", len(ch))
+rag_engine.build_collection = lambda doc_id, ch, emb, owner: calls.setdefault("stored", len(ch))
 meta = rag_engine.index_document(b"ignored", "policy.txt", namespace="s1")
 check("rag index: piiReport attached", meta.get("piiReport", {}).get("kind") == "document"
       and meta["piiReport"]["risk"] == "high", meta.get("piiReport"))
@@ -109,7 +108,7 @@ check("rag index: a scan failure never breaks indexing", meta.get("doc_id") and 
 
 # ---- Join Datasets: get_pii_scan + /pii/scan ---------------------------------------------------
 from analysis import profile_service
-from storage import local_store
+from storage import datasets
 csv = pd.DataFrame({"customer_name": ["A B", "C D"], "email": [EMAIL, "priya@example.org"],
                     "ref": UUIDS[:2], "total": [1, 2]}).to_csv(index=False).encode()
 out = profile_service.get_pii_scan(csv, "customers.csv")
@@ -127,11 +126,11 @@ profile_service.PII_SCAN_MAX_ROWS = 20000
 
 import api
 api.SERVICE_SECRET = "s3cret-for-tests"
-from fastapi.testclient import TestClient
-c = TestClient(api.app)
+from tests.support import signed
+c = signed.client(api)
 H = {"X-Service-Secret": "s3cret-for-tests"}
-url = local_store.save_bytes(csv)
-r = c.post("/pii/scan", json={"fileUrl": url, "filename": "customers.csv", "sessionId": "t"}, headers=H)
+url = datasets.save(c.user_id, csv, "customers.csv", "upload")
+r = c.post("/pii/scan", json={"fileUrl": url, "filename": "customers.csv"}, headers=H)
 body = r.json()
 check("endpoint: report returned", r.status_code == 200 and body.get("success")
       and body["piiReport"]["risk"] == "high", body)
@@ -145,7 +144,7 @@ r = c.post("/profile", json={"fileUrl": url, "filename": "customers.csv"}, heade
 check("profile endpoint still returns its piiReport", r.get("success") and r["piiReport"]["risk"] == "high", r.get("error"))
 api.index_document = lambda content, filename, sid: {"success": True, "doc_id": "d1", "chunk_count": 1,
                                                      "piiReport": pr.scan_text(doc, [doc])}
-r = c.post("/rag/index", json={"fileUrl": url, "filename": "policy.txt", "sessionId": "t"}, headers=H).json()
+r = c.post("/rag/index", json={"fileUrl": url, "filename": "policy.txt"}, headers=H).json()
 check("rag endpoint passes the document report through", r.get("piiReport", {}).get("kind") == "document", r)
 import json
 events = [json.loads(line) for line in open(os.environ["AUDIT_LOG_PATH"], encoding="utf-8") if line.strip()]

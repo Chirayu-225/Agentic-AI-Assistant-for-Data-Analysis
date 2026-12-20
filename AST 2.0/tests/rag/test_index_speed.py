@@ -134,6 +134,7 @@ def main():
     # 3. warm-up at startup
     import api
     from fastapi.testclient import TestClient
+    from tests.support import signed
 
     api.SERVICE_SECRET = SECRET
     real_get = engine.get_embed_model
@@ -189,11 +190,11 @@ def main():
     # 5. the indexing limit
     from rag import index_deadline as idl
 
-    real_index, real_load, real_limit = api.index_document, api.local_store.load, idl.INDEX_DEADLINE_S
-    api.local_store.load = lambda url: b"text"
-    body = {"fileUrl": "local://x", "filename": "a.txt", "sessionId": "s"}
+    real_index, real_load, real_limit = api.index_document, (api.local_store.load, api.local_store.exists), idl.INDEX_DEADLINE_S
+    signed.files(api, lambda url: b"text")
+    body = {"fileUrl": "local://x", "filename": "a.txt"}
     headers = {"x-service-secret": SECRET}
-    client = TestClient(api.app)
+    client = signed.client(api)
     api.index_document = lambda *a: time.sleep(3) or {"success": True}
     idl.INDEX_DEADLINE_S = 0.5
     with contextlib.redirect_stdout(io.StringIO()):
@@ -207,14 +208,14 @@ def main():
         out = client.post("/rag/index", json=body, headers=headers).json()
     check("an indexing that finishes in time is unchanged", out.get("success") and out.get("doc_id") == "d", str(out))
     check("the limit is 170 s", idl.INDEX_DEADLINE_S == 170)
-    api.index_document, api.local_store.load = real_index, real_load
+    api.index_document, (api.local_store.load, api.local_store.exists) = real_index, real_load
 
     stored = []
     engine.parse_document = lambda data, name: "some text"
     engine.embed_chunks = lambda chunks: time.sleep(1.0) or [[0.0]] * len(chunks)
     engine.build_collection = lambda *a: stored.append(1)
     with contextlib.redirect_stdout(io.StringIO()):
-        out = idl.run_with_index_deadline(lambda: engine.index_document(b"x", "a.txt", "s"), 0.3)
+        out = idl.run_with_index_deadline(lambda: engine.index_document(b"x", "a.txt", signed.user_id()), 0.3)
         time.sleep(1.5)
     check("the abandoned run stores nothing", out["error"] == PLAIN and stored == [], str((out, stored)))
 

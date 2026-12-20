@@ -9,22 +9,25 @@
  */
 
 import { NextRequest, NextResponse } from "next/server";
+import { requireUser } from "@/lib/auth/session";
 import { analyzeCsv, upstreamErrorResponse, INCOMPLETE_REQUEST } from "@/lib/pythonClient";
 
 export async function POST(request: NextRequest) {
+  const who = await requireUser();
+  if (who instanceof NextResponse) return who;
+
   const body = await request.json().catch(() => null);
 
   if (!body || typeof body !== "object") {
     return NextResponse.json({ error: INCOMPLETE_REQUEST }, { status: 400 });
   }
 
-  const { fileUrl, filename, query, sessionId } = body as Record<string, unknown>;
+  const { fileUrl, filename, query } = body as Record<string, unknown>;
 
   if (
     typeof fileUrl !== "string" ||
     typeof filename !== "string" ||
-    typeof query !== "string" ||
-    typeof sessionId !== "string"
+    typeof query !== "string"
   ) {
     return NextResponse.json(
       { error: INCOMPLETE_REQUEST },
@@ -37,7 +40,7 @@ export async function POST(request: NextRequest) {
   }
 
   try {
-    const result = await analyzeCsv({ fileUrl, filename, query, sessionId });
+    const result = await analyzeCsv(who, { fileUrl, filename, query });
     return NextResponse.json(result);
   } catch (err) {
     // A failure here is almost always the Python service being

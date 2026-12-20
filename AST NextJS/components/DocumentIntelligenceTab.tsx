@@ -6,7 +6,6 @@ import RagQueryPanel from "@/components/RagQueryPanel";
 import IndexProgress from "@/components/IndexProgress";
 import { followIndexing, type Progress } from "@/lib/indexProgress";
 import RagResultDisplay from "@/components/RagResultDisplay";
-import { getOrCreateSessionId } from "@/lib/sessionId";
 import { DocumentPiiNotice } from "@/components/PiiNotice";
 import type { IndexJobStatus, IndexStart, RagQueryResponse, RagInsightsResponse, ExtractedTable, RagSource, DocumentPiiReport, FigureCheck } from "@/lib/pythonClient";
 import { plainError } from "@/lib/plainError";
@@ -59,12 +58,11 @@ export default function DocumentIntelligenceTab({
       setResult(null);
 
       try {
-        const sessionId = getOrCreateSessionId();
         const post = async (path: string, body: object) =>
           (await fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) })).json();
         const data = await followIndexing({
-          start: () => post("/api/rag/index", { fileUrl: file!.url, filename: file!.filename, sessionId }) as Promise<IndexStart>,
-          poll: (jobId) => post("/api/rag/index/status", { jobId, sessionId }) as Promise<IndexJobStatus>,
+          start: () => post("/api/rag/index", { fileUrl: file!.url, filename: file!.filename }) as Promise<IndexStart>,
+          poll: (jobId) => post("/api/rag/index/status", { jobId }) as Promise<IndexJobStatus>,
           onProgress: setProgress,
           stopped: () => cancelled,
         });

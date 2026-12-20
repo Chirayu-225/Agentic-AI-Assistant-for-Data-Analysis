@@ -6,7 +6,7 @@ Through the real HTTP routes, with a stubbed model:
   * CSV and Excel hold every row, not only the rows on the page, with dates and whole numbers as a person writes them
   * text that a spreadsheet would run as a formula stays text
   * the new dataset goes through the personal-data scan, the profile, cleaning, a question and another join
-  * another session cannot reach a result; it gets the same answer as for an id that never existed
+  * another user cannot reach a result; it gets the same answer as for an id that never existed
 
 Run from the "AST 2.0" folder:   python -m tests.api.test_join_results     (no model, no network)
 """
@@ -18,7 +18,6 @@ import tempfile
 _TMP = tempfile.mkdtemp(prefix="join_results_")
 os.environ["AUDIT_LOG_PATH"] = os.path.join(_TMP, "audit.jsonl")
 os.environ["LLM_USAGE_PATH"] = os.path.join(_TMP, "llm_usage.json")
-os.environ["LOCAL_UPLOAD_DIR"] = os.path.join(_TMP, "uploads")
 os.environ["PYTHON_SERVICE_SECRET"] = "s3cret-for-tests"
 os.environ["RATE_LIMIT_ENABLED"] = "0"
 
@@ -40,23 +39,24 @@ def check(label, cond, detail=""):
 
 
 def main():
-    from fastapi.testclient import TestClient
     import api
+    from tests.support import signed
     from analysis import join_export, multi_table_service, query_engine
-    from storage import local_store, result_store
+    from storage import datasets, local_store, result_store
     api.SERVICE_SECRET = "s3cret-for-tests"
     for k in list(os.environ):
         if k.startswith(("GEMINI_", "FALLBACK_", "GROQ_", "DATABASE_URL", "AST_DATASET")):
             os.environ.pop(k)
-    client = TestClient(api.app)
-    post = lambda path, body: client.post(path, json=body, headers=H)
-    files = [{"alias": "orders", "fileUrl": local_store.save_bytes(ORDERS.encode()), "filename": "orders.csv"},
-             {"alias": "customers", "fileUrl": local_store.save_bytes(CUSTOMERS.encode()), "filename": "customers.csv"}]
+    client = signed.client(api)
+    me, stranger = client.user_id, client.another("ben")
+    post = lambda path, body, who=client: who.post(path, json=body, headers=H)
+    files = [{"alias": "orders", "fileUrl": datasets.save(me, ORDERS.encode(), "orders.csv", "upload"), "filename": "orders.csv"},
+             {"alias": "customers", "fileUrl": datasets.save(me, CUSTOMERS.encode(), "customers.csv", "upload"), "filename": "customers.csv"}]
 
-    def ask(sql, datasets=files, session="s1"):
+    def ask(sql, datasets=files):
         reply = f'REASONING: r.\n\n```python\nresult = con.sql("""\n{sql}\n""").df()\n```'
         query_engine.llm_with_fallback = lambda *a, **k: reply
-        return post("/multi-table/query", {"datasets": datasets, "query": "q", "sessionId": session}).json()
+        return post("/multi-table/query", {"datasets": datasets, "query": "q"}).json()
 
     print("== what comes with the answer ==")
     join = "FROM orders o JOIN customers c ON o.customer_id = c.customer_id"
@@ -78,13 +78,13 @@ def main():
     multi_table_service._records.__defaults__ = keep
     rid = full["resultId"]
     check("the page gets the first rows only", len(full["resultData"]) == 5 and full["joinCheck"]["showing"] == "Showing the first 5 of 24 rows.", full["joinCheck"])
-    res = post("/multi-table/result", {"resultId": rid, "sessionId": "s1", "kind": "csv"})
+    res = post("/multi-table/result", {"resultId": rid, "kind": "csv"})
     got = pd.read_csv(io.BytesIO(res.content), dtype=str)
     check("CSV: every row, as a download", len(got) == 24 and 'filename="join_result.csv"' in res.headers["content-disposition"]
           and res.headers["content-type"].startswith("text/csv"), (len(got), dict(res.headers)))
     check("CSV: dates without a time", got["day"][0] == "2024-01-15", got["day"][0])
     check("CSV: text that looks like a formula cannot run", got["note"][0] == "'=1+1", got["note"][0])
-    res = post("/multi-table/result", {"resultId": rid, "sessionId": "s1", "kind": "xlsx"})
+    res = post("/multi-table/result", {"resultId": rid, "kind": "xlsx"})
     from openpyxl import load_workbook
     sheet = load_workbook(io.BytesIO(res.content)).active
     rows = list(sheet.iter_rows())
@@ -97,32 +97,32 @@ def main():
     check("a whole-number column with a blank stays whole; -5 and accents are kept", blanks.split() == ["id,x,t", "1,1.5,-5", ",2.0,é"], blanks)
 
     print("\n== as a new dataset ==")
-    new = post("/multi-table/result", {"resultId": rid, "sessionId": "s1", "kind": "dataset"}).json()
+    new = post("/multi-table/result", {"resultId": rid, "kind": "dataset"}).json()
     check("it is stored like an upload", new["success"] and new["url"].startswith("local://") and new["rows"] == 24, new)
-    stored = local_store.load(new["url"])
+    stored = local_store.load(new["url"], me)
     check("its values are unchanged (no apostrophe)", b",=1+1," in stored and not stored.startswith(b"\xef\xbb\xbf"), stored[:200])
     ref = {"fileUrl": new["url"], "filename": new["filename"]}
-    scan = post("/pii/scan", {**ref, "sessionId": "s1"}).json()
+    scan = post("/pii/scan", ref).json()
     check("personal-data scan: the email column is flagged", scan["success"] and "email" in [c["column"] for c in scan["piiReport"]["flaggedColumns"]], str(scan)[:300])
     prof = post("/profile", ref).json()
     check("profile, with its own personal-data report", prof["success"] and prof["totalRows"] == 24 and prof["piiReport"]["flaggedColumns"], str(prof)[:200])
     check("cleaning", post("/clean", ref).json()["success"])
-    q = post("/analyze", {**ref, "query": "What is the dataset about?", "sessionId": "s1"}).json()
+    q = post("/analyze", {**ref, "query": "What is the dataset about?"}).json()
     check("a question", q["success"], str(q)[:200])
     again = ask("SELECT j.order_id, c.country FROM joined j JOIN customers c ON j.customer_id = c.customer_id", [{"alias": "joined", **ref}, files[1]])
     check("another join", again["success"] and again["rowCount"] == 24 and again["joinCheck"]["recount"]["status"] == "matched", str(again)[:300])
 
     print("\n== who can reach it ==")
-    body = {"resultId": rid, "sessionId": "someone-else", "kind": "csv"}
-    other, never = post("/multi-table/result", body).json(), post("/multi-table/result", {**body, "resultId": "0" * 32}).json()
-    check("another session gets nothing, exactly as for an unknown id", other == never == {"success": False, "error": join_export.EXPIRED}, (other, never))
+    body = {"resultId": rid, "kind": "csv"}
+    other, never = (post("/multi-table/result", b, stranger).json() for b in (body, {**body, "resultId": "0" * 32}))
+    check("another user gets nothing, exactly as for an unknown id", other == never == {"success": False, "error": join_export.EXPIRED}, (other, never))
     check("no service secret: refused", client.post("/multi-table/result", json=body).status_code == 401)
     empty = ask(f"SELECT o.order_id {join} WHERE o.amount < 0")
-    out = post("/multi-table/result", {"resultId": empty["resultId"], "sessionId": "s1", "kind": "dataset"}).json()
+    out = post("/multi-table/result", {"resultId": empty["resultId"], "kind": "dataset"}).json()
     check("an empty result is not a dataset", out["success"] is False and "no rows" in out["error"], out)
-    check("an unknown kind is refused", post("/multi-table/result", {"resultId": rid, "sessionId": "s1", "kind": "exe"}).json()["success"] is False)
+    check("an unknown kind is refused", post("/multi-table/result", {"resultId": rid, "kind": "exe"}).json()["success"] is False)
     result_store._clock = lambda: 10 ** 9
-    check("results expire", result_store.get("s1", rid) is None)
+    check("results expire", result_store.get(me, rid) is None)
     with open(os.environ["AUDIT_LOG_PATH"], encoding="utf-8") as f:
         log = f.read()
     check("the audit log records the export, and no value from it", "join_result_export" in log and "asha" not in log and "India" not in log)

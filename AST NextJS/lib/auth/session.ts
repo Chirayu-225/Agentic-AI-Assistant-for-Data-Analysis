@@ -12,15 +12,16 @@ import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { NextResponse } from "next/server";
 import { authSettings, type AuthSettings } from "@/lib/auth/config";
-import { askWhoThisIs, type LinkedProvider, type SignedInUser } from "@/lib/auth/backend";
+import { askWhoThisIs, type LinkedProvider, type SignedIn, type SignedInUser } from "@/lib/auth/backend";
 import { readCookie, sessionCookie } from "@/lib/auth/cookie";
-import { DATABASE_DOWN, NOT_SET_UP, SERVICE_DOWN, SIGNED_OUT } from "@/lib/auth/messages";
+import { DATABASE_DOWN, NOT_SET_UP, SERVICE_DOWN, SIGNED_OUT, tooManyRequests } from "@/lib/auth/messages";
 
 const CLOSED = { database: DATABASE_DOWN, service: SERVICE_DOWN, "not-set-up": NOT_SET_UP } as const;
 
 export type Who =
   | { state: "active"; user: SignedInUser; settings: AuthSettings }
   | { state: "signed-out" | "ended" }
+  | { state: "busy"; wait: number }
   | { state: keyof typeof CLOSED };
 
 async function look(): Promise<Who> {
@@ -41,6 +42,7 @@ async function look(): Promise<Who> {
     return { state: "active", settings, user };
   }
   if (res.status === 401 && data.detail === SIGNED_OUT) return { state: "ended" };
+  if (res.status === 429) return { state: "busy", wait: Number(res.headers.get("Retry-After")) || 30 };
   if (res.status === 503) return { state: data.detail === NOT_SET_UP ? "not-set-up" : "database" };
   console.error(`[auth] the analysis service did not accept the web app (${res.status})`);
   return { state: "service" };
@@ -49,11 +51,14 @@ async function look(): Promise<Who> {
 /** Asked once per page, however many components need it. */
 export const whoIsThis = cache(look);
 
-export async function requireUser(): Promise<{ user: SignedInUser; settings: AuthSettings } | NextResponse> {
+export async function requireUser(): Promise<SignedIn | NextResponse> {
   const who = await look();
   if (who.state === "active") return who;
   if (who.state === "signed-out" || who.state === "ended") {
     return NextResponse.json({ success: false, error: SIGNED_OUT }, { status: 401 });
+  }
+  if (who.state === "busy") {
+    return NextResponse.json({ success: false, error: tooManyRequests(who.wait) }, { status: 429, headers: { "Retry-After": String(who.wait) } });
   }
   return NextResponse.json({ success: false, error: CLOSED[who.state] }, { status: 503 });
 }
@@ -62,6 +67,7 @@ export async function requireUser(): Promise<{ user: SignedInUser; settings: Aut
 export async function requirePageUser(): Promise<{ user: SignedInUser } | { closed: string }> {
   const who = await whoIsThis();
   if (who.state === "active") return { user: who.user };
+  if (who.state === "busy") return { closed: tooManyRequests(who.wait) };
   if (who.state !== "signed-out" && who.state !== "ended") return { closed: CLOSED[who.state] };
   const query = new URLSearchParams(who.state === "ended" ? { message: "session-ended" } : {});
   query.set("callbackUrl", (await headers()).get("x-ast-path") ?? "/"); // set by middleware

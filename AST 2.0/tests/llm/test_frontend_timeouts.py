@@ -50,7 +50,7 @@ def main():
 
     # Each route really passes (directly or through a named constant) one of those timeouts.
     for route in routes:
-        m = re.search(rf'callPythonService<\w+>\("{re.escape(route)}",\s*req,\s*(\w+)\)', src)
+        m = re.search(rf'callPythonService<\w+>\(who, "{re.escape(route)}",\s*req,\s*(\w+)\)', src)
         check(f"{route}: call passes an explicit timeout", bool(m), "no timeout argument")
 
     # Indexing makes no model call, so it has its own limit (rag/index_deadline.py).

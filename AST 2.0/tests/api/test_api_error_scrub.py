@@ -21,7 +21,7 @@ os.environ["PYTHON_SERVICE_SECRET"] = "s3cret-for-tests"
 for k in ("RATE_LIMIT_ENABLED", "RATE_LIMIT_MULTIPLIER", "CACHE_ENABLED"):
     os.environ.pop(k, None)
 
-from fastapi.testclient import TestClient
+from tests.support import signed
 
 import api
 from audit import audit_log
@@ -67,24 +67,24 @@ def post(client, path, body, key):
 
 def main():
     audit_log.reset_for_tests(); rate_limiter.limiter.reset(); cache_layer.clear_all()
-    client = TestClient(api.app, raise_server_exceptions=False)
-    api.local_store.load = lambda url: CSV
+    client = signed.client(api, raise_server_exceptions=False)
+    signed.files(api, lambda url: CSV)
 
     fail_result = lambda *a, **k: {"success": False, "error": TRACEBACK}
     cases = [
-        ("analyze", "run_analysis", "/analyze", {**FILE, "query": "q", "sessionId": "s1"}),
-        ("rag/index", "index_document", "/rag/index", {**FILE, "sessionId": "s2"}),
+        ("analyze", "run_analysis", "/analyze", {**FILE, "query": "q"}),
+        ("rag/index", "index_document", "/rag/index", {**FILE}),
         ("rag/query", "answer_question", "/rag/query", {"docId": "d", "filename": "t.csv", "query": "q"}),
         ("rag/insights", "get_insights", "/rag/insights", {"docId": "d", "filename": "t.csv"}),
         ("profile", "get_profile", "/profile", FILE),
         ("clean", "get_cleaning_report", "/clean", FILE),
         ("data-checks", "_data_checks_response", "/data-checks", FILE),
-        ("clean/agent", "run_cleaning_agent", "/clean/agent", {**FILE, "sessionId": "s3"}),
-        ("auto-analyze", "run_auto_analyze", "/auto-analyze", {**FILE, "sessionId": "s4"}),
+        ("clean/agent", "run_cleaning_agent", "/clean/agent", {**FILE}),
+        ("auto-analyze", "run_auto_analyze", "/auto-analyze", {**FILE}),
         ("auto-analyze/follow-up", "answer_followup", "/auto-analyze/follow-up",
-         {**FILE, "sessionId": "s5", "insights": [{"finding": "f", "action": "a"}], "question": "q", "priorQa": []}),
+         {**FILE, "insights": [{"finding": "f", "action": "a"}], "question": "q", "priorQa": []}),
         ("multi-table/query", "run_multi_table_query", "/multi-table/query",
-         {"query": "q", "sessionId": "s6", "datasets": [{"alias": "a", "fileUrl": "local://1", "filename": "a.csv"},
+         {"query": "q", "datasets": [{"alias": "a", "fileUrl": "local://1", "filename": "a.csv"},
                                                         {"alias": "b", "fileUrl": "local://2", "filename": "b.csv"}]}),
     ]
     for family, attr, path, body in cases:
@@ -102,7 +102,7 @@ def main():
     # the key set of a service result is not changed by the scrub
     api.run_analysis = lambda *a, **k: {"success": False, "resultType": "error", "resultData": None,
                                         "error": TRACEBACK, "code": "result = 1", "method": "m", "retried": True}
-    r = post(client, "/analyze", {**FILE, "query": "q", "sessionId": "s7"}, "shape")
+    r = post(client, "/analyze", {**FILE, "query": "q"}, "shape")
     check("analyze: every response key is still there",
           set(r.json()) == {"success", "resultType", "resultData", "error", "code", "method", "retried"}, str(sorted(r.json())))
 
@@ -111,7 +111,7 @@ def main():
               "charts": [{"title": "t", "charts_error": TRACEBACK, "resultData": [{"error_rate": f"{WIN}"}]}],
               "charts_error": f"Chart planning failed: boom in {WIN}"}
     api.run_auto_analyze = lambda *a, **k: nested
-    r = post(client, "/auto-analyze", {**FILE, "sessionId": "s8"}, "nested")
+    r = post(client, "/auto-analyze", {**FILE}, "nested")
     j = r.json()
     check("nested charts_error is scrubbed (list item and top level)",
           j["charts"][0]["charts_error"] == "KeyError: 'sales'" and "C:" not in j["charts"][0 if False else 0]["charts_error"]
@@ -125,12 +125,13 @@ def main():
     ok = {"success": True, "resultType": "scalar", "resultData": 42, "error": None, "code": "result = 42",
           "method": "generated_code", "basis": {"rows": 2}}
     api.run_analysis = lambda *a, **k: ok
-    r = post(client, "/analyze", {**FILE, "query": "q", "sessionId": "s9"}, "ok")
+    r = post(client, "/analyze", {**FILE, "query": "q"}, "ok")
     check("a success response is unchanged", r.status_code == 200 and r.json() == ok, r.text[:200])
 
     # ---- upload --------------------------------------------------------------------------------------------------
     class BrokenWriter:
         size = 0
+        def __init__(self, owner): pass
         def write(self, chunk): pass
         def finish(self): raise OSError(f"[Errno 28] No space left on device: '{WIN}'")
         def abort(self): pass

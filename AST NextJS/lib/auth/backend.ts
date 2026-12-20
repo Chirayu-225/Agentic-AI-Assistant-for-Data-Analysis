@@ -5,8 +5,8 @@
  * it is for). The token names the user and session, is good for one path and 60 seconds, and is checked in
  * "AST 2.0/auth/assertion.py".
  *
- * callBackendAs() takes the signed-in user as its first argument, and only requireUser() can make one. A route that
- * forgets to ask who is calling does not compile.
+ * Every function that calls for a user takes that user as its first argument, and only requireUser() can make one. A route
+ * that forgets to ask who is calling does not compile. lib/pythonClient.ts builds on fetchAs() and has no other way out.
  */
 import { createHash } from "node:crypto";
 import { SignJWT } from "jose";
@@ -21,6 +21,12 @@ export interface SignedInUser {
   readonly sessionId: string;
   readonly email: string;
   readonly providers: readonly LinkedProvider[];
+}
+
+/** What requireUser() hands to a route: the user, and the settings that sign for them. */
+export interface SignedIn {
+  readonly user: SignedInUser;
+  readonly settings: AuthSettings;
 }
 
 export interface LinkedProvider {
@@ -44,13 +50,13 @@ export interface ProviderReport {
 
 const TIMEOUT_MS = 15_000;
 
-async function call(
+/** Sends one request to the backend with both proofs. The token is for this path and is checked when the request arrives. */
+async function send(
   settings: AuthSettings,
-  method: "GET" | "POST",
   path: string,
-  body: string | null,
   audience: string,
   claims: Record<string, string>,
+  init: RequestInit & { headers?: Record<string, string> },
 ): Promise<Response> {
   const base = process.env.PYTHON_SERVICE_URL?.replace(/\/+$/, "");
   if (!base) throw new Error("the analysis service address is not set");
@@ -63,16 +69,27 @@ async function call(
     .setExpirationTime(now + 60)
     .sign(new TextEncoder().encode(settings.assertionSecret));
   return fetch(base + path, {
-    method,
-    headers: {
-      "X-Service-Secret": process.env.PYTHON_SERVICE_SECRET ?? "",
-      "X-User-Assertion": token,
-      ...(body === null ? {} : { "Content-Type": "application/json" }),
-    },
-    body,
+    ...init,
+    headers: { ...init.headers, "X-Service-Secret": process.env.PYTHON_SERVICE_SECRET ?? "", "X-User-Assertion": token },
     cache: "no-store",
-    signal: AbortSignal.timeout(TIMEOUT_MS),
   });
+}
+
+function call(
+  settings: AuthSettings,
+  method: "GET" | "POST",
+  path: string,
+  body: string | null,
+  audience: string,
+  claims: Record<string, string>,
+): Promise<Response> {
+  const headers: Record<string, string> = body === null ? {} : { "Content-Type": "application/json" };
+  return send(settings, path, audience, claims, { method, headers, body, signal: AbortSignal.timeout(TIMEOUT_MS) });
+}
+
+/** Any request for the signed-in user: the only door to the analysis routes. */
+export function fetchAs(who: SignedIn, path: string, init: RequestInit & { headers?: Record<string, string> }): Promise<Response> {
+  return send(who.settings, path, "ast-backend", { sub: who.user.userId, sid: who.user.sessionId }, init);
 }
 
 /** For lib/auth/session.ts, which turns the answer into a SignedInUser. */

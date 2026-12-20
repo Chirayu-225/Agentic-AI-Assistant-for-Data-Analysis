@@ -37,9 +37,8 @@ def _failed(what: str, exc: Exception) -> dict:
 
 def index_document(file_bytes: bytes, filename: str, session_id: str) -> dict:
     """
-    Parse -> chunk -> embed -> store. session_id becomes the namespace
-    that keeps this document isolated from every other user's documents
-    (see rag_engine.py's PER-USER ISOLATION note).
+    Parse -> chunk -> embed -> store, in the folder of the user whose id
+    arrives as session_id (see rag_engine.py's PER-USER ISOLATION note).
     """
     try:
         from rag.rag_engine import index_document as _index_document, all_deps_ok
@@ -60,15 +59,15 @@ def index_document(file_bytes: bytes, filename: str, session_id: str) -> dict:
         return _failed("This document could not be indexed", e)
 
 
-def answer_question(doc_id: str, query: str, doc_name: str) -> dict:
+def answer_question(doc_id: str, query: str, doc_name: str, session_id: str) -> dict:
     """RAG Q&A: retrieve relevant chunks, ask the LLM to answer from them."""
     try:
         from rag.rag_engine import rag_answer_with_sources
 
-        out = rag_answer_with_sources(doc_id, query, doc_name)
+        out = rag_answer_with_sources(doc_id, query, doc_name, owner=session_id)
         return {"success": True, "answer": out["answer"], "sources": out["sources"], "figureCheck": out.get("figureCheck")}
     except KeyError:
-        # get_collection() raises this when doc_id doesn't exist: the index was removed or never finished.
+        # This user has no such document: never had, or the index never finished. Somebody else's id ends here too.
         return {
             "success": False,
             "error": NOT_FOUND,
@@ -77,13 +76,13 @@ def answer_question(doc_id: str, query: str, doc_name: str) -> dict:
         return _failed("This question could not be answered", e)
 
 
-def get_insights(doc_id: str, doc_name: str) -> dict:
+def get_insights(doc_id: str, doc_name: str, session_id: str) -> dict:
     """Auto-extracted ranked insights, same feature as the original app's
     'Extracts and ranks key insights' — no query needed from the user."""
     try:
         from rag.rag_engine import extract_insights_with_sources
 
-        out = extract_insights_with_sources(doc_id, doc_name)
+        out = extract_insights_with_sources(doc_id, doc_name, owner=session_id)
         return {"success": True, "insights": out["insights"], "sources": out["sources"], "figureCheck": out.get("figureCheck")}
     except KeyError:
         return {

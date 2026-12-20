@@ -48,7 +48,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
 
   try {
     const declaredSize = request.headers.get("x-file-size") ?? undefined;
-    const result = await uploadToPython(request.body, filename, declaredSize);
+    const result = await uploadToPython(who, request.body, filename, { declaredSize });
     return NextResponse.json(result);
   } catch (err) {
     if (err instanceof UploadRejectedError) {

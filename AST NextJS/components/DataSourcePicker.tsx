@@ -2,7 +2,6 @@
 
 import { useState } from "react";
 import FileUpload, { UploadedFile } from "@/components/FileUpload";
-import { getOrCreateSessionId } from "@/lib/sessionId";
 import type { ConnectorImportResponse } from "@/lib/pythonClient";
 
 type Source = "upload" | "drive" | "postgres" | "mysql";
@@ -81,7 +80,7 @@ export default function DataSourcePicker({
       const res = await fetch(path, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ...body, sessionId: getOrCreateSessionId() }),
+        body: JSON.stringify(body),
       });
       const data = (await res.json().catch(() => ({}))) as ConnectorImportResponse & { error?: string };
       if (!res.ok || !data.success || !data.url || !data.filename) {

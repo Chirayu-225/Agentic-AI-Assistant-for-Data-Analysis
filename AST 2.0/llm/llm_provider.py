@@ -662,7 +662,7 @@ def cached_llm_call(model: str, prompt_text: str, temperature: float, session_id
     answer for up to an hour. session_id is part of the key so two users
     asking the same question on identically-shaped data never receive each
     other's generated code. Set CACHE_ENABLED=0 to bypass."""
-    if os.environ.get("CACHE_ENABLED", "1") == "0":
+    if os.environ.get("CACHE_ENABLED", "1") == "0" or not session_id:      # no user: nothing is shared
         return _call(prompt_text, temperature, model, max_tokens)
     key = _cache_key(model, prompt_text, temperature, session_id, max_tokens)
     now = time.time()

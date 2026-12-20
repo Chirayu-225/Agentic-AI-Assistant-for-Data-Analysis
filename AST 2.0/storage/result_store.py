@@ -2,8 +2,8 @@
 result_store.py - the last join results, kept in memory so they can be exported or used as a new dataset.
 
 The page receives at most the first 5,000 rows; the export and the new dataset must hold all of them, and running the query
-again would cost another model call. Each result belongs to the session that made it: asking with another session gives the
-same None as an id that never existed. Results expire after 30 minutes, and the oldest go first when memory fills up.
+again would cost another model call. Each result belongs to the user who made it (session_id is the user's id): asking as
+another user gives the same None as an id that never existed. Results expire after 30 minutes, and the oldest go first when memory fills up.
 """
 from __future__ import annotations
 

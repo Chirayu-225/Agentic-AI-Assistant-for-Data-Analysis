@@ -125,7 +125,7 @@ Backend routes (all 27):
 |---|---|
 | `/upload` | Save in the user's folder, create the dataset; limit by user, not by address |
 | `/connect/google-drive`, `/connect/mysql`, `/connect/postgres` | Imported files go to the user's folder as datasets. Credentials are still used once and never stored |
-| `/profile`, `/clean`, `/pii/scan`, `/data-checks` | **Gain an owner check**; limit by user |
+| `/profile`, `/clean`, `/pii/scan`, `/data-checks` | **Gain an owner check**; limit by user and file, because the page asks for these by itself after every upload: a folder of 12 imported files would use up one user's minute |
 | `/analyze` | Owner check; saves version and history |
 | `/clean/agent`, `/clean/fill`, `/clean/scale`, `/clean/duplicates` | Owner check; each change becomes a version and the current one |
 | `/clean/audit`, `/clean/audit/csv` | Owner check; rebuilt from stored versions after a restart |
@@ -134,7 +134,7 @@ Backend routes (all 27):
 | `/multi-table/result` | Reads the stored result; "new dataset" belongs to the same user |
 | `/rag/index`, `/rag/index/start`, `/rag/index/status` | Owner check; index in the user's folder |
 | `/rag/query`, `/rag/insights` | **Gain an owner check**, since today a document id is enough; history saved |
-| `/admin/stats` | Also needs `is_admin`. Totals only, never anyone's data. `is_admin` is set by a command on the machine, not in the UI |
+| `/admin/stats` | Also needs `is_admin`. Totals only, never anyone's data. `is_admin` is set by a command on the machine (`python -m auth.make_admin <email>`), not in the UI |
 | `/health` | Stays open; reveals only status and model names |
 
 New backend routes: `/auth/sign-in`, `/auth/sign-out`, `/me`, `/datasets` (list, rename, open, delete), `/documents` (list, open, delete), `/history` (list, open, delete), `/results` (list, open, delete), `/my-activity`, `/me/delete`. `/auth/sign-in` has no user yet, so it needs the secret and an assertion made only for that purpose.

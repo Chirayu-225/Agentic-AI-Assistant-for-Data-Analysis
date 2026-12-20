@@ -102,6 +102,8 @@ def get(session_id: str, file_url: str) -> Optional[CachedFile]:
     None here is ALWAYS treated as "just fetch and parse it normally" by
     every caller, never as an error, so a cache that's cold, wrong-process,
     or disabled degrades to the pre-caching behavior, not a broken one."""
+    if not session_id:
+        return None
     key = (session_id, file_url)
     with _lock:
         entry = _cache.get(key)
@@ -118,6 +120,8 @@ def put(session_id: str, file_url: str, filename: str, csv_bytes: bytes, cleaned
     next call to get() hands back something query routing + sandboxed
     exec can run against directly, with parsing and cleaning already
     paid for."""
+    if not session_id:
+        return          # no user: nothing may be kept that another caller without one could read
     key = (session_id, file_url)
     with _lock:
         if key not in _cache and len(_cache) >= MAX_ENTRIES:

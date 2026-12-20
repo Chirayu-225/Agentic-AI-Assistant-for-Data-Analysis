@@ -1,0 +1,93 @@
+"""
+signed.py - a signed-in test client, for the tests that call the API.
+
+Every route needs a user. This signs in a test user on a throwaway database and adds that user's signed assertion to each
+request that carries the service secret, exactly as the web app does. A request without the secret, or with a wrong one, is
+sent as it is, so the tests of those refusals still test them. The product has no switch that turns the sign-in off.
+
+    client = signed.client(api)                  a FastAPI TestClient for one signed-in user
+    other = client.another("ben")                the same app, somebody else
+    signed.files(api, lambda url: CSV)           every user has the files the function knows
+"""
+from __future__ import annotations
+
+import atexit
+import os
+from urllib.parse import urlsplit
+
+from fastapi.testclient import TestClient
+
+from tests.support import postgres as pg
+from tests.support import signing
+
+_db = None
+_who: dict = {}
+
+
+def database():
+    """The throwaway database the app uses in this test, made on first use and dropped at the end."""
+    global _db
+    if _db is None:
+        pg.skip_without_postgres()
+        context = pg.database()
+        _db = context.__enter__()
+        os.environ["AST_DATABASE_URL"] = _db.url("ast_app")
+        os.environ["AUTH_ASSERTION_SECRET"] = signing.KEY
+
+        def finish():
+            from storage import database as app_database
+            app_database.close()
+            context.__exit__(None, None, None)
+        atexit.register(finish)
+    return _db
+
+
+def account(name: str, admin: bool = False) -> tuple[str, str]:
+    """(user id, session id) of a test user; the same one each time for the same name."""
+    db = database()
+    if name not in _who:
+        from auth import accounts, sessions
+        from storage import database as app_database
+        email = f"{name}@example.com"
+        with app_database.transaction() as conn:
+            done = accounts.sign_in(conn, "google", "test-" + name, name, [accounts.Email(email, True, True)])
+            _who[name] = str(done.user_id), sessions.open_session(conn, done.user_id, "google")
+    if admin:
+        with db.connect("ast_owner") as conn:
+            conn.execute("UPDATE users SET is_admin = true WHERE id = %s", (_who[name][0],))
+    return _who[name]
+
+
+def user_id(name: str = "asha") -> str:
+    return account(name)[0]
+
+
+class SignedClient(TestClient):
+    def __init__(self, app, who: tuple[str, str], **options):
+        super().__init__(app, **options)
+        self.who, self._options = who, options
+
+    @property
+    def user_id(self) -> str:
+        return self.who[0]
+
+    def another(self, name: str, admin: bool = False) -> "SignedClient":
+        return SignedClient(self.app, account(name, admin), **self._options)
+
+    def request(self, method, url, *, headers=None, **kw):
+        headers = {k.lower(): v for k, v in dict(headers or {}).items()}
+        if headers.get("x-service-secret") == signing.SERVICE_SECRET and "x-user-assertion" not in headers:
+            user, session = self.who
+            headers["x-user-assertion"] = signing.token(urlsplit(str(url)).path, sub=user, sid=session)
+        return super().request(method, url, headers=headers, **kw)
+
+
+def client(api, name: str = "asha", admin: bool = False, **options) -> SignedClient:
+    api.SERVICE_SECRET = signing.SERVICE_SECRET
+    return SignedClient(api.app, account(name, admin), **options)
+
+
+def files(api, content_of) -> None:
+    """Uploaded files without uploading: content_of(url) is the file's bytes, or None when there is no such file."""
+    api.local_store.load = lambda url, owner: content_of(url)
+    api.local_store.exists = lambda url, owner: content_of(url) is not None

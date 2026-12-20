@@ -2,7 +2,7 @@
 Importing this package keeps a test away from real data. `python -m tests.x.y` imports it before the test itself, whether
 the test is run alone or by run_tests.py, and so do the worker processes a test starts.
 
-  * the audit log, call counter, chart counts, uploads and Chroma folder all point into a temporary folder
+  * the audit log, call counter, chart counts and the folder with every user's files and indexes all point into a temporary folder
   * the developer's .env is not read: a test must never reach the real database or a real model key through it
   * opening anything in the real folders raises PermissionError, and the test fails even if it caught that error
 
@@ -25,8 +25,7 @@ _owner = "AST_TEST_STATE" not in os.environ        # a worker or a nested test s
 if _owner:
     STATE = os.environ["AST_TEST_STATE"] = tempfile.mkdtemp(prefix="ast_test_")
     os.environ.update(AUDIT_LOG_PATH=os.path.join(STATE, "audit.jsonl"), LLM_USAGE_PATH=os.path.join(STATE, "llm_usage.json"),
-                      CHART_REDO_PATH=os.path.join(STATE, "chart_redos.json"), LOCAL_UPLOAD_DIR=os.path.join(STATE, "uploads"),
-                      CHROMA_PERSIST_DIR=os.path.join(STATE, "chroma"))
+                      CHART_REDO_PATH=os.path.join(STATE, "chart_redos.json"), AST_DATA_DIR=os.path.join(STATE, "data"))
     for _name in REAL_DATABASES:
         os.environ.pop(_name, None)
 STATE = os.environ["AST_TEST_STATE"]

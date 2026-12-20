@@ -14,12 +14,14 @@ import copy
 import hashlib
 from collections import OrderedDict
 
+from storage import owner
+
 
 # ─────────────────────────────────────────────────────────────────────────────
 # DATASET PROFILER
 # ─────────────────────────────────────────────────────────────────────────────
 
-_PROFILE_CACHE: "OrderedDict[str, dict]" = OrderedDict()
+_PROFILE_CACHE: "OrderedDict[tuple[str, str], dict]" = OrderedDict()
 _PROFILE_CACHE_MAX = 32
 
 
@@ -39,13 +41,16 @@ def _frame_fingerprint(df: pd.DataFrame) -> str:
 
 def build_dataset_profile(dataframe: pd.DataFrame, _cache_key: str = "") -> dict:
     """
-    Compute a structured statistical profile, memoised on the frame's
+    Compute a structured statistical profile, memoised per user on the frame's
     content so identical data is profiled once. (_cache_key is kept for
     call-site compatibility; the content hash already distinguishes raw
     from cleaned data.) Expensive ops use a 5000-row sample for large
     datasets.
     """
-    key = _frame_fingerprint(dataframe)
+    user = owner.current()
+    if not user:
+        return _build_dataset_profile_uncached(dataframe)
+    key = (user, _frame_fingerprint(dataframe))
     if key in _PROFILE_CACHE:
         _PROFILE_CACHE.move_to_end(key)
         return copy.deepcopy(_PROFILE_CACHE[key])

@@ -9,6 +9,7 @@ test_figure_check.py - every number in a document answer is looked up in the pas
 
 Run from the "AST 2.0" folder:   python -m tests.rag.test_figure_check     (no model, no network)
 """
+import contextlib
 import types
 
 from rag.figure_check import check_figures
@@ -82,15 +83,15 @@ def main():
     for name, prompt in {"answers": engine.build_rag_prompt("q", ["p"], "d"), "insights": engine.build_insight_extraction_prompt(["p"], "d")}.items():
         check(f"{name}: the prompt asks for exact figures", '"61,300 (USD thousands)", not "$61.3 M"' in prompt and "Never convert, round, rescale" in prompt)
     engine.retrieve_with_scores = lambda *a, **k: [(REPORT, 0.1)]
-    engine.get_collection = lambda d: types.SimpleNamespace(count=lambda: 1, get=lambda include: {"documents": [REPORT]})
+    engine.open_collection = lambda d, owner: contextlib.nullcontext(types.SimpleNamespace(get=lambda include: {"documents": [REPORT]}))
     engine.llm_chat_call = lambda *a, **k: "Revenue was $61.3 M [Passage 1]."
-    a, i = rag_service.answer_question("d", "q", "n"), rag_service.get_insights("d", "n")
+    a, i = rag_service.answer_question("d", "q", "n", "u"), rag_service.get_insights("d", "n", "u")
     want = {"status": "missing", "missing": ["$61.3 M"]}
     check("the answer is shown, with its figure check", a["success"] and a["answer"].startswith("Revenue") and a["figureCheck"] == want, a)
     check("insights too", i["success"] and i["figureCheck"] == want, i)
     from rag import figure_check
     figure_check.check_figures = lambda *a: 1 / 0
-    a = rag_service.answer_question("d", "q", "n")
+    a = rag_service.answer_question("d", "q", "n", "u")
     check("a failing check leaves the answer alone", a["success"] and a["figureCheck"] is None, a)
 
     print("\n" + ("DONE - all passed" if not FAIL else f"DONE - {len(FAIL)} FAILURE(S): {FAIL}"))

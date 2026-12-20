@@ -4,16 +4,20 @@
  */
 
 import { NextRequest, NextResponse } from "next/server";
+import { requireUser } from "@/lib/auth/session";
 import { startIndexing, upstreamErrorResponse, INCOMPLETE_REQUEST } from "@/lib/pythonClient";
 
 export async function POST(request: NextRequest) {
+  const who = await requireUser();
+  if (who instanceof NextResponse) return who;
+
   const body = (await request.json().catch(() => null)) as Record<string, unknown> | null;
-  const { fileUrl, filename, sessionId } = body ?? {};
-  if (typeof fileUrl !== "string" || typeof filename !== "string" || typeof sessionId !== "string") {
+  const { fileUrl, filename } = body ?? {};
+  if (typeof fileUrl !== "string" || typeof filename !== "string") {
     return NextResponse.json({ error: INCOMPLETE_REQUEST }, { status: 400 });
   }
   try {
-    return NextResponse.json(await startIndexing({ fileUrl, filename, sessionId }));
+    return NextResponse.json(await startIndexing(who, { fileUrl, filename }));
   } catch (err) {
     return upstreamErrorResponse(err, "Indexing service unavailable");
   }

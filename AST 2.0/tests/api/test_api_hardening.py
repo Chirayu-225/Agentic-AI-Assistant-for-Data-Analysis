@@ -1,7 +1,7 @@
 """
 test_api_hardening.py — the real FastAPI app, driven through TestClient with
 uploaded-file loading stubbed: shared-secret auth (+audit), X-Request-ID,
-per-session 429 + Retry-After, per-IP backstop, result caching, piiReport in
+per-user 429 + Retry-After, per-user backstop, result caching, piiReport in
 /profile, /admin/stats, that remote URLs are refused (SSRF), and that the
 audit log never contains file contents.
 
@@ -17,7 +17,7 @@ os.environ["PYTHON_SERVICE_SECRET"] = "s3cret-for-tests"
 for k in ("RATE_LIMIT_ENABLED", "RATE_LIMIT_MULTIPLIER", "CACHE_ENABLED"):
     os.environ.pop(k, None)
 
-from fastapi.testclient import TestClient
+from tests.support import signed
 import api
 from audit import audit_log
 from storage import cache_layer
@@ -39,7 +39,7 @@ CSV = (b"customer_name,email,city,amount\n"
        b"Vikram Shah,vikram@example.org,Delhi,300\n"
        b"Neha Iyer,neha@example.in,Pune,99\n")
 fetches = {"n": 0}
-def fake_load(url):
+def fake_load(url, owner):
     # Stands in for local_store.load: files uploaded via POST /upload are
     # referenced as local://<id>. "dead" simulates an expired upload.
     fetches["n"] += 1
@@ -61,7 +61,7 @@ def main():
     # each worker; without the guard the whole test would re-run inside the worker.
     try:
         audit_log.reset_for_tests(); rate_limiter.limiter.reset(); cache_layer.clear_all()
-        c = TestClient(api.app)
+        c = signed.client(api, admin=True)
 
         print("=" * 70); print("PART 1 — auth and request ids"); print("=" * 70)
         r = c.get("/health")
@@ -77,7 +77,7 @@ def main():
               "s3cret-for-tests" not in open(LOG).read() and '"wrong"' not in open(LOG).read())
 
         print("\n" + "=" * 70); print("PART 2 — /profile: PII report, caching"); print("=" * 70)
-        body = {"fileUrl": "local://file-1", "filename": "customers.csv", "sessionId": "sess-A"}
+        body = {"fileUrl": "local://file-1", "filename": "customers.csv"}
         r1 = c.post("/profile", json=body, headers=H)
         j = r1.json()
         check("profile succeeds", r1.status_code == 200 and j.get("success"), str(j)[:200])
@@ -121,17 +121,17 @@ def main():
         api.run_auto_analyze = lambda content, filename, session_id: {"success": True}
         rate_limiter.limiter._clock = lambda: 1000.0
         try:
-            codes = [c.post("/auto-analyze", json={"sessionId": "hammer", "fileUrl": "local://h", "filename": "a.csv"},
+            codes = [c.post("/auto-analyze", json={"fileUrl": "local://h", "filename": "a.csv"},
                             headers=H).status_code for _ in range(6)]
         finally:
             api.run_auto_analyze, rate_limiter.limiter._clock = real_auto, real_clock
-        check("heavy endpoint: 429 after 4 per minute per session", codes[:4] == [200] * 4 and codes[4:] == [429, 429], str(codes))
+        check("heavy endpoint: 429 after 4 per minute per user", codes[:4] == [200] * 4 and codes[4:] == [429, 429], str(codes))
 
         rate_limiter.limiter.reset()
         codes = [c.get("/admin/stats", headers=H).status_code for _ in range(305)]
-        check("per-IP backstop trips at 300/min", codes[299] == 200 and codes[-1] == 429, f"{codes[298:302]}")
+        check("the backstop per user trips at 300/min", codes[299] == 200 and codes[-1] == 429, f"{codes[298:302]}")
         rate_limiter.limiter.reset()
-        check("/health is exempt from the IP limit", all(c.get("/health").status_code == 200 for _ in range(310)))
+        check("/health is exempt from the limit", all(c.get("/health").status_code == 200 for _ in range(310)))
 
         print("\n" + "=" * 70); print("PART 4 — /admin/stats and audit privacy"); print("=" * 70)
         rate_limiter.limiter.reset()

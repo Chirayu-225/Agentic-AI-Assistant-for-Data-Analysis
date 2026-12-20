@@ -11,13 +11,17 @@ WHAT WAS BEING REPEATED
     full cost around EIGHT times, even though the file never changed.
     session_cache.py only covered /analyze. This module covers the rest.
 
-THREE CACHES (all keyed so staleness is impossible, see below)
-    blob_cache   file_url -> raw bytes. Skips the network fetch.
-    frame_cache  (content digest, filename) -> parsed DataFrame, and
-                 (content digest, "cleaned") -> (cleaned DataFrame, log).
+TWO CACHES (all keyed so staleness is impossible, see below)
+    frame_cache  (user, "parsed", content digest, type) -> parsed DataFrame, and
+                 (user, "cleaned", content digest) -> (cleaned DataFrame, log).
                  Skips parsing and rule-based cleaning.
-    result_cache (endpoint, content digest) -> JSON-able response, ONLY
+    result_cache (user, endpoint, content digest) -> JSON-able response, ONLY
                  for deterministic endpoints (/profile, /clean).
+
+ONE USER'S ENTRIES ARE NEVER ANOTHER'S
+    The user id (storage/owner.py) is the first part of every key, so two
+    people with the very same file each get their own entries. Without a user
+    nothing is cached: the work is simply done again.
 
 WHAT IS DELIBERATELY NOT CACHED
     LLM-backed results (auto-analyze, cleaning agent, follow-ups, RAG
@@ -29,10 +33,7 @@ WHAT IS DELIBERATELY NOT CACHED
 
 WHY STALENESS CAN'T HAPPEN
     Frames and results are keyed on a digest of the file's BYTES, so a
-    changed file is by definition a different key. blob_cache keys on the
-    URL, which is safe because every upload gets a new unguessable Blob
-    URL (same argument as session_cache.py), and entries expire after
-    CACHE_TTL_SECONDS anyway.
+    changed file is by definition a different key.
 
 SAFETY
     - Cached DataFrames are returned as COPIES, so one request mutating
@@ -47,7 +48,6 @@ SAFETY
 CONFIG (environment variables)
     CACHE_ENABLED=0       turn everything off
     CACHE_TTL_SECONDS     default 1800
-    CACHE_BLOB_MB         default 64
     CACHE_FRAME_MB        default 96
     CACHE_RESULT_MB       default 16
 """
@@ -61,6 +61,8 @@ import threading
 import time
 from collections import OrderedDict
 from typing import Any, Callable, Optional
+
+from storage import owner
 
 
 def _env_float(name: str, default: float) -> float:
@@ -152,7 +154,6 @@ class BoundedCache:
 _MB = 1024 * 1024
 _TTL = _env_float("CACHE_TTL_SECONDS", 1800)
 
-blob_cache = BoundedCache("blob", _env_float("CACHE_BLOB_MB", 64) * _MB, _TTL)
 frame_cache = BoundedCache("frame", _env_float("CACHE_FRAME_MB", 96) * _MB, _TTL)
 result_cache = BoundedCache("result", _env_float("CACHE_RESULT_MB", 16) * _MB, _TTL)
 
@@ -160,14 +161,13 @@ result_cache = BoundedCache("result", _env_float("CACHE_RESULT_MB", 16) * _MB, _
 def stats() -> dict:
     return {
         "enabled": enabled(),
-        "blob": blob_cache.stats(),
         "frame": frame_cache.stats(),
         "result": result_cache.stats(),
     }
 
 
 def clear_all() -> None:
-    for c in (blob_cache, frame_cache, result_cache):
+    for c in (frame_cache, result_cache):
         c.clear()
 
 
@@ -195,9 +195,9 @@ def cached_parse(file_bytes: bytes, filename: str, parse: Callable[[bytes, str],
     file_reader.read_tabular_file. The NA policy is part of the key, so the
     same bytes read under two policies are two separate entries; the key of
     the legacy policy is exactly what it always was."""
-    if not enabled():
+    if not enabled() or not owner.current():
         return parse(file_bytes, filename)
-    key = ("parsed", content_digest(file_bytes), filename.lower().rsplit(".", 1)[-1] if "." in filename else "")
+    key = (owner.current(), "parsed", content_digest(file_bytes), filename.lower().rsplit(".", 1)[-1] if "." in filename else "")
     if na_policy != "legacy":
         key += (na_policy,)
     hit = frame_cache.get(key)
@@ -230,9 +230,9 @@ def cached_rule_clean(df_raw, file_bytes: bytes, clean: Callable[..., tuple], na
         if not accepts:
             na_policy = "legacy"
     run = (lambda d: clean(d)) if na_policy == "legacy" else (lambda d: clean(d, na_policy=na_policy))
-    if not enabled():
+    if not enabled() or not owner.current():
         return run(df_raw)
-    key = ("cleaned", content_digest(file_bytes))
+    key = (owner.current(), "cleaned", content_digest(file_bytes))
     if na_policy != "legacy":
         key += (na_policy,)
     hit = frame_cache.get(key)
@@ -251,9 +251,9 @@ def cached_result(endpoint: str, file_bytes: bytes, compute: Callable[[], Any], 
     """For deterministic endpoints: returns a deep copy of the cached
     response, computing and storing it on a miss. Only successful
     responses (dicts with success=True) are stored."""
-    if not enabled():
+    if not enabled() or not owner.current():
         return compute()
-    key = (endpoint, content_digest(file_bytes), extra)  # extra: e.g. filename, echoed in the response
+    key = (owner.current(), endpoint, content_digest(file_bytes), extra)  # extra: e.g. filename, echoed in the response
     hit = result_cache.get(key)
     if hit is not None:
         return copy.deepcopy(hit)

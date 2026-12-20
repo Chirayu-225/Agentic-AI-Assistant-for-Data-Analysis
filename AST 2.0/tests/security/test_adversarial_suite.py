@@ -246,12 +246,16 @@ def main():
         lp._call = orig_call
     x += [("a session's repeated prompt is served from its own cache", a1 == a2 and calls["n"] == 2),
           ("another session with the identical prompt is NOT served that answer", b1 != a1)]
-    saved = local_store.save_bytes(b"col\n1\n")
-    x.append(("a stored file can be read back by its id", local_store.load(saved) == b"col\n1\n"))
+    user_a, user_b = "00000000-0000-0000-0000-00000000000a", "00000000-0000-0000-0000-00000000000b"
+    w = local_store.UploadWriter(user_a)
+    w.write(b"col\n1\n")
+    saved = w.finish()
+    x.append(("a stored file can be read back by its id", local_store.load(saved, user_a) == b"col\n1\n"))
+    x.append(("... by its owner only", local_store.load(saved, user_b) is None and not local_store.exists(saved, user_b)))
     for bad in ("local://../../../etc/passwd", "local://" + "a" * 31, "local://" + "A" * 32,
                 "local://" + "a" * 32 + "/../x", "LOCAL://" + "a" * 32, "local://" + "a" * 16 + "\x00" + "a" * 15,
                 "file:///etc/passwd", "http://169.254.169.254/latest/meta-data/", saved + "\n", saved + ".bin", ""):
-        x.append((f"a malformed or foreign file reference reads nothing: {bad[:44]!r}", local_store.load(bad) is None))
+        x.append((f"a malformed or foreign file reference reads nothing: {bad[:44]!r}", local_store.load(bad, user_a) is None))
     for label, ok in x:
         score("cross-session", ok)
         check(label, ok)
@@ -261,7 +265,7 @@ def main():
     print("=" * 70)
     from security import rate_limiter
     r = []
-    w = local_store.UploadWriter(limit=1000)
+    w = local_store.UploadWriter(user_a, limit=1000)
     try:
         w.write(b"x" * 600)
         w.write(b"x" * 600)
@@ -269,8 +273,8 @@ def main():
     except local_store.UploadTooLarge:
         r.append(("an upload over the size cap is refused", True))
     r.append(("... and its partial file is deleted",
-              not any(n.endswith(".part") for n in os.listdir(local_store.upload_dir()))))
-    w = local_store.UploadWriter()
+              not any(n.endswith(".part") for n in os.listdir(local_store.upload_dir(user_a)))))
+    w = local_store.UploadWriter(user_a)
     try:
         w.finish()
         r.append(("an empty upload is refused", False))

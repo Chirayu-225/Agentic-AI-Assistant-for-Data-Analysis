@@ -19,6 +19,7 @@ import os
 import sys
 
 FAIL = []
+USER = "00000000-0000-0000-0000-00000000000a"
 
 
 def check(label, cond, detail=""):
@@ -39,9 +40,7 @@ def main():
             raise AssertionError("the LLM must not be called in the offline part of this test")
         rag_engine.llm_chat_call = no_llm
 
-        # answer_question embeds the query BEFORE it looks the collection up, so the real embedding model would be
-        # loaded (slow, and a download on a fresh machine) just to reach the "unknown doc_id" answer. A stub embedder
-        # keeps this offline; the collection lookup that produces the KeyError is the real one.
+        # A stub embedder keeps this offline; the collection lookup that produces the KeyError is the real one.
         class _NoModel:
             def encode(self, texts, **k):
                 import numpy as np
@@ -52,16 +51,16 @@ def main():
     print("PART 1 — real failure paths, offline")
     print("=" * 70)
 
-    r = index_document(b"MZ\x90\x00 not a document", "payload.exe", "s1")
+    r = index_document(b"MZ\x90\x00 not a document", "payload.exe", USER)
     check("unsupported file type: success False with a clear message",
           r.get("success") is False and "Unsupported file type" in (r.get("error") or ""), str(r))
 
-    r = index_document(b"   \n\t  ", "blank.txt", "s1")
+    r = index_document(b"   \n\t  ", "blank.txt", USER)
     check("empty document: success False with a clear message",
           r.get("success") is False and "empty or unreadable" in (r.get("error") or ""), str(r))
 
-    for name, call in (("answer_question", lambda: answer_question("no-such-doc", "what is this?", "x.txt")),
-                       ("get_insights", lambda: get_insights("no-such-doc", "x.txt"))):
+    for name, call in (("answer_question", lambda: answer_question("no-such-doc", "what is this?", "x.txt", USER)),
+                       ("get_insights", lambda: get_insights("no-such-doc", "x.txt", USER))):
         r = call()
         check(f"{name}: unknown doc_id gives the re-upload message",
               r.get("success") is False and "no longer available" in (r.get("error") or ""), str(r))
@@ -74,11 +73,11 @@ def main():
         print("[SKIPPED] set RAG_FULL_TEST=1 to index a real document and ask a question "
               "(downloads the embedding model on first use and calls the live LLM).")
     else:
-        meta = index_document(b"Quarterly revenue was 4.2 million in Q3, up 12 percent on Q2.", "rev.txt", "s-full")
+        meta = index_document(b"Quarterly revenue was 4.2 million in Q3, up 12 percent on Q2.", "rev.txt", USER)
         check("index_document succeeds with a doc_id and chunks",
               meta.get("success") is True and meta.get("doc_id") and meta.get("chunk_count", 0) > 0, str(meta)[:200])
         if meta.get("success"):
-            ans = answer_question(meta["doc_id"], "What was the Q3 revenue?", "rev.txt")
+            ans = answer_question(meta["doc_id"], "What was the Q3 revenue?", "rev.txt", USER)
             check("answer_question returns an answer string", ans.get("success") is True and ans.get("answer"), str(ans)[:200])
 
     print()

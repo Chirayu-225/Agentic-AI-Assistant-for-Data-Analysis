@@ -6,7 +6,6 @@ Run: python -m tests.ingestion.test_postgres_connector
 """
 import os, sys, tempfile
 
-os.environ["LOCAL_UPLOAD_DIR"] = tempfile.mkdtemp(prefix="pg_test_")
 os.environ["AUDIT_LOG_PATH"] = os.path.join(tempfile.mkdtemp(prefix="pg_audit_"), "audit.jsonl")
 os.environ["PYTHON_SERVICE_SECRET"] = "s3cret-for-tests"
 for k in ("RENDER", "APP_ENV", "ALLOW_PRIVATE_DB_HOSTS", "PG_IMPORT_MAX_ROWS"):
@@ -15,6 +14,8 @@ for k in ("RENDER", "APP_ENV", "ALLOW_PRIVATE_DB_HOSTS", "PG_IMPORT_MAX_ROWS"):
 import decimal, uuid
 from ingestion import data_connectors as dc
 from storage import local_store
+from tests.support import signed
+ME = signed.user_id()
 
 FAIL = []
 def check(label, cond, detail=""):
@@ -65,8 +66,8 @@ P = dict(host="localhost", port=5432, user="reader", password="hunter2", databas
 h = []
 U = uuid.UUID("12345678-1234-5678-1234-567812345678")
 rows = [(1, decimal.Decimal("9.50"), memoryview(b"x"), U, {"k": 1}), (2, None, None, None, None)]
-out = dc.import_postgres(P, connect=connector(["id", "total", "blob", "uid", "meta"], rows, h))
-csv = local_store.load(out["url"]).decode()
+out = dc.import_postgres(P, owner=ME, connect=connector(["id", "total", "blob", "uid", "meta"], rows, h))
+csv = local_store.load(out["url"], ME).decode()
 check("postgres import -> csv in local store",
       csv.splitlines()[0] == "id,total,blob,uid,meta" and out["rows"] == 2 and out["filename"] == "orders.csv", out)
 check("decimal/memoryview/uuid/json converted", "9.5" in csv and ",x," in csv and str(U) in csv and '""k"": 1' in csv, csv)
@@ -81,26 +82,26 @@ check("rolled back and closed", h[0].rolled_back and h[0].closed)
 check("password never in the result", "hunter2" not in repr(out))
 
 h = []
-dc.import_postgres({**P, "ssl": True}, connect=connector(["a"], [(1,)], h))
+dc.import_postgres({**P, "ssl": True}, owner=ME, connect=connector(["a"], [(1,)], h))
 check("ssl -> sslmode require", h[0].kw["sslmode"] == "require")
 
 # schema handling + exact catalogue name used
 h = []
-out = dc.import_postgres({**P, "table": "sales.Orders"}, connect=connector(["a"], [(1,)], h, catalog=[("sales", "orders")]))
+out = dc.import_postgres({**P, "table": "sales.Orders"}, owner=ME, connect=connector(["a"], [(1,)], h, catalog=[("sales", "orders")]))
 check("schema.table typed in the table box", h[0].sql[2][1] == ("sales", "Orders"), h[0].sql[2])
 check("case-insensitive match uses the real catalogue name", sqls(h[0])[3].startswith('SELECT * FROM "sales"."orders"'), sqls(h[0]))
 check("non-public schema in the file name", out["filename"] == "sales_orders.csv", out)
 h = []
-dc.import_postgres({**P, "schema": "Sales", "table": "orders"}, connect=connector(["a"], [(1,)], h, catalog=[("Sales", "orders")]))
+dc.import_postgres({**P, "schema": "Sales", "table": "orders"}, owner=ME, connect=connector(["a"], [(1,)], h, catalog=[("Sales", "orders")]))
 check("separate schema field", h[0].sql[2][1] == ("Sales", "orders"))
 
 check("table not visible -> clear message",
-      "No table or view" in (raises(dc.import_postgres, P, connect=connector(["a"], [(1,)], [], catalog=[])) or ""))
+      "No table or view" in (raises(dc.import_postgres, P, owner=ME, connect=connector(["a"], [(1,)], [], catalog=[])) or ""))
 check("ambiguous capitalisation refused",
-      "capitalisation" in (raises(dc.import_postgres, {**P, "table": "ORDERS"},
+      "capitalisation" in (raises(dc.import_postgres, {**P, "table": "ORDERS"}, owner=ME,
                                   connect=connector(["a"], [(1,)], [], catalog=[("public", "Orders"), ("public", "orders")])) or ""))
 h = []
-dc.import_postgres(P, connect=connector(["a"], [(1,)], h, catalog=[("public", "Orders"), ("public", "orders")]))
+dc.import_postgres(P, owner=ME, connect=connector(["a"], [(1,)], h, catalog=[("public", "Orders"), ("public", "orders")]))
 check("exact match wins over case variants", sqls(h[0])[3].startswith('SELECT * FROM "public"."orders"'))
 
 check("identifier quoting doubles quotes", dc._pg_ident('a"b') == '"a""b"')
@@ -120,13 +121,13 @@ check("default port 5432 and schema public",
 
 # ---- row cap -------------------------------------------------------------------------
 h = []
-out = dc.import_postgres({**P, "limit": 2}, connect=connector(["id"], [(1,), (2,), (3,)], h))
+out = dc.import_postgres({**P, "limit": 2}, owner=ME, connect=connector(["id"], [(1,), (2,), (3,)], h))
 check("row cap -> truncated flag + note", out["rows"] == 2 and out["truncated"] and "first 2" in out["note"], out)
 check("cap asks the server for limit+1 only", sqls(h[0])[3].endswith("LIMIT 3"), sqls(h[0]))
 os.environ["PG_IMPORT_MAX_ROWS"] = "5"
 check("PG_IMPORT_MAX_ROWS caps a bigger request", dc.validate_postgres_params({**P, "limit": 999})["limit"] == 5)
 os.environ.pop("PG_IMPORT_MAX_ROWS")
-check("empty table refused", "no rows" in (raises(dc.import_postgres, P, connect=connector(["id"], [], [])) or ""))
+check("empty table refused", "no rows" in (raises(dc.import_postgres, P, owner=ME, connect=connector(["id"], [], [])) or ""))
 
 
 # ---- errors never echo the server text ------------------------------------------------
@@ -146,7 +147,7 @@ cases = [
     (PgError("secret hunter2 detail"), "Could not read from PostgreSQL"),
 ]
 for exc, want in cases:
-    msg = raises(dc.import_postgres, P, connect=failing(exc)) or ""
+    msg = raises(dc.import_postgres, P, owner=ME, connect=failing(exc)) or ""
     check(f"error -> '{want}'", want in msg and "hunter2" not in msg, msg)
 
 class FailingCur(Cur):
@@ -156,7 +157,7 @@ class FailingCur(Cur):
 h = []
 def connect_fail_mid(**kw):
     c = Conn(["a"], [], [("public", "orders")], **kw); c.cursor = lambda: FailingCur(c); h.append(c); return c
-msg = raises(dc.import_postgres, P, connect=connect_fail_mid) or ""
+msg = raises(dc.import_postgres, P, owner=ME, connect=connect_fail_mid) or ""
 check("error mid-read -> friendly + connection still closed", "does not exist" in msg and h[0].closed and h[0].rolled_back, msg)
 
 
@@ -174,19 +175,18 @@ check("local run allows localhost", raises(dc.fetch_postgres, P, connect=connect
 # ---- API endpoint -------------------------------------------------------------------------
 import api
 api.SERVICE_SECRET = "s3cret-for-tests"
-from fastapi.testclient import TestClient
-c = TestClient(api.app)
+c = signed.client(api)
 H = {"X-Service-Secret": "s3cret-for-tests"}
-r = c.post("/connect/postgres", json={**P, "table": "bad;name", "sessionId": "t1"}, headers=H).json()
+r = c.post("/connect/postgres", json={**P, "table": "bad;name"}, headers=H).json()
 check("endpoint: bad input -> success false + message", r["success"] is False and "table name" in r["error"], r)
-r = c.post("/connect/postgres", json={**P, "schema": "x;y", "sessionId": "t1"}, headers=H).json()
+r = c.post("/connect/postgres", json={**P, "schema": "x;y"}, headers=H).json()
 check("endpoint: 'schema' field reaches the validator", r["success"] is False and "schema" in r["error"], r)
 check("endpoint: needs the service secret", c.post("/connect/postgres", json=P).status_code in (401, 403))
-r = c.post("/connect/postgres", json={**P, "port": {"x": 1}, "sessionId": "t1"}, headers=H)
+r = c.post("/connect/postgres", json={**P, "port": {"x": 1}}, headers=H)
 check("endpoint: malformed body does not echo the password", "hunter2" not in r.text, r.text[:200])
 orig = dc.import_postgres
-dc.import_postgres = lambda params: orig(params, connect=connector(["id"], [(1,), (2,)], []))
-r = c.post("/connect/postgres", json={**P, "sessionId": "t1"}, headers=H).json()
+dc.import_postgres = lambda params, owner: orig(params, owner=owner, connect=connector(["id"], [(1,), (2,)], []))
+r = c.post("/connect/postgres", json={**P}, headers=H).json()
 dc.import_postgres = orig
 check("endpoint: success returns a local:// dataset", r.get("success") and r["url"].startswith("local://") and r["rows"] == 2, r)
 log = open(os.environ["AUDIT_LOG_PATH"], encoding="utf-8").read() if os.path.exists(os.environ["AUDIT_LOG_PATH"]) else ""

@@ -2,7 +2,6 @@
 
 import { useEffect, useRef, useState } from "react";
 import type { AutoAnalyzeResponse, AutoAnalyzeChart, ChartRedoResponse, FollowUpQaPair, FollowUpResponse } from "@/lib/pythonClient";
-import { getOrCreateSessionId } from "@/lib/sessionId";
 import { Plot, themeTraces, themedLayout } from "@/components/ResultDisplay";
 import { useChartTheme } from "@/lib/theme";
 import ShowWork from "@/components/ShowWork";
@@ -125,7 +124,6 @@ function FollowUpSection({
         body: JSON.stringify({
           fileUrl,
           filename,
-          sessionId: getOrCreateSessionId(),
           insights,
           question: q,
           priorQa: qaHistory,
@@ -224,7 +222,6 @@ export default function AutoAnalyzeReport({
         body: JSON.stringify({
           fileUrl,
           filename,
-          sessionId: getOrCreateSessionId(),
           title: chart.title,
           spec: chart.spec,
           why: chart.why ?? "",

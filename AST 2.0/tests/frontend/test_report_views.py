@@ -41,7 +41,6 @@ const STUBS = {
   "@/components/MiniMarkdown": { default: ({ text }) => h("p", null, text) },
   "@/components/ResultDisplay": { Plot: () => h("div", { "data-plot": "1" }), themeTraces: (d) => d, themedLayout: (l) => l },
   "@/lib/theme": { useChartTheme: () => ({ colors: [], font: "#000" }) },
-  "@/lib/sessionId": { getOrCreateSessionId: () => "s" },
 };
 
 function load(rel) {

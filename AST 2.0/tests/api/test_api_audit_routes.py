@@ -3,7 +3,7 @@ Skips (exit 0) when fastapi is not installed. Run: python -m tests.api.test_api_
 import os, sys, tempfile
 
 try:
-    from fastapi.testclient import TestClient
+    from tests.support import signed
 except Exception:
     print("[SKIP] fastapi not installed")
     sys.exit(0)
@@ -15,7 +15,7 @@ for k in ("RATE_LIMIT_ENABLED", "RATE_LIMIT_MULTIPLIER", "CACHE_ENABLED"):
     os.environ.pop(k, None)
 
 import api
-from storage import local_store
+from storage import datasets
 os.environ["PYTHON_SERVICE_SECRET"] = "s3cret-for-tests"
 api.SERVICE_SECRET = "s3cret-for-tests"
 
@@ -31,9 +31,9 @@ for i in range(60):
 rows.append(rows[6])  # one exact copy of an earlier row
 raw = ("\n".join(rows) + "\n").encode()
 
-url = local_store.save_bytes(raw)
-c = TestClient(api.app)
-body = {"fileUrl": url, "filename": "t.csv", "sessionId": "s-audit-1"}
+c = signed.client(api)
+url = datasets.save(c.user_id, raw, "t.csv", "upload")
+body = {"fileUrl": url, "filename": "t.csv"}
 
 for path in ("/clean/audit", "/clean/audit/csv", "/clean/duplicates"):
     r = c.post(path, json=body)

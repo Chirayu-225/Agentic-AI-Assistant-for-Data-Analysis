@@ -4,16 +4,20 @@
  */
 
 import { NextRequest, NextResponse } from "next/server";
+import { requireUser } from "@/lib/auth/session";
 import { exportJoinResult, upstreamErrorResponse, INCOMPLETE_REQUEST } from "@/lib/pythonClient";
 
 export async function POST(request: NextRequest) {
+  const who = await requireUser();
+  if (who instanceof NextResponse) return who;
+
   const body = (await request.json().catch(() => null)) as Record<string, unknown> | null;
-  const { resultId, sessionId, kind } = body ?? {};
-  if (typeof resultId !== "string" || typeof sessionId !== "string" || (kind !== "csv" && kind !== "xlsx" && kind !== "dataset")) {
+  const { resultId, kind } = body ?? {};
+  if (typeof resultId !== "string" || (kind !== "csv" && kind !== "xlsx" && kind !== "dataset")) {
     return NextResponse.json({ success: false, error: INCOMPLETE_REQUEST }, { status: 400 });
   }
   try {
-    const res = await exportJoinResult({ resultId, sessionId, kind });
+    const res = await exportJoinResult(who, { resultId, kind });
     const headers = new Headers({ "Content-Type": res.headers.get("Content-Type") ?? "application/json" });
     const disposition = res.headers.get("Content-Disposition");
     if (disposition) headers.set("Content-Disposition", disposition);

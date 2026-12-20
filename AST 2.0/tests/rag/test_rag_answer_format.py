@@ -56,18 +56,18 @@ def main():
 
     check("a question still retrieves 5 passages",
           inspect.signature(engine.rag_answer_with_sources).parameters["top_k"].default == 5)
-    engine.retrieve_with_scores = lambda doc_id, query, top_k=5: [(f"passage text {i}", 0.1) for i in range(top_k)]
+    engine.retrieve_with_scores = lambda doc_id, query, top_k=5, owner=None: [(f"passage text {i}", 0.1) for i in range(top_k)]
     with contextlib.redirect_stdout(io.StringIO()):
-        out = engine.rag_answer_with_sources("d", "What is this document about?", "a.txt")
+        out = engine.rag_answer_with_sources("d", "What is this document about?", "a.txt", owner="u")
     check("a question is one model call", len(prompts) == 1, str(len(prompts)))
     check("... with those 5 passages", len(out["sources"]) == 5 and "[Passage 5]" in prompts[0]
           and "[Passage 6]" not in prompts[0])
 
     docs = [f"Section {i}. Contact person{i}@example.com about the budget." for i in range(40)]
-    engine.get_collection = lambda doc_id: _Collection(docs)
+    engine.open_collection = lambda doc_id, owner: contextlib.nullcontext(_Collection(docs))
     prompts.clear()
     with contextlib.redirect_stdout(io.StringIO()):
-        r = get_insights("d", "a.txt")
+        r = get_insights("d", "a.txt", "u")
     check("insights are one model call", len(prompts) == 1, str(len(prompts)))
     check("... still over at most 8 passages", len(r.get("sources") or []) == 8 and "[Passage 9]" not in prompts[0],
           str(r)[:200])
@@ -79,7 +79,7 @@ def main():
     check("personal data is masked in the sources and in the prompt",
           sources and not any("@example.com" in s["text"] for s in sources) and "@example.com" not in prompts[0])
     check("the old string-returning function still works",
-          engine.extract_document_insights("d", "a.txt") == "- **Main topics:** x [Passage 1]")
+          engine.extract_document_insights("d", "a.txt", owner="u") == "- **Main topics:** x [Passage 1]")
 
     print("\n" + ("DONE - all passed" if not FAIL else f"DONE - {len(FAIL)} FAILURE(S): {FAIL}"))
     raise SystemExit(1 if FAIL else 0)

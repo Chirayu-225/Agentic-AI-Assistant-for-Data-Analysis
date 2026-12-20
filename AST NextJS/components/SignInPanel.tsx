@@ -1,11 +1,10 @@
 "use client";
 
 import { signIn } from "next-auth/react";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { GitHubLogo, GoogleLogo } from "@/components/landing/ProviderLogos";
 import type { SignInMessage } from "@/lib/auth/messages";
 import { plainError } from "@/lib/plainError";
-import { forgetSessionId } from "@/lib/sessionId";
 
 /** A box above the buttons for what happened: a notice for good news, an alert for trouble. */
 function Notice({ tone, children }: { tone: "info" | "problem"; children: string }) {
@@ -39,9 +38,6 @@ function Notice({ tone, children }: { tone: "info" | "problem"; children: string
 export default function SignInPanel({ next, message }: { next: string; message: SignInMessage | null }) {
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
-
-  // The next person to sign in here must not start with the previous one's browser id (lib/sessionId.ts).
-  useEffect(forgetSessionId, []);
 
   async function start(provider: "google" | "github") {
     setBusy(true);

@@ -13,6 +13,7 @@ local fake server:
 
 Run from the "AST 2.0" folder:   python -m tests.llm.test_backup_features     (no key, no network, no real model call)
 """
+import contextlib
 import json
 import os
 import re
@@ -96,15 +97,15 @@ class FakeCollection:
 
 
 CASES = [
-    ("a question", "/analyze", {"fileUrl": "local://orders", "filename": "orders.csv", "query": "amount sold in each region", "sessionId": "s"}),
-    ("Auto-Analyze", "/auto-analyze", {"fileUrl": "local://orders", "filename": "orders.csv", "sessionId": "s"}),
+    ("a question", "/analyze", {"fileUrl": "local://orders", "filename": "orders.csv", "query": "amount sold in each region"}),
+    ("Auto-Analyze", "/auto-analyze", {"fileUrl": "local://orders", "filename": "orders.csv"}),
     ("a document question", "/rag/query", {"docId": "d", "filename": "n.txt", "query": "What is the notice period?"}),
     ("document insights", "/rag/insights", {"docId": "d", "filename": "n.txt"}),
-    ("the cleaning agent", "/clean/agent", {"fileUrl": "local://orders", "filename": "orders.csv", "sessionId": "s"}),
+    ("the cleaning agent", "/clean/agent", {"fileUrl": "local://orders", "filename": "orders.csv"}),
     ("Join Datasets", "/multi-table/query", {"datasets": [
         {"alias": "orders", "fileUrl": "local://orders", "filename": "orders.csv"},
         {"alias": "customers", "fileUrl": "local://customers", "filename": "customers.csv"}],
-        "query": "total amount by customer name", "sessionId": "s"}),
+        "query": "total amount by customer name"}),
 ]
 PLAIN = re.compile(r"^The AI service could not answer right now: the main model [a-z ,'-]+, and the backup model "
                    r"[a-z ,'-]+\. Please try again in a minute\.$")
@@ -130,7 +131,7 @@ process.stdout.write(JSON.stringify({ on: show(true), off: show(undefined), both
 
 
 def main():
-    from fastapi.testclient import TestClient
+    from tests.support import signed
     from tests.llm import fake_provider as fp
     import api
     from llm import llm_provider as lp
@@ -147,9 +148,9 @@ def main():
     os.environ["CACHE_ENABLED"] = "0"
     srv = fp.ScriptedServer()
     os.environ.update(GEMINI_API_KEY="test-key", GEMINI_BASE_URL=srv.url, GEMINI_MODEL="gemini-test")
-    api.local_store.load = lambda url: FILES.get(url)
+    signed.files(api, FILES.get)
     rag_engine.retrieve_with_scores = lambda *a, **k: [("The notice period is 30 days.", 0.1)]
-    rag_engine.get_collection = lambda doc_id: FakeCollection()
+    rag_engine.open_collection = lambda doc_id, owner: contextlib.nullcontext(FakeCollection())
 
     groq = {"calls": 0, "ok": False}
 
@@ -173,7 +174,7 @@ def main():
         srv.reset()
         srv.responder = None
 
-    client = TestClient(api.app)
+    client = signed.client(api, admin=True)
     good = lambda prompt: fp.ok(model_reply(prompt))
 
     print("\n== every feature is answered by the backup ==")

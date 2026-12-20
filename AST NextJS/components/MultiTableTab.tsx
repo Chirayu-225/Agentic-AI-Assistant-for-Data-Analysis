@@ -9,7 +9,6 @@ import ShowWork from "@/components/ShowWork";
 import JoinCheck from "@/components/JoinCheck";
 import { JoinChartView, JoinResultActions } from "@/components/JoinResultExtras";
 import FallbackNotice from "@/components/FallbackNotice";
-import { getOrCreateSessionId } from "@/lib/sessionId";
 import { TablePiiNotice } from "@/components/PiiNotice";
 import type { MultiTableQueryResponse, TableRelationships, PiiReport, PiiScanResponse } from "@/lib/pythonClient";
 import { plainError } from "@/lib/plainError";
@@ -131,7 +130,7 @@ export default function MultiTableTab({ onAnalyzeResult }: { onAnalyzeResult: (f
       fetch("/api/pii-scan", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ fileUrl: d.url, filename: d.filename, sessionId: getOrCreateSessionId() }),
+        body: JSON.stringify({ fileUrl: d.url, filename: d.filename }),
       })
         .then((r) => r.json() as Promise<PiiScanResponse>)
         .then((data) => {
@@ -208,7 +207,6 @@ export default function MultiTableTab({ onAnalyzeResult }: { onAnalyzeResult: (f
         body: JSON.stringify({
           datasets: datasets.map((d) => ({ alias: d.alias, fileUrl: d.url, filename: d.filename })),
           query: query.trim(),
-          sessionId: getOrCreateSessionId(),
         }),
       });
       const data = (await response.json()) as MultiTableQueryResponse;

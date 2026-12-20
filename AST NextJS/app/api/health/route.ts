@@ -1,14 +1,17 @@
 /**
  * app/api/health/route.ts — live status for the sidebar: is the Python
  * backend reachable, and which models is it configured with. Replaces
- * hard-coded "ONLINE / AES-256 / 99.97% uptime" values that nothing measured.
+ * hard-coded "ONLINE / AES-256 / 99.97% uptime" values that nothing measured. For signed-in users, like every other route.
  */
 
 import { NextResponse } from "next/server";
+import { requireUser } from "@/lib/auth/session";
 
 export const dynamic = "force-dynamic";
 
 export async function GET() {
+  const who = await requireUser();
+  if (who instanceof NextResponse) return who;
   const base = process.env.PYTHON_SERVICE_URL?.replace(/\/+$/, "");
   if (!base) return NextResponse.json({ online: false, reason: "the analysis service address is not set up" });
   try {

@@ -17,11 +17,12 @@ import pandas as pd
 os.environ.setdefault("AUDIT_LOG_DISABLED", "1")
 os.environ.pop("CACHE_ENABLED", None)
 
-from storage import cache_layer
+from storage import cache_layer, owner
 from ingestion import file_reader
 from storage.cache_layer import BoundedCache
 
 FAIL = []
+owner.set_owner("user-a")       # nothing is cached for nobody
 
 
 def check(label, condition, detail=""):
@@ -141,6 +142,32 @@ def compute_fail():
     return {"success": False, "error": "boom"}
 cache_layer.cached_result("profile", b"bad", compute_fail); cache_layer.cached_result("profile", b"bad", compute_fail)
 check("error responses are never cached", fails["n"] == 2)
+
+print("\n" + "=" * 70)
+print("PART 4b — one user's entries are never another's, with the very same file")
+print("=" * 70)
+from analysis import profiler
+def served_by(run):
+    """Runs the same work as user-a twice, then as user-b, then as nobody twice: how often it was really done."""
+    cache_layer.clear_all(); profiler._PROFILE_CACHE.clear()
+    seen = []
+    for who in ("user-a", "user-a", "user-b", "", ""):
+        with owner.acting_for(who):
+            run(lambda: seen.append(who))
+    return seen
+real_profile = profiler._build_dataset_profile_uncached
+def profile(done):
+    profiler._build_dataset_profile_uncached = lambda df: done() or real_profile(df)
+    profiler.build_dataset_profile(raw)
+for label, run in {
+    "parsed table": lambda done: cache_layer.cached_parse(csv_bytes, "a.csv", lambda b, n: done() or raw.copy()),
+    "cleaned table": lambda done: cache_layer.cached_rule_clean(raw, csv_bytes, lambda df: done() or (df, [])),
+    "report": lambda done: cache_layer.cached_result("profile", csv_bytes, lambda: done() or {"success": True}),
+    "profile of a table": profile,
+}.items():
+    got = served_by(run)
+    check(f"{label}: made once per user, and not kept at all without a user", got == ["user-a", "user-b", "", ""], str(got))
+profiler._build_dataset_profile_uncached = real_profile
 
 print("\n" + "=" * 70)
 print("PART 5 — real measurement: a 15,000-row, 8-column Excel workbook")

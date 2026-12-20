@@ -8,7 +8,9 @@
 # ─────────────────────────────────────────────────────────────
 # Runtime data the app writes while running
 # ─────────────────────────────────────────────────────────────
-# Vector store: embedded chunks of uploaded documents (private data)
+# Everything users upload, and the indexes of their documents (private data)
+/AST 2.0/data/
+# The shared vector store used before there were accounts (private data)
 chroma_data/
 # Audit log and eval outputs
 logs/

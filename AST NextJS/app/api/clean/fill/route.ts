@@ -6,21 +6,24 @@
  */
 
 import { NextRequest, NextResponse } from "next/server";
+import { requireUser } from "@/lib/auth/session";
 import { fillMissing, upstreamErrorResponse, INCOMPLETE_REQUEST } from "@/lib/pythonClient";
 
 export async function POST(request: NextRequest) {
+  const who = await requireUser();
+  if (who instanceof NextResponse) return who;
+
   const body = await request.json().catch(() => null);
 
   if (!body || typeof body !== "object") {
     return NextResponse.json({ error: INCOMPLETE_REQUEST }, { status: 400 });
   }
 
-  const { fileUrl, filename, sessionId, unknown, unknownColumns } = body as Record<string, unknown>;
+  const { fileUrl, filename, unknown, unknownColumns } = body as Record<string, unknown>;
 
   if (
     typeof fileUrl !== "string" ||
-    typeof filename !== "string" ||
-    typeof sessionId !== "string"
+    typeof filename !== "string"
   ) {
     return NextResponse.json(
       { error: INCOMPLETE_REQUEST },
@@ -32,7 +35,7 @@ export async function POST(request: NextRequest) {
     const columns = Array.isArray(unknownColumns)
       ? unknownColumns.filter((c): c is string => typeof c === "string")
       : [];
-    const result = await fillMissing({ fileUrl, filename, sessionId, unknown: unknown === true, unknownColumns: columns });
+    const result = await fillMissing(who, { fileUrl, filename, unknown: unknown === true, unknownColumns: columns });
     return NextResponse.json(result);
   } catch (err) {
     return upstreamErrorResponse(err, "Fill service unavailable");

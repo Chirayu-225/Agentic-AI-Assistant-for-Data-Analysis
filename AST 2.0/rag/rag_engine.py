@@ -5,7 +5,7 @@ Pipeline:
   1. Parse   — extract raw text from PDF / DOCX / TXT
   2. Chunk   — split into overlapping passages
   3. Embed   — encode chunks with a local sentence-transformer model
-  4. Store   — keep vectors in an in-memory ChromaDB collection
+  4. Store   — keep vectors in the user's own ChromaDB folder on disk
   5. Retrieve — find top-k most relevant chunks for a query
   6. Generate — pass retrieved chunks to the chat model (llm_provider.py) for an answer, returned with its source passages
 
@@ -13,24 +13,11 @@ Only retrieved passage text is sent to the LLM API (Groq) at query time —
 parsing, chunking, and embedding all happen locally with no network call.
 
 PER-USER ISOLATION
-    doc_id used to be a bare hash of the filename, and _collections/
-    _chroma_client are module-level (process-wide) state. In a single-user
-    local app that's invisible. In a multi-user deployment it means two
-    people uploading a file with the same name silently overwrite each
-    other's index, and — more seriously — anyone who can guess or observe
-    a filename can query someone else's document, since nothing scopes a
-    collection to the user who created it.
-
-    The fix: every caller now passes a `namespace` (the caller's Streamlit
-    session_id, or eventually a real authenticated user_id) into
-    index_document(), which folds it into the doc_id hash. Once doc_id is
-    namespaced, every other function here (retrieve, get_collection,
-    rag_answer, extract_document_insights) needs no change at all — they
-    only ever receive the doc_id the caller already produced, so the
-    isolation is enforced at the one point documents get created, not
-    scattered across every read path.
+    Every user has an index folder of their own (see section 4), and every function that reads or writes a document takes
+    the signed-in user's id as `owner`. A document id alone opens nothing: it is looked up in that user's folder only.
 """
 
+import contextlib
 import os
 import re
 import copy
@@ -70,6 +57,7 @@ except ImportError:
 from ingestion.pdf_text import parse_pdf      # its own light module: it runs in a separate process
 from llm.llm_provider import llm_chat_call
 from rag.index_deadline import report_stage, stop_if_abandoned
+from storage import local_store
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -262,133 +250,126 @@ def embed_chunks(chunks: list[dict], batch_size: int = 64) -> list[list[float]]:
 # 4. VECTOR STORE (disk-backed ChromaDB)
 # ─────────────────────────────────────────────────────────────────────────────
 #
-# WHY PersistentClient, NOT chromadb.Client()
-#     chromadb.Client() is a purely in-memory, ephemeral store — every
-#     vector for every document ever indexed lives in this process's RAM
-#     for as long as the server runs, with nothing ever evicted. That's
-#     invisible for one small test PDF, but it means server RAM — not
-#     any per-file limit — was the real ceiling on how much you could
-#     index in total: a handful of large PDFs across a session could
-#     exhaust memory even though no single upload was "too big."
+# One folder per user: data/users/<user id>/chroma/. A document id is only ever looked up in the signed-in user's own
+# folder, so another user's id and an id that never existed are the same missing document. It is also the only way to
+# really erase a user's text later, because Chroma keeps deleted rows in its files.
 #
-#     PersistentClient writes collections to disk (DuckDB+Parquet under
-#     the hood) and only pages what it needs into memory for a query, so
-#     indexing more/larger documents grows disk usage, not an
-#     ever-climbing RAM baseline. It also means indexed documents survive
-#     a server restart — previously, a restart silently dropped every
-#     collection with no warning, since _collections was pure in-memory
-#     process state.
-#
-# CHROMA_PERSIST_DIR
-#     Set this in .env to control where the on-disk index lives (defaults
-#     to ./chroma_data next to this file). On Render/most PaaS this
-#     should point at a persistent disk/volume if you want documents to
-#     survive a redeploy — an ephemeral filesystem still means "persists
-#     until the container recycles," which is a real improvement over
-#     "persists until any code path restarts the process," but isn't the
-#     same as durable storage.
-_chroma_client = None
-_collections: dict[str, object] = {}
-_CHROMA_PERSIST_DIR = os.environ.get(
-    "CHROMA_PERSIST_DIR",
-    str(Path(__file__).resolve().parent.parent / "chroma_data"),
-)
+# The index is on disk, so many documents do not fill the memory and a restart loses nothing. A few users' indexes stay
+# open; the one used longest ago is closed. One that is being read or written is never closed under a running request.
+MAX_OPEN_INDEXES = 8
 
 
-def get_chroma_client():
-    global _chroma_client
-    if _chroma_client is None:
-        if not CHROMA_AVAILABLE:
-            raise ImportError(
-                "chromadb not installed.\nRun: pip install chromadb"
+class _Index:
+    def __init__(self, client):
+        self.client, self.collections, self.users = client, {}, 0
+
+
+_open: "OrderedDict[str, _Index]" = OrderedDict()
+_open_lock = threading.Lock()
+
+
+def index_dir(owner: str) -> str:
+    return os.path.join(local_store.user_dir(owner), "chroma")
+
+
+def _close_idle(keep: int) -> None:
+    """Call with _open_lock held."""
+    for owner in [o for o, i in _open.items() if i.users == 0][:max(len(_open) - keep, 0)]:
+        _open.pop(owner).client.close()
+
+
+@contextlib.contextmanager
+def user_index(owner: str, create: bool = False):
+    """This user's index, kept open for the length of the block. KeyError when they have none and it may not be created."""
+    if not CHROMA_AVAILABLE:
+        raise ImportError("chromadb not installed.\nRun: pip install chromadb")
+    folder = index_dir(owner)
+    with _open_lock:
+        index = _open.get(owner)
+        if index is None:
+            if create:
+                os.makedirs(folder, exist_ok=True)
+            elif not os.path.isdir(folder):
+                raise KeyError("this user has no documents")
+            index = _open[owner] = _Index(chromadb.PersistentClient(path=folder, settings=Settings(anonymized_telemetry=False)))
+        _open.move_to_end(owner)
+        index.users += 1
+    try:
+        yield index
+    finally:
+        with _open_lock:
+            index.users -= 1
+            _close_idle(MAX_OPEN_INDEXES)
+
+
+def close_indexes() -> None:
+    """Closes every index nobody is using: at shutdown, and before a folder is removed (Windows locks open files)."""
+    with _open_lock:
+        _close_idle(0)
+
+
+def build_collection(doc_id: str, chunks: list[dict], embeddings: list[list[float]], owner: str) -> None:
+    """Create (or recreate) this document's collection in its owner's index."""
+    with user_index(owner, create=True) as index:
+        # Delete existing collection with same name to avoid stale data
+        _forget_collection(index, doc_id)
+        collection = index.client.create_collection(
+            name=doc_id,
+            metadata={"hnsw:space": "cosine"},
+        )
+
+        # Batched for the same reason embed_chunks() is: a single add() with
+        # thousands of rows (a large PDF's worth of chunks) is one big
+        # memory spike, and Chroma's own client enforces a max batch size
+        # per add() call — a large-enough document could exceed that limit
+        # outright, not just be slow.
+        add_batch_size = 256
+        ids = [c["id"] for c in chunks]
+        docs = [c["text"] for c in chunks]
+        metas = [{"index": c["index"]} for c in chunks]
+        for start in range(0, len(chunks), add_batch_size):
+            end = start + add_batch_size
+            collection.add(
+                ids        = ids[start:end],
+                documents  = docs[start:end],
+                embeddings = embeddings[start:end],
+                metadatas  = metas[start:end],
             )
-        _chroma_client = chromadb.PersistentClient(
-            path=_CHROMA_PERSIST_DIR,
-            settings=Settings(anonymized_telemetry=False),
-        )
-    return _chroma_client
+        index.collections[doc_id] = collection
 
 
-def build_collection(doc_id: str, chunks: list[dict], embeddings: list[list[float]]):
-    """
-    Create (or recreate) this document's on-disk ChromaDB collection.
-    doc_id should be a stable identifier (e.g. filename hash).
-    """
-    client = get_chroma_client()
-
-    # Delete existing collection with same name to avoid stale data
+def _forget_collection(index: _Index, doc_id: str) -> None:
+    index.collections.pop(doc_id, None)
     try:
-        client.delete_collection(name=doc_id)
+        index.client.delete_collection(name=doc_id)
     except Exception:
-        pass
-
-    collection = client.create_collection(
-        name=doc_id,
-        metadata={"hnsw:space": "cosine"},
-    )
-
-    # Batched for the same reason embed_chunks() is: a single add() with
-    # thousands of rows (a large PDF's worth of chunks) is one big
-    # memory spike, and Chroma's own client enforces a max batch size
-    # per add() call — a large-enough document could exceed that limit
-    # outright, not just be slow.
-    add_batch_size = 256
-    ids = [c["id"] for c in chunks]
-    docs = [c["text"] for c in chunks]
-    metas = [{"index": c["index"]} for c in chunks]
-    for start in range(0, len(chunks), add_batch_size):
-        end = start + add_batch_size
-        collection.add(
-            ids        = ids[start:end],
-            documents  = docs[start:end],
-            embeddings = embeddings[start:end],
-            metadatas  = metas[start:end],
-        )
-    _collections[doc_id] = collection
-    return collection
+        pass            # it was not there
 
 
-def get_collection(doc_id: str):
-    """Returns the in-process cache hit if we have one, otherwise
-    re-opens the collection from disk via the persistent client — this
-    is the part that only matters now that storage survives a restart:
-    with the old ephemeral Client(), a cache miss meant the data was
-    truly gone, so raising KeyError immediately was correct. Now a miss
-    just means this worker process didn't happen to index it, and the
-    collection may still exist on disk (e.g. a different worker indexed
-    it, or this process restarted) — worth a real lookup before giving
-    up and telling the user to re-index."""
-    if doc_id in _collections:
-        return _collections[doc_id]
-
-    client = get_chroma_client()
-    try:
-        collection = client.get_collection(name=doc_id)
-    except Exception:
-        raise KeyError(f"No collection found for doc_id={doc_id}. Re-index the document.")
-
-    _collections[doc_id] = collection
-    return collection
+@contextlib.contextmanager
+def open_collection(doc_id: str, owner: str):
+    """The document's collection in this user's index, opened from disk when it is not open yet and kept open for the
+    length of the block. KeyError when this user has no such document."""
+    with user_index(owner) as index:
+        collection = index.collections.get(doc_id)
+        if collection is None:
+            try:
+                collection = index.collections[doc_id] = index.client.get_collection(name=doc_id)
+            except Exception:
+                raise KeyError(f"No collection found for doc_id={doc_id}. Re-index the document.") from None
+        yield collection
 
 
 # ─────────────────────────────────────────────────────────────────────────────
 # 5. RETRIEVAL
 # ─────────────────────────────────────────────────────────────────────────────
 
-def retrieve(doc_id: str, query: str, top_k: int = 5) -> list[str]:
+def retrieve(doc_id: str, query: str, top_k: int = 5, *, owner: str) -> list[str]:
     """
     Embed the query and retrieve the top-k most relevant chunks.
     Returns a list of chunk text strings, ordered by relevance.
     """
-    model      = get_embed_model()
-    query_vec  = model.encode([query], show_progress_bar=False, convert_to_numpy=True).tolist()
-    collection = get_collection(doc_id)
-    results    = collection.query(
-        query_embeddings = query_vec,
-        n_results        = min(top_k, collection.count()),
-        include          = ["documents", "distances"],
-    )
-    return results["documents"][0]   # list of chunk strings
+    return [text for text, _ in retrieve_with_scores(doc_id, query, top_k, owner=owner)]
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -485,26 +466,25 @@ Rules:
 """
 
 
-def retrieve_with_scores(doc_id: str, query: str, top_k: int = 5) -> list[tuple[str, float]]:
+def retrieve_with_scores(doc_id: str, query: str, top_k: int = 5, *, owner: str) -> list[tuple[str, float]]:
     """retrieve(), but keeping each chunk's vector distance so the UI can
     show the user which passages an answer was built from."""
-    model      = get_embed_model()
-    query_vec  = model.encode([query], show_progress_bar=False, convert_to_numpy=True).tolist()
-    collection = get_collection(doc_id)
-    results    = collection.query(
-        query_embeddings = query_vec,
-        n_results        = min(top_k, collection.count()),
-        include          = ["documents", "distances"],
-    )
+    with open_collection(doc_id, owner) as collection:
+        query_vec = get_embed_model().encode([query], show_progress_bar=False, convert_to_numpy=True).tolist()
+        results   = collection.query(
+            query_embeddings = query_vec,
+            n_results        = min(top_k, collection.count()),
+            include          = ["documents", "distances"],
+        )
     docs  = results["documents"][0]
     dists = (results.get("distances") or [[None] * len(docs)])[0]
     return list(zip(docs, dists))
 
 
 def rag_answer(doc_id: str, query: str, doc_name: str,
-               top_k: int = 5, temperature: float = 0.2) -> str:
+               top_k: int = 5, temperature: float = 0.2, *, owner: str) -> str:
     """Full RAG pipeline: retrieve → build prompt → generate answer via Groq."""
-    return rag_answer_with_sources(doc_id, query, doc_name, top_k, temperature)["answer"]
+    return rag_answer_with_sources(doc_id, query, doc_name, top_k, temperature, owner=owner)["answer"]
 
 
 def _figure_check(answer: str, sources: list[dict]) -> Optional[dict]:
@@ -518,13 +498,13 @@ def _figure_check(answer: str, sources: list[dict]) -> Optional[dict]:
 
 
 def rag_answer_with_sources(doc_id: str, query: str, doc_name: str,
-                            top_k: int = 5, temperature: float = 0.2) -> dict:
+                            top_k: int = 5, temperature: float = 0.2, *, owner: str) -> dict:
     """Same pipeline as rag_answer, plus the passages it was grounded in.
     Passage numbers match the [Passage N] labels the model was told to
     cite, so "see Passage 2" in an answer points at a visible source.
     Passages are returned in full, PII-redacted exactly like the prompt copy."""
     from security.pii_redaction import redact_pii_logged
-    scored = retrieve_with_scores(doc_id, query, top_k=top_k)
+    scored = retrieve_with_scores(doc_id, query, top_k=top_k, owner=owner)
     chunks = [c for c, _ in scored]
     prompt = build_rag_prompt(query, chunks, doc_name)
     answer = llm_chat_call(prompt, temperature).strip()
@@ -543,20 +523,18 @@ def rag_answer_with_sources(doc_id: str, query: str, doc_name: str,
 
 
 def extract_document_insights(doc_id: str, doc_name: str,
-                               temperature: float = 0.3) -> str:
+                               temperature: float = 0.3, *, owner: str) -> str:
     """Pull top chunks and ask the model to extract ranked insights."""
-    return extract_insights_with_sources(doc_id, doc_name, temperature)["insights"]
+    return extract_insights_with_sources(doc_id, doc_name, temperature, owner=owner)["insights"]
 
 
-def extract_insights_with_sources(doc_id: str, doc_name: str, temperature: float = 0.3) -> dict:
+def extract_insights_with_sources(doc_id: str, doc_name: str, temperature: float = 0.3, *, owner: str) -> dict:
     """Same, plus the passages the model was shown, numbered like its [Passage N] labels and PII-redacted exactly like
     the prompt copy, so the user can open what a bullet cites. One model call, the same passages as before."""
     from security.pii_redaction import redact_pii_logged
-    collection = get_collection(doc_id)
-    count      = collection.count()
     # Sample spread of chunks across the document for overview
-    all_results = collection.get(include=["documents"])
-    all_chunks  = all_results["documents"]
+    with open_collection(doc_id, owner) as collection:
+        all_chunks = collection.get(include=["documents"])["documents"]
     # Take every Nth chunk for a spread, up to 8
     step   = max(1, len(all_chunks) // 8)
     sample = all_chunks[::step][:8]
@@ -572,9 +550,9 @@ def extract_insights_with_sources(doc_id: str, doc_name: str, temperature: float
 # 7. FULL INDEXING PIPELINE (called once per document upload)
 # ─────────────────────────────────────────────────────────────────────────────
 
-# The same file uploaded again in the same session is not indexed again: its result is kept here, under the session, the
-# file's SHA-256 and its type (which decides how it is read). The session is part of the key and of doc_id, so another
-# session uploading the very same file gets an index of its own and can never reach this one. Kept in memory only: after
+# The same file uploaded again by the same user is not indexed again: its result is kept here, under the user, the
+# file's SHA-256 and its type (which decides how it is read). The user is part of the key and of doc_id, so another
+# user uploading the very same file gets an index of its own and can never reach this one. Kept in memory only: after
 # a restart the file is simply indexed again.
 _MAX_REMEMBERED = 200
 _indexed: "OrderedDict[tuple[str, str, str], dict]" = OrderedDict()
@@ -586,7 +564,7 @@ def _index_key(file_bytes: bytes, filename: str, namespace: str) -> tuple[str, s
 
 
 def _reuse_index(key: tuple[str, str, str], filename: str) -> Optional[dict]:
-    """The stored result for this exact file in this session, when its collection is still there."""
+    """The stored result for this exact file for this user, when its collection is still there."""
     with _index_lock:
         known = _indexed.get(key)
         if known is None:
@@ -594,7 +572,8 @@ def _reuse_index(key: tuple[str, str, str], filename: str) -> Optional[dict]:
         _indexed.move_to_end(key)
         known = copy.deepcopy(known["result"])
     try:
-        get_collection(known["doc_id"])
+        with open_collection(known["doc_id"], key[0]):
+            pass
     except Exception:
         with _index_lock:
             _indexed.pop(key, None)
@@ -616,7 +595,7 @@ def _remember_index(key: tuple[str, str, str], filename: str, result: dict) -> N
 
 
 def _drop_older_versions(key: tuple[str, str, str], filename: str) -> None:
-    """Deletes the session's index of another version of this file, unless the same content was also uploaded under
+    """Deletes the user's index of another version of this file, unless the same content was also uploaded under
     another name: nothing can open it any more."""
     stale = []
     with _index_lock:
@@ -624,27 +603,26 @@ def _drop_older_versions(key: tuple[str, str, str], filename: str) -> None:
             _indexed[other]["names"].discard(filename)
             if not _indexed[other]["names"]:
                 stale.append(_indexed.pop(other)["result"]["doc_id"])
-    for doc_id in stale:
-        _collections.pop(doc_id, None)
-        try:
-            get_chroma_client().delete_collection(name=doc_id)
-        except Exception as e:
-            print(f"[rag] could not delete an older index: {type(e).__name__}", flush=True)
+    if not stale:
+        return
+    try:
+        with user_index(key[0]) as index:
+            for doc_id in stale:
+                _forget_collection(index, doc_id)
+    except Exception as e:
+        print(f"[rag] could not delete an older index: {type(e).__name__}", flush=True)
 
 
-def index_document(file_bytes: bytes, filename: str, namespace: str = "") -> dict:
+def index_document(file_bytes: bytes, filename: str, namespace: str) -> dict:
     """
     Parse → Chunk → Embed → Store. Returns metadata dict with doc_id,
     chunk_count, char_count, and — for PDFs — any real tables found (see
     table_extraction.py's docstring for why structured data gets pulled
     out and routed to the CSV pipeline instead of being handled by RAG).
 
-    `namespace` should be a stable per-user/per-session identifier
-    (e.g. the caller's Streamlit session_id). It's folded into doc_id so
-    two different users' documents — even with the identical filename —
-    never collide or become queryable by each other. Defaults to "" only
-    for backward compatibility with any existing direct callers; every
-    real call site should pass a real namespace.
+    `namespace` is the signed-in user's id: whose folder the index goes to.
+    It is folded into doc_id too, so two users' copies of one file have
+    different ids.
     """
     # The same bytes indexed before in this namespace: hand back that result, its personal-data report included.
     key = _index_key(file_bytes, filename, namespace)
@@ -673,7 +651,7 @@ def index_document(file_bytes: bytes, filename: str, namespace: str = "") -> dic
     # Store — hash of namespace + content, so a changed file gets an id of its own and another user's copy a different one
     doc_id = hashlib.md5(":".join(key).encode()).hexdigest()[:16]
     report_stage("saving")
-    build_collection(doc_id, chunks, embeddings)
+    build_collection(doc_id, chunks, embeddings, namespace)
     report_stage("checking")
 
     # Structured-data detection — PDF only, best-effort. A table

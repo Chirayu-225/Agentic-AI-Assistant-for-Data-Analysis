@@ -20,7 +20,7 @@ Layers, lowest first (a package may use the ones above it in this list, never be
                                  files. Splitting it means moving the NA-token and stage-0
                                  readers into ingestion; recorded as future work.
   analysis                       question answering; uses everything below it
-  rag                            document questions; uses ingestion, llm, security
+  rag                            document questions; uses ingestion, llm, security, storage (each user's folder)
   evaluation                     measures the others; nothing imports it
   api.py                         the HTTP layer; nothing imports it
 """
@@ -44,7 +44,7 @@ ALLOWED = {
     "ingestion": {"data_cleaning", "storage"},
     "data_cleaning": {"audit", "execution", "ingestion", "llm", "security", "storage"},
     "analysis": {"audit", "data_cleaning", "execution", "ingestion", "llm", "security", "storage"},
-    "rag": {"ingestion", "llm", "security"},
+    "rag": {"ingestion", "llm", "security", "storage"},
     "evaluation": {"analysis", "data_cleaning", "execution", "ingestion", "rag"},
     "api": {"analysis", "audit", "auth", "data_cleaning", "execution", "ingestion", "llm", "rag",
             "security", "storage"},

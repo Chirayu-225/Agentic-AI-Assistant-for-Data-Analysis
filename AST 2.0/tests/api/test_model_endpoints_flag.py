@@ -16,7 +16,7 @@ os.environ["PYTHON_SERVICE_SECRET"] = "s3cret-for-tests"
 os.environ["RATE_LIMIT_ENABLED"] = "0"
 os.environ.pop("CACHE_ENABLED", None)
 
-from fastapi.testclient import TestClient
+from tests.support import signed
 import api
 from llm import llm_provider as lp
 from llm import resilience as rs
@@ -41,7 +41,7 @@ def check(label, cond, detail=""):
 
 H = {"x-service-secret": "s3cret-for-tests"}
 CSV = b"a,b\n1,2\n3,4\n"
-api.local_store.load = lambda url: CSV
+signed.files(api, lambda url: CSV)
 state = {"mode": "primary", "left": None}
 
 
@@ -61,12 +61,12 @@ def stub(result):
 
 # (endpoint, request body, api attribute to stub, stub result, budget: (low, high) seconds)
 CASES = [
-    ("/auto-analyze", {"fileUrl": "local://x", "filename": "f.csv", "sessionId": "s"}, "run_auto_analyze", {"success": True, "insights": []}, (250, 300)),
-    ("/auto-analyze/follow-up", {"fileUrl": "local://x", "filename": "f.csv", "sessionId": "s", "insights": [], "question": "q"},
+    ("/auto-analyze", {"fileUrl": "local://x", "filename": "f.csv"}, "run_auto_analyze", {"success": True, "insights": []}, (250, 300)),
+    ("/auto-analyze/follow-up", {"fileUrl": "local://x", "filename": "f.csv", "insights": [], "question": "q"},
      "answer_followup", {"success": True, "answer": "a"}, (100, 120)),
-    ("/clean/agent", {"fileUrl": "local://x", "filename": "f.csv", "sessionId": "s"}, "run_cleaning_agent", {"success": True, "defects": []}, (150, 180)),
+    ("/clean/agent", {"fileUrl": "local://x", "filename": "f.csv"}, "run_cleaning_agent", {"success": True, "defects": []}, (150, 180)),
     ("/multi-table/query", {"datasets": [{"alias": "a", "fileUrl": "local://x", "filename": "a.csv"},
-                                         {"alias": "b", "fileUrl": "local://y", "filename": "b.csv"}], "query": "q", "sessionId": "s"},
+                                         {"alias": "b", "fileUrl": "local://y", "filename": "b.csv"}], "query": "q"},
      "run_multi_table_query", {"success": True, "resultData": []}, (100, 120)),
     ("/rag/query", {"docId": "d", "filename": "n.txt", "query": "q"}, "answer_question", {"success": True, "answer": "a"}, (100, 120)),
     ("/rag/insights", {"docId": "d", "filename": "n.txt"}, "get_insights", {"success": True, "insights": "i"}, (100, 120)),
@@ -74,7 +74,7 @@ CASES = [
 
 
 def main():
-    c = TestClient(api.app)
+    c = signed.client(api, admin=True)
     for path, body, attr, result, (lo, hi) in CASES:
         setattr(api, attr, stub(result))
         state["mode"] = "primary"

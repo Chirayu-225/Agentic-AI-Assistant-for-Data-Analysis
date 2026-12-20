@@ -13,7 +13,7 @@ os.environ["PYTHON_SERVICE_SECRET"] = "s3cret-for-tests"
 for k in ("RATE_LIMIT_ENABLED", "RATE_LIMIT_MULTIPLIER", "CACHE_ENABLED"):
     os.environ.pop(k, None)
 
-from fastapi.testclient import TestClient
+from tests.support import signed
 import api
 
 os.environ["PYTHON_SERVICE_SECRET"] = "s3cret-for-tests"
@@ -47,10 +47,10 @@ def fake_load(url):
     return BAD if "bad" in url else GOOD
 
 
-api.local_store.load = fake_load
+signed.files(api, fake_load)
 api.requests.get = lambda *a, **k: (_ for _ in ()).throw(AssertionError("no network allowed"))
 
-client = TestClient(api.app)
+client = signed.client(api)
 H = {"x-service-secret": "s3cret-for-tests"}
 
 

@@ -1,26 +1,20 @@
 /**
- * lib/pythonClient.ts — the ONLY place that talks to the Python service.
+ * lib/pythonClient.ts — the analysis routes of the Python service. Server only.
+ *
+ * Every call is made for a signed-in user, who is its first argument (`who`, from requireUser()). The user's id travels in
+ * the signed token fetchAs() adds, never in a request body, so nothing the browser sends can say who is asking.
  *
  * Two env vars required (see .env.example):
- *   PYTHON_SERVICE_URL   — e.g. https://your-python-service.onrender.com
- *   PYTHON_SERVICE_SECRET — a shared secret, checked by the Python service
- *
- * WHY THE SHARED SECRET
- *   Render's free tier has no private networking between services — the
- *   Python service is reachable on the open internet the same as this
- *   Next.js app is. Without a secret, anyone who finds that URL could call
- *   your sandboxed exec endpoint directly, bypassing this app's auth/rate
- *   limiting entirely. The Python service should reject any request
- *   missing or mismatching this header — see the FastAPI wrapper's
- *   dependency for the corresponding check.
+ *   PYTHON_SERVICE_URL   — e.g. http://127.0.0.1:8000
+ *   PYTHON_SERVICE_SECRET — a shared secret, checked by the Python service: without it anyone who finds that address
+ *                          could call the service directly
  */
 
 import { NextResponse } from "next/server";
+import { fetchAs, type SignedIn } from "@/lib/auth/backend";
+import { DATABASE_DOWN, SIGNED_OUT, tooManyRequests } from "@/lib/auth/messages";
 
-const PYTHON_SERVICE_URL = process.env.PYTHON_SERVICE_URL?.replace(/\/+$/, "");
-const PYTHON_SERVICE_SECRET = process.env.PYTHON_SERVICE_SECRET;
-
-if (!PYTHON_SERVICE_URL || !PYTHON_SERVICE_SECRET) {
+if (!process.env.PYTHON_SERVICE_URL || !process.env.PYTHON_SERVICE_SECRET) {
   // Fails loudly at import time in dev rather than silently 500ing later.
   console.warn(
     "[pythonClient] PYTHON_SERVICE_URL or PYTHON_SERVICE_SECRET is not set — " +
@@ -46,7 +40,6 @@ export interface AnalyzeRequest {
   fileUrl: string; // "local://<id>" from /api/upload (or any http(s) URL) — the Python service loads the file from here
   filename: string;
   query: string;
-  sessionId: string; // per-user namespace — see the isolation work in sandbox_proxy/rag_engine
 }
 
 export interface AnalyzeResponse {
@@ -70,7 +63,6 @@ export interface AnalyzeResponse {
 export interface RagIndexRequest {
   fileUrl: string;
   filename: string;
-  sessionId: string;
 }
 
 export interface ExtractedTable {
@@ -92,7 +84,7 @@ export interface RagIndexResponse {
   word_count?: number;
   tables?: ExtractedTable[];
   piiReport?: DocumentPiiReport | null;
-  reused?: boolean; // the same file was indexed earlier in this session, so its index was used again
+  reused?: boolean; // this user indexed the same file earlier, so its index was used again
   error?: string;
 }
 
@@ -212,7 +204,6 @@ export interface PiiReport {
 export interface PiiScanRequest {
   fileUrl: string;
   filename: string;
-  sessionId?: string;
 }
 
 export interface PiiScanResponse {
@@ -285,10 +276,27 @@ export interface DataChecksResponse {
 export class RateLimitedError extends Error {
   retryAfterSeconds: number;
   constructor(retryAfterSeconds: number) {
-    super(`Too many requests. Please wait ${retryAfterSeconds}s and try again.`);
+    super(tooManyRequests(retryAfterSeconds));
     this.name = "RateLimitedError";
     this.retryAfterSeconds = retryAfterSeconds;
   }
+}
+
+/** The session ended, or saved data went away, between asking who is calling and the call itself. */
+export class NotAnsweredError extends Error {
+  constructor(message: string, readonly status: 401 | 503) {
+    super(message);
+    this.name = "NotAnsweredError";
+  }
+}
+
+/** Throws the error that fits a refusal every route of the service can give; does nothing for any other response. */
+async function throwIfRefused(res: Response): Promise<void> {
+  if (res.status === 429) throw new RateLimitedError(Number(res.headers.get("Retry-After")) || 30);
+  if (res.status !== 401 && res.status !== 503) return;
+  const { detail } = (await res.clone().json().catch(() => ({}))) as { detail?: string };
+  if (res.status === 401 && detail === SIGNED_OUT) throw new NotAnsweredError(SIGNED_OUT, 401);
+  if (res.status === 503 && detail === DATABASE_DOWN) throw new NotAnsweredError(DATABASE_DOWN, 503);
 }
 
 /** Shown when a request reaches this app without what it needs: only a stale page or a hand-made request does that. */
@@ -314,40 +322,33 @@ export function upstreamErrorResponse(err: unknown, label: string): NextResponse
       { status: 429, headers: { "Retry-After": String(err.retryAfterSeconds) } }
     );
   }
+  if (err instanceof NotAnsweredError) return NextResponse.json({ success: false, error: err.message }, { status: err.status });
   console.error(`[pythonClient] ${label}:`, err);
   return NextResponse.json({ error: `${label}. ${plainReason(err)}` }, { status: 502 });
 }
 
-async function callPythonService<TResponse>(
-  path: string,
-  body: unknown,
-  timeoutMs: number = FETCH_TIMEOUT_MS
-): Promise<TResponse> {
-  const res = await fetch(`${PYTHON_SERVICE_URL}${path}`, {
+async function post(who: SignedIn, path: string, body: unknown, timeoutMs: number): Promise<Response> {
+  const res = await fetchAs(who, path, {
     method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      "X-Service-Secret": PYTHON_SERVICE_SECRET ?? "",
-    },
+    headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
     signal: AbortSignal.timeout(timeoutMs),
   });
-
-  if (res.status === 429) {
-    // The Python service's rate limiter (rate_limiter.py) said slow down.
-    // This is a normal, expected outcome — not an outage — so it gets its
-    // own error type and a plain-language message instead of a raw
-    // "Python service error (429): {...json...}" string.
-    const retryAfter = Number(res.headers.get("Retry-After")) || 30;
-    throw new RateLimitedError(retryAfter);
-  }
-
+  await throwIfRefused(res);
   if (!res.ok) {
     const text = await res.text().catch(() => "");
     throw new Error(`Python service error (${res.status}): ${text || res.statusText}`);
   }
+  return res;
+}
 
-  return res.json() as Promise<TResponse>;
+async function callPythonService<TResponse>(
+  who: SignedIn,
+  path: string,
+  body: unknown,
+  timeoutMs: number = FETCH_TIMEOUT_MS
+): Promise<TResponse> {
+  return (await post(who, path, body, timeoutMs)).json() as Promise<TResponse>;
 }
 
 // ── File upload (replaces the Vercel Blob direct-upload step) ────────────────
@@ -373,16 +374,17 @@ export interface UploadResult {
 }
 
 export async function uploadToPython(
+  who: SignedIn,
   body: ReadableStream<Uint8Array> | Uint8Array,
   filename: string,
-  declaredSize?: string
+  { declaredSize, source }: { declaredSize?: string; source?: "document_table" } = {}
 ): Promise<UploadResult> {
-  const init: RequestInit & { duplex?: "half" } = {
+  const init: RequestInit & { duplex?: "half"; headers: Record<string, string> } = {
     method: "POST",
     headers: {
       "Content-Type": "application/octet-stream",
-      "X-Service-Secret": PYTHON_SERVICE_SECRET ?? "",
       "X-Filename": encodeURIComponent(filename),
+      ...(source ? { "X-Source": source } : {}),
       // The browser's own file.size, so the backend can reject a truncated upload.
       ...(declaredSize && /^\d+$/.test(declaredSize) ? { "X-File-Size": declaredSize } : {}),
     },
@@ -392,11 +394,8 @@ export async function uploadToPython(
   // Node's fetch requires this flag when the body is a stream.
   if (!(body instanceof Uint8Array)) init.duplex = "half";
 
-  const res = await fetch(`${PYTHON_SERVICE_URL}/upload`, init);
-
-  if (res.status === 429) {
-    throw new RateLimitedError(Number(res.headers.get("Retry-After")) || 30);
-  }
+  const res = await fetchAs(who, "/upload", init);
+  await throwIfRefused(res);
   if (!res.ok) {
     const text = await res.text().catch(() => "");
     let message = "The file could not be stored. Please try again.";
@@ -412,29 +411,29 @@ export async function uploadToPython(
   return { url: j.url, bytes: j.bytes };
 }
 
-export function analyzeCsv(req: AnalyzeRequest): Promise<AnalyzeResponse> {
-  return callPythonService<AnalyzeResponse>("/analyze", req, MODEL_TIMEOUT_MS);
+export function analyzeCsv(who: SignedIn, req: AnalyzeRequest): Promise<AnalyzeResponse> {
+  return callPythonService<AnalyzeResponse>(who, "/analyze", req, MODEL_TIMEOUT_MS);
 }
 
 // Indexing is a background job: neither call waits for it (lib/indexProgress.ts does the waiting, in the page).
-export function startIndexing(req: RagIndexRequest): Promise<IndexStart> {
-  return callPythonService<IndexStart>("/rag/index/start", req);
+export function startIndexing(who: SignedIn, req: RagIndexRequest): Promise<IndexStart> {
+  return callPythonService<IndexStart>(who, "/rag/index/start", req);
 }
 
-export function indexStatus(req: { jobId: string; sessionId: string }): Promise<IndexJobStatus> {
-  return callPythonService<IndexJobStatus>("/rag/index/status", req);
+export function indexStatus(who: SignedIn, req: { jobId: string }): Promise<IndexJobStatus> {
+  return callPythonService<IndexJobStatus>(who, "/rag/index/status", req);
 }
 
-export function scanPii(req: PiiScanRequest): Promise<PiiScanResponse> {
-  return callPythonService<PiiScanResponse>("/pii/scan", req);
+export function scanPii(who: SignedIn, req: PiiScanRequest): Promise<PiiScanResponse> {
+  return callPythonService<PiiScanResponse>(who, "/pii/scan", req);
 }
 
-export function queryDocument(req: RagQueryRequest): Promise<RagQueryResponse> {
-  return callPythonService<RagQueryResponse>("/rag/query", req, MODEL_TIMEOUT_MS);
+export function queryDocument(who: SignedIn, req: RagQueryRequest): Promise<RagQueryResponse> {
+  return callPythonService<RagQueryResponse>(who, "/rag/query", req, MODEL_TIMEOUT_MS);
 }
 
-export function getDocumentInsights(req: RagInsightsRequest): Promise<RagInsightsResponse> {
-  return callPythonService<RagInsightsResponse>("/rag/insights", req, MODEL_TIMEOUT_MS);
+export function getDocumentInsights(who: SignedIn, req: RagInsightsRequest): Promise<RagInsightsResponse> {
+  return callPythonService<RagInsightsResponse>(who, "/rag/insights", req, MODEL_TIMEOUT_MS);
 }
 
 // /profile and /clean both do real work before any LLM call: read_tabular_file()
@@ -452,14 +451,13 @@ export function getDocumentInsights(req: RagInsightsRequest): Promise<RagInsight
 // assuming a CSV-speed read.
 const FILE_READ_TIMEOUT_MS = 150_000; // large Excel workbooks can take 60s+ to parse; was 60_000
 
-export function getProfile(req: ProfileRequest): Promise<ProfileResponse> {
-  return callPythonService<ProfileResponse>("/profile", req, FILE_READ_TIMEOUT_MS);
+export function getProfile(who: SignedIn, req: ProfileRequest): Promise<ProfileResponse> {
+  return callPythonService<ProfileResponse>(who, "/profile", req, FILE_READ_TIMEOUT_MS);
 }
 
 export interface CleanAgentRequest {
   fileUrl: string;
   filename: string;
-  sessionId: string;
 }
 
 export interface DataQualityDefect {
@@ -512,8 +510,8 @@ export interface ScaleFixResponse {
   error?: string;
 }
 
-export function scaleFix(req: { fileUrl: string; filename: string; sessionId: string; columns: string[] }): Promise<ScaleFixResponse> {
-  return callPythonService<ScaleFixResponse>("/clean/scale", req, FILE_READ_TIMEOUT_MS);
+export function scaleFix(who: SignedIn, req: { fileUrl: string; filename: string; columns: string[] }): Promise<ScaleFixResponse> {
+  return callPythonService<ScaleFixResponse>(who, "/clean/scale", req, FILE_READ_TIMEOUT_MS);
 }
 
 export interface AgentRepairExample {
@@ -552,20 +550,19 @@ export interface AgentKeptChange {
   kind: "tidied" | "added";
 }
 
-export function getCleaningReport(req: CleanRequest): Promise<CleanResponse> {
+export function getCleaningReport(who: SignedIn, req: CleanRequest): Promise<CleanResponse> {
   // Same read_tabular_file() cost as /profile, same reasoning — see
   // FILE_READ_TIMEOUT_MS's comment above.
-  return callPythonService<CleanResponse>("/clean", req, FILE_READ_TIMEOUT_MS);
+  return callPythonService<CleanResponse>(who, "/clean", req, FILE_READ_TIMEOUT_MS);
 }
 
-export function getDataChecks(req: CleanRequest): Promise<DataChecksResponse> {
-  return callPythonService<DataChecksResponse>("/data-checks", req, FILE_READ_TIMEOUT_MS);
+export function getDataChecks(who: SignedIn, req: CleanRequest): Promise<DataChecksResponse> {
+  return callPythonService<DataChecksResponse>(who, "/data-checks", req, FILE_READ_TIMEOUT_MS);
 }
 
 export interface FillMissingRequest {
   fileUrl: string;
   filename: string;
-  sessionId: string;
   unknown?: boolean; // also label every text blank nothing in the file can fill with "Unknown"
   unknownColumns?: string[]; // label just these columns' text blanks "Unknown" (the user's per-column answer)
 }
@@ -600,8 +597,8 @@ export interface FillMissingResponse {
 }
 
 // Deterministic fill of the remaining blanks (no model): the column median for numbers, "Unknown" for text.
-export function fillMissing(req: FillMissingRequest): Promise<FillMissingResponse> {
-  return callPythonService<FillMissingResponse>("/clean/fill", req, FILE_READ_TIMEOUT_MS);
+export function fillMissing(who: SignedIn, req: FillMissingRequest): Promise<FillMissingResponse> {
+  return callPythonService<FillMissingResponse>(who, "/clean/fill", req, FILE_READ_TIMEOUT_MS);
 }
 
 // ── Audit trail: every change the pipeline made, row by row (audit_service.py) ──────────────────────────────────────
@@ -659,7 +656,6 @@ export interface AuditSummary {
 export interface AuditRequest {
   fileUrl: string;
   filename: string;
-  sessionId: string;
   scope?: "clean" | "agent";
   offset?: number;
   limit?: number;
@@ -689,23 +685,17 @@ export interface RemoveDuplicatesResponse {
   error?: string;
 }
 
-export function getAudit(req: AuditRequest): Promise<AuditResponse> {
-  return callPythonService<AuditResponse>("/clean/audit", req, FILE_READ_TIMEOUT_MS);
+export function getAudit(who: SignedIn, req: AuditRequest): Promise<AuditResponse> {
+  return callPythonService<AuditResponse>(who, "/clean/audit", req, FILE_READ_TIMEOUT_MS);
 }
 
-export async function getAuditCsv(req: AuditRequest): Promise<string> {
-  const res = await fetch(`${PYTHON_SERVICE_URL}/clean/audit/csv`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json", "X-Service-Secret": PYTHON_SERVICE_SECRET ?? "" },
-    body: JSON.stringify(req),
-    signal: AbortSignal.timeout(FILE_READ_TIMEOUT_MS),
-  });
-  if (!res.ok) throw new Error(`Python service error (${res.status})`);
+export async function getAuditCsv(who: SignedIn, req: AuditRequest): Promise<string> {
+  const res = await post(who, "/clean/audit/csv", req, FILE_READ_TIMEOUT_MS);
   return res.text();
 }
 
-export function removeDuplicates(req: { fileUrl: string; filename: string; sessionId: string }): Promise<RemoveDuplicatesResponse> {
-  return callPythonService<RemoveDuplicatesResponse>("/clean/duplicates", req, FILE_READ_TIMEOUT_MS);
+export function removeDuplicates(who: SignedIn, req: { fileUrl: string; filename: string }): Promise<RemoveDuplicatesResponse> {
+  return callPythonService<RemoveDuplicatesResponse>(who, "/clean/duplicates", req, FILE_READ_TIMEOUT_MS);
 }
 
 // LIVE BUG: a 5-sheet, 18MB workbook (hotel_revenue_historical_full-2.xlsx,
@@ -735,14 +725,13 @@ export function removeDuplicates(req: { fileUrl: string; filename: string; sessi
 // already 120s for exactly this class of large-file cost).
 const CLEAN_AGENT_TIMEOUT_MS = CLEAN_AGENT_MODEL_TIMEOUT_MS;
 
-export function runCleaningAgent(req: CleanAgentRequest): Promise<CleanAgentResponse> {
-  return callPythonService<CleanAgentResponse>("/clean/agent", req, CLEAN_AGENT_TIMEOUT_MS);
+export function runCleaningAgent(who: SignedIn, req: CleanAgentRequest): Promise<CleanAgentResponse> {
+  return callPythonService<CleanAgentResponse>(who, "/clean/agent", req, CLEAN_AGENT_TIMEOUT_MS);
 }
 
 export interface AutoAnalyzeRequest {
   fileUrl: string;
   filename: string;
-  sessionId: string;
 }
 
 export interface AutoAnalyzeInsight {
@@ -771,7 +760,6 @@ export interface AutoAnalyzeChart {
 export interface ChartRedoRequest {
   fileUrl: string;
   filename: string;
-  sessionId: string;
   title: string;
   spec: string;
   why?: string;
@@ -786,8 +774,8 @@ export interface ChartRedoResponse {
 }
 
 // One chart again ("Redo analysis"): the same request budget as any single model-backed request.
-export function redoChart(req: ChartRedoRequest): Promise<ChartRedoResponse> {
-  return callPythonService<ChartRedoResponse>("/auto-analyze/chart", req, MODEL_TIMEOUT_MS);
+export function redoChart(who: SignedIn, req: ChartRedoRequest): Promise<ChartRedoResponse> {
+  return callPythonService<ChartRedoResponse>(who, "/auto-analyze/chart", req, MODEL_TIMEOUT_MS);
 }
 
 export interface AutoAnalyzeResponse {
@@ -808,8 +796,8 @@ export interface AutoAnalyzeResponse {
 // single LLM call + single sandbox exec.
 const AUTO_ANALYZE_TIMEOUT_MS = AUTO_ANALYZE_MODEL_TIMEOUT_MS;
 
-export function runAutoAnalyze(req: AutoAnalyzeRequest): Promise<AutoAnalyzeResponse> {
-  return callPythonService<AutoAnalyzeResponse>("/auto-analyze", req, AUTO_ANALYZE_TIMEOUT_MS);
+export function runAutoAnalyze(who: SignedIn, req: AutoAnalyzeRequest): Promise<AutoAnalyzeResponse> {
+  return callPythonService<AutoAnalyzeResponse>(who, "/auto-analyze", req, AUTO_ANALYZE_TIMEOUT_MS);
 }
 
 export interface FollowUpQaPair {
@@ -821,7 +809,6 @@ export interface FollowUpQaPair {
 export interface FollowUpRequest {
   fileUrl: string;
   filename: string;
-  sessionId: string;
   insights: AutoAnalyzeInsight[];
   question: string;
   priorQa: FollowUpQaPair[];
@@ -854,8 +841,8 @@ export interface FollowUpResponse {
 // same reason.
 const FOLLOWUP_TIMEOUT_MS = MODEL_TIMEOUT_MS;
 
-export function askFollowUp(req: FollowUpRequest): Promise<FollowUpResponse> {
-  return callPythonService<FollowUpResponse>("/auto-analyze/follow-up", req, FOLLOWUP_TIMEOUT_MS);
+export function askFollowUp(who: SignedIn, req: FollowUpRequest): Promise<FollowUpResponse> {
+  return callPythonService<FollowUpResponse>(who, "/auto-analyze/follow-up", req, FOLLOWUP_TIMEOUT_MS);
 }
 
 export interface DatasetRef {
@@ -867,7 +854,6 @@ export interface DatasetRef {
 export interface MultiTableQueryRequest {
   datasets: DatasetRef[];
   query: string;
-  sessionId: string;
 }
 
 export interface TableRelationships {
@@ -918,16 +904,8 @@ export interface JoinExportResponse {
 }
 
 /** The raw response: a file to pass on to the browser, or JSON for a new dataset or a refusal. */
-export async function exportJoinResult(req: { resultId: string; sessionId: string; kind: "csv" | "xlsx" | "dataset" }): Promise<Response> {
-  const res = await fetch(`${PYTHON_SERVICE_URL}/multi-table/result`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json", "X-Service-Secret": PYTHON_SERVICE_SECRET ?? "" },
-    body: JSON.stringify(req),
-    signal: AbortSignal.timeout(FILE_READ_TIMEOUT_MS),
-  });
-  if (res.status === 429) throw new RateLimitedError(Number(res.headers.get("Retry-After")) || 30);
-  if (!res.ok) throw new Error(`Python service error (${res.status})`);
-  return res;
+export function exportJoinResult(who: SignedIn, req: { resultId: string; kind: "csv" | "xlsx" | "dataset" }): Promise<Response> {
+  return post(who, "/multi-table/result", req, FILE_READ_TIMEOUT_MS);
 }
 
 export interface MultiTableQueryResponse {
@@ -966,8 +944,8 @@ export interface MultiTableQueryResponse {
 // waiting for this to also 502 in the field.
 const MULTI_TABLE_TIMEOUT_MS = MODEL_TIMEOUT_MS;
 
-export function runMultiTableQuery(req: MultiTableQueryRequest): Promise<MultiTableQueryResponse> {
-  return callPythonService<MultiTableQueryResponse>("/multi-table/query", req, MULTI_TABLE_TIMEOUT_MS);
+export function runMultiTableQuery(who: SignedIn, req: MultiTableQueryRequest): Promise<MultiTableQueryResponse> {
+  return callPythonService<MultiTableQueryResponse>(who, "/multi-table/query", req, MULTI_TABLE_TIMEOUT_MS);
 }
 
 // ── Data connectors (Join SQL Analysis: Google Drive / MySQL) ────────────────
@@ -1010,24 +988,23 @@ export interface MySqlImportRequest {
   table: string;
   limit?: number;
   ssl: boolean;
-  sessionId: string;
 }
 
 const CONNECTOR_TIMEOUT_MS = 60_000;
 const DRIVE_TIMEOUT_MS = 120_000; // a folder imports several files, one after another (the backend gives up on its own at 90 s)
 
-export function importFromGoogleDrive(req: { link: string; sessionId: string }): Promise<ConnectorImportResponse> {
-  return callPythonService<ConnectorImportResponse>("/connect/google-drive", req, DRIVE_TIMEOUT_MS);
+export function importFromGoogleDrive(who: SignedIn, req: { link: string }): Promise<ConnectorImportResponse> {
+  return callPythonService<ConnectorImportResponse>(who, "/connect/google-drive", req, DRIVE_TIMEOUT_MS);
 }
 
-export function importFromMySql(req: MySqlImportRequest): Promise<ConnectorImportResponse> {
-  return callPythonService<ConnectorImportResponse>("/connect/mysql", req, CONNECTOR_TIMEOUT_MS);
+export function importFromMySql(who: SignedIn, req: MySqlImportRequest): Promise<ConnectorImportResponse> {
+  return callPythonService<ConnectorImportResponse>(who, "/connect/mysql", req, CONNECTOR_TIMEOUT_MS);
 }
 
 export interface PostgresImportRequest extends MySqlImportRequest {
   schema?: string; // optional; "schema.table" in `table` also works, default "public"
 }
 
-export function importFromPostgres(req: PostgresImportRequest): Promise<ConnectorImportResponse> {
-  return callPythonService<ConnectorImportResponse>("/connect/postgres", req, CONNECTOR_TIMEOUT_MS);
+export function importFromPostgres(who: SignedIn, req: PostgresImportRequest): Promise<ConnectorImportResponse> {
+  return callPythonService<ConnectorImportResponse>(who, "/connect/postgres", req, CONNECTOR_TIMEOUT_MS);
 }

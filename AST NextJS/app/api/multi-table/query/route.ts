@@ -6,22 +6,25 @@
  */
 
 import { NextRequest, NextResponse } from "next/server";
+import { requireUser } from "@/lib/auth/session";
 import { runMultiTableQuery, upstreamErrorResponse, INCOMPLETE_REQUEST } from "@/lib/pythonClient";
 
 export async function POST(request: NextRequest) {
+  const who = await requireUser();
+  if (who instanceof NextResponse) return who;
+
   const body = await request.json().catch(() => null);
 
   if (!body || typeof body !== "object") {
     return NextResponse.json({ error: INCOMPLETE_REQUEST }, { status: 400 });
   }
 
-  const { datasets, query, sessionId } = body as Record<string, unknown>;
+  const { datasets, query } = body as Record<string, unknown>;
 
   if (
     !Array.isArray(datasets) ||
     datasets.length < 2 ||
-    typeof query !== "string" ||
-    typeof sessionId !== "string"
+    typeof query !== "string"
   ) {
     return NextResponse.json(
       { error: INCOMPLETE_REQUEST },
@@ -30,10 +33,9 @@ export async function POST(request: NextRequest) {
   }
 
   try {
-    const result = await runMultiTableQuery({
+    const result = await runMultiTableQuery(who, {
       datasets: datasets as { alias: string; fileUrl: string; filename: string }[],
       query,
-      sessionId,
     });
     return NextResponse.json(result);
   } catch (err) {

@@ -4,24 +4,27 @@
  */
 
 import { NextRequest, NextResponse } from "next/server";
+import { requireUser } from "@/lib/auth/session";
 import { getAudit, upstreamErrorResponse, INCOMPLETE_REQUEST } from "@/lib/pythonClient";
 
 export async function POST(request: NextRequest) {
+  const who = await requireUser();
+  if (who instanceof NextResponse) return who;
+
   const body = await request.json().catch(() => null);
   if (!body || typeof body !== "object") {
     return NextResponse.json({ error: INCOMPLETE_REQUEST }, { status: 400 });
   }
   const b = body as Record<string, unknown>;
-  if (typeof b.fileUrl !== "string" || typeof b.filename !== "string" || typeof b.sessionId !== "string") {
+  if (typeof b.fileUrl !== "string" || typeof b.filename !== "string") {
     return NextResponse.json({ error: INCOMPLETE_REQUEST }, { status: 400 });
   }
   const str = (v: unknown) => (typeof v === "string" && v.length > 0 && v.length <= 200 ? v : undefined);
   const num = (v: unknown, d: number) => (typeof v === "number" && Number.isFinite(v) ? v : d);
   try {
-    const result = await getAudit({
+    const result = await getAudit(who, {
       fileUrl: b.fileUrl,
       filename: b.filename,
-      sessionId: b.sessionId,
       scope: b.scope === "agent" ? "agent" : "clean",
       offset: num(b.offset, 0),
       limit: num(b.limit, 100),

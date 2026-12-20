@@ -23,6 +23,8 @@ Run: python -m tests.rag.test_isolation
 
 import sys
 
+USER_A, USER_B = "00000000-0000-0000-0000-00000000000a", "00000000-0000-0000-0000-00000000000b"
+
 
 def test_rag_isolation():
     print("=" * 70)
@@ -30,7 +32,7 @@ def test_rag_isolation():
     print("=" * 70)
 
     try:
-        from rag.rag_engine import index_document, retrieve, get_collection, all_deps_ok
+        from rag.rag_engine import index_document, retrieve, all_deps_ok
     except ImportError as e:
         print(f"\n[SKIPPED] Could not import rag_engine ({e}).")
         return
@@ -44,8 +46,8 @@ def test_rag_isolation():
     content_a = b"User A's confidential Q3 revenue figures: $4.2M, up 12% YoY."
     content_b = b"User B's totally different content about hiking trails."
 
-    meta_a = index_document(content_a, same_filename, namespace="session_userA")
-    meta_b = index_document(content_b, same_filename, namespace="session_userB")
+    meta_a = index_document(content_a, same_filename, namespace=USER_A)
+    meta_b = index_document(content_b, same_filename, namespace=USER_B)
 
     print(f"\nUser A doc_id: {meta_a['doc_id']}")
     print(f"User B doc_id: {meta_b['doc_id']}")
@@ -56,18 +58,26 @@ def test_rag_isolation():
     print("[OK] Different doc_ids for the same filename across two users")
 
     # User A's own retrieval should return User A's content
-    chunks_a = retrieve(meta_a["doc_id"], "revenue figures", top_k=1)
+    chunks_a = retrieve(meta_a["doc_id"], "revenue figures", top_k=1, owner=USER_A)
     print(f"\nUser A retrieving from their own doc_id: {chunks_a[0][:60]!r}")
     assert "revenue" in chunks_a[0].lower() or "4.2M" in chunks_a[0], \
         "User A's own retrieval didn't return their own content!"
     print("[OK] User A gets their own content back")
 
     # User B's content must be separate — confirm via their own doc_id
-    chunks_b = retrieve(meta_b["doc_id"], "hiking trails", top_k=1)
+    chunks_b = retrieve(meta_b["doc_id"], "hiking trails", top_k=1, owner=USER_B)
     print(f"User B retrieving from their own doc_id: {chunks_b[0][:60]!r}")
     assert "hiking" in chunks_b[0].lower(), \
         "User B's own retrieval didn't return their own content!"
     print("[OK] User B gets their own content back")
+
+    for doc, user, whose in ((meta_a, USER_B, "A's"), (meta_b, USER_A, "B's")):
+        try:
+            retrieve(doc["doc_id"], "anything", top_k=1, owner=user)
+        except KeyError:
+            print(f"[OK] The other user cannot open {whose} document, even with its id")
+        else:
+            raise AssertionError(f"{whose} document was opened by the other user")
 
     print("\n[OK] Isolation confirmed: no shared doc_id, no cross-user leakage")
 

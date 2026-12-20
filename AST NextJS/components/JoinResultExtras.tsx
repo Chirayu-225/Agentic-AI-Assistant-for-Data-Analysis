@@ -4,7 +4,6 @@ import { useState } from "react";
 import type { JoinChart, JoinExportResponse } from "@/lib/pythonClient";
 import { Plot, themedLayout } from "@/components/ResultDisplay";
 import { useChartTheme } from "@/lib/theme";
-import { getOrCreateSessionId } from "@/lib/sessionId";
 import { plainError } from "@/lib/plainError";
 import type { UploadedFile } from "@/components/FileUpload";
 
@@ -52,7 +51,7 @@ export function JoinResultActions({
     const res = await fetch("/api/multi-table/result", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ resultId, kind, sessionId: getOrCreateSessionId() }),
+      body: JSON.stringify({ resultId, kind }),
     });
     const isJson = (res.headers.get("Content-Type") ?? "").includes("application/json");
     if (!res.ok || isJson) {

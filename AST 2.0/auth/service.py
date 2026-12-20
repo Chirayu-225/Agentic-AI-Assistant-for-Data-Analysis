@@ -61,6 +61,11 @@ def current_user(token: str, path: str) -> User:
     return user
 
 
+def is_user(user_id: str) -> bool:
+    with database.transaction() as conn:
+        return conn.execute("SELECT 1 FROM users WHERE id = %s", (user_id,)).fetchone() is not None
+
+
 def read_sign_in(token: str, path: str, body: bytes) -> SignInRequest:
     """Checks the token against the body before anything in the body is believed."""
     try:

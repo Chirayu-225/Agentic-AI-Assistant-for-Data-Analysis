@@ -3,22 +3,25 @@
  */
 
 import { NextRequest, NextResponse } from "next/server";
+import { requireUser } from "@/lib/auth/session";
 import { getAuditCsv, upstreamErrorResponse, INCOMPLETE_REQUEST } from "@/lib/pythonClient";
 
 export async function POST(request: NextRequest) {
+  const who = await requireUser();
+  if (who instanceof NextResponse) return who;
+
   const body = await request.json().catch(() => null);
   if (!body || typeof body !== "object") {
     return NextResponse.json({ error: INCOMPLETE_REQUEST }, { status: 400 });
   }
   const b = body as Record<string, unknown>;
-  if (typeof b.fileUrl !== "string" || typeof b.filename !== "string" || typeof b.sessionId !== "string") {
+  if (typeof b.fileUrl !== "string" || typeof b.filename !== "string") {
     return NextResponse.json({ error: INCOMPLETE_REQUEST }, { status: 400 });
   }
   try {
-    const text = await getAuditCsv({
+    const text = await getAuditCsv(who, {
       fileUrl: b.fileUrl,
       filename: b.filename,
-      sessionId: b.sessionId,
       scope: b.scope === "agent" ? "agent" : "clean",
     });
     return new NextResponse(text, {

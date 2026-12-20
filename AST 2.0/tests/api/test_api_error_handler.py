@@ -30,7 +30,7 @@ os.environ["PYTHON_SERVICE_SECRET"] = "s3cret-for-tests"
 for k in ("RATE_LIMIT_ENABLED", "RATE_LIMIT_MULTIPLIER", "CACHE_ENABLED"):
     os.environ.pop(k, None)
 
-from fastapi.testclient import TestClient
+from tests.support import signed
 
 import api
 from audit import audit_log
@@ -62,8 +62,8 @@ def leaks(text):
 
 def main():
     audit_log.reset_for_tests(); rate_limiter.limiter.reset(); cache_layer.clear_all()
-    client = TestClient(api.app, raise_server_exceptions=False)
-    api.local_store.load = lambda url: CSV
+    client = signed.client(api, admin=True, raise_server_exceptions=False)
+    signed.files(api, lambda url: CSV)
 
     # 1) /analyze: the route's own catch-all uses the helper
     def boom(*a, **k):
@@ -73,7 +73,7 @@ def main():
     buf = io.StringIO()
     with redirect_stdout(buf):
         r = client.post("/analyze", headers=H, json={"fileUrl": "local://abc", "filename": "t.csv",
-                                                       "query": "anything", "sessionId": "e1"})
+                                                       "query": "anything"})
     api.run_analysis = original
     body = r.json()
     check("/analyze: HTTP 200", r.status_code == 200, str(r.status_code))
@@ -116,8 +116,7 @@ def main():
     query_engine.llm_with_fallback = fake_llm
     cache_layer.clear_all()
     r = client.post("/analyze", headers=H, json={"fileUrl": "local://abc", "filename": "t.csv",
-                                                   "query": "which columns hold labels rather than amounts, per team",
-                                                   "sessionId": "e2e-1"})
+                                                   "query": "which columns hold labels rather than amounts, per team"})
     body = r.json()
     err = body.get("error") or ""
     check("e2e: the repair attempt ran (two model calls; the second prompt carries the first error)",

@@ -48,7 +48,8 @@ import socket
 from typing import Any
 from urllib.parse import parse_qs, unquote, urlparse
 
-from storage import local_store
+from storage import datasets, local_store
+from storage.database import DatabaseUnavailable
 
 
 class ConnectorError(Exception):
@@ -690,7 +691,7 @@ def list_folder(folder_id: str, *, http: Any = None) -> list:
     return entries
 
 
-def _import_entry(e: dict, deadline: float, http: Any) -> dict:
+def _import_entry(e: dict, deadline: float, http: Any, owner) -> dict:
     """Download one entry and store it -> {"url","filename","bytes"}. Raises ConnectorError (caught by the caller)."""
     import time
     if time.monotonic() >= deadline:
@@ -700,13 +701,13 @@ def _import_entry(e: dict, deadline: float, http: Any) -> dict:
     for kind in kinds:
         try:
             data, filename = _fetch_by_id(kind, e["id"], e["gid"], http=http, name_hint=e["name"])
-            return store(data, filename)
+            return store(data, filename, owner, "drive")
         except ConnectorError as exc:
             last = exc
     raise last or ConnectorError("That file could not be imported.")
 
 
-def import_drive_many(text: str, *, http: Any = None) -> dict:
+def import_drive_many(text: str, *, owner, http: Any = None) -> dict:
     """One link to a file or Google Sheet behaves exactly like import_drive. A folder link, or several links, import every
     CSV / Excel / Google Sheet they point to (at most max_files(); one that fails is skipped and reported, the rest still
     import). -> {"success", "url", "filename", "bytes", "files": [...], "skipped": [{"name","reason"}], "note"}."""
@@ -717,7 +718,7 @@ def import_drive_many(text: str, *, http: Any = None) -> dict:
     if not links:
         raise ConnectorError("Paste the Google Drive link to the file or folder.")
     if len(links) == 1 and folder_id_from_link(links[0]) is None:
-        return import_drive(links[0], http=http)
+        return import_drive(links[0], owner=owner, http=http)
     if len(links) > 50:
         raise ConnectorError("Too many links at once (the limit is 50).")
 
@@ -749,7 +750,7 @@ def import_drive_many(text: str, *, http: Any = None) -> dict:
     deadline = time.monotonic() + _budget_s()
     results = [None] * len(entries)
     with ThreadPoolExecutor(max_workers=min(4, max(len(entries), 1))) as pool:
-        futures = [pool.submit(_import_entry, e, deadline, http) for e in entries]
+        futures = [pool.submit(_import_entry, e, deadline, http, owner) for e in entries]
         for i, fut in enumerate(futures):
             try:
                 results[i] = fut.result()
@@ -771,37 +772,37 @@ def import_drive_many(text: str, *, http: Any = None) -> dict:
 
 
 # --------------------------------------------------------------------------- #
-# Hand-off to local_store
+# Hand-off to the user's own folder (storage/datasets.py)
 # --------------------------------------------------------------------------- #
 def short_hash(text: str) -> str:
     return hashlib.sha256(text.encode("utf-8", "replace")).hexdigest()[:10]
 
 
-def store(data: bytes, filename: str) -> dict:
+def store(data: bytes, filename: str, owner, source: str) -> dict:
+    if not data:
+        raise ConnectorError("The uploaded file is empty.")
     try:
-        url = local_store.save_bytes(data)
-    except local_store.UploadTooLarge as exc:
-        raise ConnectorError(str(exc)) from None
-    except ValueError as exc:
+        url = datasets.save(owner, data, filename, source)
+    except (local_store.UploadTooLarge, DatabaseUnavailable) as exc:
         raise ConnectorError(str(exc)) from None
     return {"success": True, "url": url, "filename": filename, "bytes": len(data)}
 
 
-def import_mysql(params: dict, *, connect: Any = None) -> dict:
+def import_mysql(params: dict, *, owner, connect: Any = None) -> dict:
     df, truncated = fetch_mysql(params, connect=connect)
     if df.empty and len(df.columns) == 0:
         raise ConnectorError("The table has no columns.")
     if df.empty:
         raise ConnectorError("The table has no rows.")
     table = validate_mysql_params(params)["table"]
-    out = store(df.to_csv(index=False).encode("utf-8"), f"{table}.csv")
+    out = store(df.to_csv(index=False).encode("utf-8"), f"{table}.csv", owner, "mysql")
     out.update(rows=int(len(df)), columns=int(len(df.columns)), truncated=truncated)
     if truncated:
         out["note"] = f"Only the first {len(df):,} rows were imported (the import limit)."
     return out
 
 
-def import_postgres(params: dict, *, connect: Any = None) -> dict:
+def import_postgres(params: dict, *, owner, connect: Any = None) -> dict:
     df, truncated, qualified = fetch_postgres(params, connect=connect)
     if df.empty and len(df.columns) == 0:
         raise ConnectorError("The table has no columns.")
@@ -809,13 +810,13 @@ def import_postgres(params: dict, *, connect: Any = None) -> dict:
         raise ConnectorError("The table has no rows.")
     schema, _, table = qualified.partition(".")
     name = table if schema == "public" else f"{schema}_{table}"
-    out = store(df.to_csv(index=False).encode("utf-8"), f"{_clean_name(name) or 'postgres_table'}.csv")
+    out = store(df.to_csv(index=False).encode("utf-8"), f"{_clean_name(name) or 'postgres_table'}.csv", owner, "postgres")
     out.update(rows=int(len(df)), columns=int(len(df.columns)), truncated=truncated)
     if truncated:
         out["note"] = f"Only the first {len(df):,} rows were imported (the import limit)."
     return out
 
 
-def import_drive(link: str, *, http: Any = None) -> dict:
+def import_drive(link: str, *, owner, http: Any = None) -> dict:
     data, filename = fetch_drive(link, http=http)
-    return store(data, filename)
+    return store(data, filename, owner, "drive")

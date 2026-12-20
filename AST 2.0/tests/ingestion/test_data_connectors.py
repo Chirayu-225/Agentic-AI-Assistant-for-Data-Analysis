@@ -6,7 +6,6 @@ fake connection. Run: python -m tests.ingestion.test_data_connectors
 """
 import io, os, sys, tempfile
 
-os.environ["LOCAL_UPLOAD_DIR"] = tempfile.mkdtemp(prefix="dc_test_")
 os.environ["AUDIT_LOG_PATH"] = os.path.join(tempfile.mkdtemp(prefix="dc_audit_"), "audit.jsonl")
 os.environ["PYTHON_SERVICE_SECRET"] = "s3cret-for-tests"
 os.environ.pop("RENDER", None); os.environ.pop("APP_ENV", None); os.environ.pop("ALLOW_PRIVATE_DB_HOSTS", None)
@@ -14,6 +13,8 @@ os.environ.pop("RENDER", None); os.environ.pop("APP_ENV", None); os.environ.pop(
 import decimal
 from ingestion import data_connectors as dc
 from storage import local_store
+from tests.support import signed
+ME = signed.user_id()
 
 FAIL = []
 def check(label, cond, detail=""):
@@ -94,8 +95,8 @@ msg = raises(dc.fetch_drive, f"https://drive.google.com/file/d/{ID}/view", http=
 check("size limit enforced while streaming", msg and "limit" in msg, msg)
 os.environ["MAX_UPLOAD_MB"] = "200"
 
-out = dc.import_drive(f"https://drive.google.com/file/d/{ID}/view", http=Http(Resp(200, CSV)))
-check("import_drive stores a local:// file", out["success"] and local_store.load(out["url"]) == CSV and out["filename"].endswith(".csv"), out)
+out = dc.import_drive(f"https://drive.google.com/file/d/{ID}/view", http=Http(Resp(200, CSV)), owner=ME)
+check("import_drive stores a local:// file", out["success"] and local_store.load(out["url"], ME) == CSV and out["filename"].endswith(".csv"), out)
 
 
 # ---- MySQL ---------------------------------------------------------------------
@@ -120,8 +121,8 @@ def connector(cols, rows, holder):
 P = dict(host="localhost", port=3306, user="reader", password="hunter2", database="shop", table="orders")
 h = []
 rows = [(1, decimal.Decimal("9.50"), b"x"), (2, None, None)]
-out = dc.import_mysql(P, connect=connector(["id", "total", "blob"], rows, h))
-csv = local_store.load(out["url"]).decode()
+out = dc.import_mysql(P, owner=ME, connect=connector(["id", "total", "blob"], rows, h))
+csv = local_store.load(out["url"], ME).decode()
 check("mysql import -> csv in local store", csv.splitlines()[0] == "id,total,blob" and out["rows"] == 2 and out["filename"] == "orders.csv", out)
 check("decimal -> float, bytes -> text", "9.5" in csv and ",x" in csv, csv)
 check("read-only session + fixed back-quoted select",
@@ -137,20 +138,20 @@ for field, val, why in [("table", "orders; DROP TABLE x", "sql in table"), ("tab
     check(f"rejected: {why}", raises(dc.validate_mysql_params, {**P, field: val}) is not None)
 
 h = []
-out = dc.import_mysql({**P, "limit": 2}, connect=connector(["id"], [(1,), (2,), (3,)], h))
+out = dc.import_mysql({**P, "limit": 2}, owner=ME, connect=connector(["id"], [(1,), (2,), (3,)], h))
 check("row cap -> truncated flag + note", out["rows"] == 2 and out["truncated"] and "first 2" in out["note"], out)
 check("cap asks the server for limit+1 only", h[0].sql[1].endswith("LIMIT 3"), h[0].sql)
 
-check("empty table refused", "no rows" in (raises(dc.import_mysql, P, connect=connector(["id"], [], [])) or ""))
+check("empty table refused", "no rows" in (raises(dc.import_mysql, P, owner=ME, connect=connector(["id"], [], [])) or ""))
 
 class MySQLError(Exception): pass
 def bad_login(**kw): raise MySQLError(1045, "Access denied for user 'reader'@'host' (using password: YES) hunter2")
-msg = raises(dc.import_mysql, P, connect=bad_login)
+msg = raises(dc.import_mysql, P, owner=ME, connect=bad_login)
 check("login error is friendly and cannot echo the password", msg == "MySQL refused the username or password." and "hunter2" not in msg, msg)
 def no_table(**kw): raise MySQLError(1146, "Table 'shop.orders' doesn't exist")
-check("missing table message", "does not exist" in (raises(dc.import_mysql, P, connect=no_table) or ""))
+check("missing table message", "does not exist" in (raises(dc.import_mysql, P, owner=ME, connect=no_table) or ""))
 def weird(**kw): raise MySQLError("secret hunter2 detail")
-msg = raises(dc.import_mysql, P, connect=weird)
+msg = raises(dc.import_mysql, P, owner=ME, connect=weird)
 check("unknown error is generic", msg and "hunter2" not in msg, msg)
 
 # hosted: private/loopback targets refused
@@ -166,15 +167,14 @@ check("local run allows localhost", raises(dc.fetch_mysql, P, connect=connector(
 # ---- API endpoints (secret, no password in audit log) ----------------------------
 import api
 api.SERVICE_SECRET = "s3cret-for-tests"  # a local .env would otherwise win over the variable above
-from fastapi.testclient import TestClient
-c = TestClient(api.app)
+c = signed.client(api)
 H = {"X-Service-Secret": "s3cret-for-tests"}
-r = c.post("/connect/mysql", json={**P, "table": "bad;name", "sessionId": "t1"}, headers=H).json()
+r = c.post("/connect/mysql", json={**P, "table": "bad;name"}, headers=H).json()
 check("endpoint: bad input -> success false + message", r["success"] is False and "table name" in r["error"], r)
 check("endpoint: needs the service secret", c.post("/connect/mysql", json=P).status_code in (401, 403))
-r = c.post("/connect/google-drive", json={"link": "https://evil.com/x", "sessionId": "t1"}, headers=H).json()
+r = c.post("/connect/google-drive", json={"link": "https://evil.com/x"}, headers=H).json()
 check("endpoint: non-google link refused", r["success"] is False, r)
-r = c.post("/connect/mysql", json={**P, "port": {"x": 1}, "sessionId": "t1"}, headers=H)
+r = c.post("/connect/mysql", json={**P, "port": {"x": 1}}, headers=H)
 check("endpoint: malformed body does not echo the password", "hunter2" not in r.text, r.text[:200])
 log = open(os.environ["AUDIT_LOG_PATH"], encoding="utf-8").read() if os.path.exists(os.environ["AUDIT_LOG_PATH"]) else ""
 check("audit log has the events but no password/host", "connect_failed" in log and "hunter2" not in log and "localhost" not in log)

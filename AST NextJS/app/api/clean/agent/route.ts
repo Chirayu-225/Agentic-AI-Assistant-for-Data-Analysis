@@ -7,21 +7,24 @@
  */
 
 import { NextRequest, NextResponse } from "next/server";
+import { requireUser } from "@/lib/auth/session";
 import { runCleaningAgent, upstreamErrorResponse, INCOMPLETE_REQUEST } from "@/lib/pythonClient";
 
 export async function POST(request: NextRequest) {
+  const who = await requireUser();
+  if (who instanceof NextResponse) return who;
+
   const body = await request.json().catch(() => null);
 
   if (!body || typeof body !== "object") {
     return NextResponse.json({ error: INCOMPLETE_REQUEST }, { status: 400 });
   }
 
-  const { fileUrl, filename, sessionId } = body as Record<string, unknown>;
+  const { fileUrl, filename } = body as Record<string, unknown>;
 
   if (
     typeof fileUrl !== "string" ||
-    typeof filename !== "string" ||
-    typeof sessionId !== "string"
+    typeof filename !== "string"
   ) {
     return NextResponse.json(
       { error: INCOMPLETE_REQUEST },
@@ -30,7 +33,7 @@ export async function POST(request: NextRequest) {
   }
 
   try {
-    const result = await runCleaningAgent({ fileUrl, filename, sessionId });
+    const result = await runCleaningAgent(who, { fileUrl, filename });
     return NextResponse.json(result);
   } catch (err) {
     return upstreamErrorResponse(err, "Cleaning agent service unavailable");

@@ -49,7 +49,8 @@ def sales_file():
 
 
 def main():
-    from storage import cache_layer
+    from storage import cache_layer, owner
+    owner.set_owner("user-a")       # nothing is cached for nobody
     from data_cleaning import cleaning
     from ingestion import file_reader
     from data_cleaning import missing_tokens as mt

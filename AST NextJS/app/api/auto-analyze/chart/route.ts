@@ -4,22 +4,25 @@
  */
 
 import { NextRequest, NextResponse } from "next/server";
+import { requireUser } from "@/lib/auth/session";
 import { redoChart, upstreamErrorResponse, INCOMPLETE_REQUEST } from "@/lib/pythonClient";
 
 export async function POST(request: NextRequest) {
+  const who = await requireUser();
+  if (who instanceof NextResponse) return who;
+
   const body = await request.json().catch(() => null);
   if (!body || typeof body !== "object") {
     return NextResponse.json({ error: INCOMPLETE_REQUEST }, { status: 400 });
   }
-  const { fileUrl, filename, sessionId, title, spec, why } = body as Record<string, unknown>;
-  if ([fileUrl, filename, sessionId, title, spec].some((v) => typeof v !== "string")) {
+  const { fileUrl, filename, title, spec, why } = body as Record<string, unknown>;
+  if ([fileUrl, filename, title, spec].some((v) => typeof v !== "string")) {
     return NextResponse.json({ error: INCOMPLETE_REQUEST }, { status: 400 });
   }
   try {
-    const result = await redoChart({
+    const result = await redoChart(who, {
       fileUrl: fileUrl as string,
       filename: filename as string,
-      sessionId: sessionId as string,
       title: title as string,
       spec: spec as string,
       why: typeof why === "string" ? why : "",

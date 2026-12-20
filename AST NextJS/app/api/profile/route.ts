@@ -4,9 +4,13 @@
  */
 
 import { NextRequest, NextResponse } from "next/server";
+import { requireUser } from "@/lib/auth/session";
 import { getProfile, upstreamErrorResponse, INCOMPLETE_REQUEST } from "@/lib/pythonClient";
 
 export async function POST(request: NextRequest) {
+  const who = await requireUser();
+  if (who instanceof NextResponse) return who;
+
   const body = await request.json().catch(() => null);
 
   if (!body || typeof body !== "object") {
@@ -23,7 +27,7 @@ export async function POST(request: NextRequest) {
   }
 
   try {
-    const result = await getProfile({ fileUrl, filename });
+    const result = await getProfile(who, { fileUrl, filename });
     return NextResponse.json(result);
   } catch (err) {
     return upstreamErrorResponse(err, "Profiling service unavailable");

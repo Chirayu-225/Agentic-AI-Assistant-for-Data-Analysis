@@ -22,7 +22,6 @@ import type {
   DataCheckCard,
 } from "@/lib/pythonClient";
 import { formatNoteItems } from "@/lib/formatNotes";
-import { getOrCreateSessionId } from "@/lib/sessionId";
 import { plainError } from "@/lib/plainError";
 
 const STEPS = [
@@ -234,7 +233,6 @@ export default function CsvAnalysisTab({ file }: { file: UploadedFile | null }) 
         body: JSON.stringify({
           fileUrl: file.url,
           filename: file.filename,
-          sessionId: getOrCreateSessionId(),
         }),
       });
       const data = (await res.json()) as CleanAgentResponse;
@@ -261,7 +259,6 @@ export default function CsvAnalysisTab({ file }: { file: UploadedFile | null }) 
         body: JSON.stringify({
           fileUrl: file.url,
           filename: file.filename,
-          sessionId: getOrCreateSessionId(),
           unknownColumns: [column],
         }),
       });
@@ -290,7 +287,6 @@ export default function CsvAnalysisTab({ file }: { file: UploadedFile | null }) 
         body: JSON.stringify({
           fileUrl: file.url,
           filename: file.filename,
-          sessionId: getOrCreateSessionId(),
           columns: [column],
         }),
       });
@@ -316,7 +312,6 @@ export default function CsvAnalysisTab({ file }: { file: UploadedFile | null }) 
         body: JSON.stringify({
           fileUrl: file.url,
           filename: file.filename,
-          sessionId: getOrCreateSessionId(),
         }),
       });
       const data = (await res.json()) as AutoAnalyzeResponse;
@@ -341,7 +336,6 @@ export default function CsvAnalysisTab({ file }: { file: UploadedFile | null }) 
           fileUrl: file.url,
           filename: file.filename,
           query,
-          sessionId: getOrCreateSessionId(),
         }),
       });
       const data = (await res.json()) as AnalyzeResponse;
@@ -470,7 +464,6 @@ export default function CsvAnalysisTab({ file }: { file: UploadedFile | null }) 
               key={agentReport ? "agent" : "clean"}
               fileUrl={file.url}
               filename={file.filename}
-              sessionId={getOrCreateSessionId()}
               scope={agentReport ? "agent" : "clean"}
               onDuplicatesRemoved={(r) => {
                 if (!r.removed) return;

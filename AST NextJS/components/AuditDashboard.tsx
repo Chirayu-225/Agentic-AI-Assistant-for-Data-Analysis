@@ -41,13 +41,11 @@ function Tile({ label, value, bad, tip }: { label: string; value: number | strin
 export default function AuditDashboard({
   fileUrl,
   filename,
-  sessionId,
   scope,
   onDuplicatesRemoved,
 }: {
   fileUrl: string;
   filename: string;
-  sessionId: string;
   scope: "clean" | "agent";
   onDuplicatesRemoved?: (result: RemoveDuplicatesResponse) => void;
 }) {
@@ -79,7 +77,6 @@ export default function AuditDashboard({
           body: JSON.stringify({
             fileUrl,
             filename,
-            sessionId,
             scope,
             offset: opts.offset,
             limit: PAGE,
@@ -106,7 +103,7 @@ export default function AuditDashboard({
         if (id === reqId.current) setLoading(false);
       }
     },
-    [fileUrl, filename, sessionId, scope, action, rule, column, q],
+    [fileUrl, filename, scope, action, rule, column, q],
   );
 
   // Open → first load. Filters → reload from page 0 (search is debounced).
@@ -128,7 +125,7 @@ export default function AuditDashboard({
       const res = await fetch("/api/clean/audit/csv", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ fileUrl, filename, sessionId, scope }),
+        body: JSON.stringify({ fileUrl, filename, scope }),
       });
       if (!res.ok) throw new Error();
       const url = URL.createObjectURL(await res.blob());
@@ -149,7 +146,7 @@ export default function AuditDashboard({
       const res = await fetch("/api/clean/duplicates", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ fileUrl, filename, sessionId }),
+        body: JSON.stringify({ fileUrl, filename }),
       });
       const data = await res.json();
       if (!res.ok || !data.success) {

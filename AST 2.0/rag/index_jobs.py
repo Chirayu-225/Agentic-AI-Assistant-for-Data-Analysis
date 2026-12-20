@@ -5,7 +5,7 @@ index_jobs.py - indexing as a background job: one short request starts it, short
     status(session_id, job_id)   -> dict | None  {"status": "running" | "done", "stage", "done", "total", "elapsed", "result"}
 
 The job runs the same code under the same 170 s limit as before (index_deadline.py); only the waiting moved out of the
-request. A job belongs to the session that started it: for any other session it does not exist. Asking to index a file
+request. A job belongs to the user who started it (session_id is the user's id): for anyone else it does not exist. Asking to index a file
 whose job is still running returns that job, so a double click or a page that loads twice does the work once. Jobs live in
 this process: after a restart an unfinished one is gone, and the page says so.
 """
