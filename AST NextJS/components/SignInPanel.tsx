@@ -2,9 +2,39 @@
 
 import { signIn } from "next-auth/react";
 import { useEffect, useState } from "react";
+import { GitHubLogo, GoogleLogo } from "@/components/landing/ProviderLogos";
 import type { SignInMessage } from "@/lib/auth/messages";
 import { plainError } from "@/lib/plainError";
 import { forgetSessionId } from "@/lib/sessionId";
+
+/** A box above the buttons for what happened: a notice for good news, an alert for trouble. */
+function Notice({ tone, children }: { tone: "info" | "problem"; children: string }) {
+  const problem = tone === "problem";
+  return (
+    <div
+      role={problem ? "alert" : "status"}
+      className={`flex items-start gap-3 rounded-md border p-3 mb-5 text-sm leading-snug ${
+        problem ? "border-danger-border bg-danger-bg/30 text-danger-soft" : "border-accent/40 bg-accent/10 text-text"
+      }`}
+    >
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"
+           className={`mt-px shrink-0 ${problem ? "" : "text-accent"}`} aria-hidden focusable="false">
+        {problem ? (
+          <>
+            <path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z" />
+            <path d="M12 9v4M12 17h.01" />
+          </>
+        ) : (
+          <>
+            <circle cx="12" cy="12" r="10" />
+            <path d="M12 16v-4M12 8h.01" />
+          </>
+        )}
+      </svg>
+      <p className="m-0">{children}</p>
+    </div>
+  );
+}
 
 export default function SignInPanel({ next, message }: { next: string; message: SignInMessage | null }) {
   const [busy, setBusy] = useState(false);
@@ -25,30 +55,30 @@ export default function SignInPanel({ next, message }: { next: string; message: 
   }
 
   const button =
-    "w-full px-4 py-2 rounded-md border border-border bg-canvas text-text font-mono text-base " +
-    "hover:border-accent hover:text-accent transition-colors disabled:opacity-40";
+    "relative w-full flex items-center justify-center px-4 py-3 rounded-md border border-border bg-canvas text-text font-mono text-base " +
+    "hover:border-accent hover:text-accent transition-colors disabled:opacity-40 " +
+    "focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent";
+  const logo = "absolute left-4 flex items-center";
   return (
-    <section className="w-full max-w-sm border border-border rounded-lg bg-panel p-6">
+    <section
+      id="sign-in"
+      aria-labelledby="sign-in-title"
+      className="w-full scroll-mt-6 rounded-xl border border-border bg-panel p-6 sm:p-8 shadow-[0_24px_60px_-24px_rgb(var(--c-accent)/0.35)]"
+    >
       <p className="font-mono text-sm text-accent tracking-widest mb-2">// SIGN IN</p>
-      <h1 className="text-2xl font-bold tracking-tight mb-1">
-        ANALYST<span className="text-accent">_</span>ASSISTANT
-      </h1>
-      <p className="text-muted text-base mb-5">Your files and answers are saved to your account and only you see them.</p>
+      <h2 id="sign-in-title" className="text-2xl font-bold tracking-tight mb-2">Sign in to continue</h2>
+      <p className="text-muted text-base mb-6">Your files and answers are saved to your account and only you see them.</p>
+      {problem ? <Notice tone="problem">{problem}</Notice> : message && <Notice tone={message.tone}>{message.text}</Notice>}
       <div className="flex flex-col gap-3">
         <button type="button" disabled={busy} onClick={() => start("google")} className={button}>
+          <span className={logo}><GoogleLogo /></span>
           Continue with Google
         </button>
         <button type="button" disabled={busy} onClick={() => start("github")} className={button}>
+          <span className={logo}><GitHubLogo /></span>
           Continue with GitHub
         </button>
       </div>
-      {problem ? (
-        <p role="alert" className="text-danger text-sm mt-4">{problem}</p>
-      ) : (
-        message && (
-          <p role="status" className={`text-sm mt-4 ${message.tone === "info" ? "text-muted" : "text-danger"}`}>{message.text}</p>
-        )
-      )}
     </section>
   );
 }

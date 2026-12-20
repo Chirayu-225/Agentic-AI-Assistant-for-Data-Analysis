@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import SignInPanel from "@/components/SignInPanel";
+import Landing from "@/components/landing/Landing";
 import { safePath } from "@/lib/auth/address";
 import { signInMessage } from "@/lib/auth/messages";
 import { whoIsThis } from "@/lib/auth/session";
@@ -18,8 +19,8 @@ export default async function SignInPage({ searchParams }: { searchParams: Promi
   const key = one(query.message) ?? (query.error ? "failed" : undefined);
   if (!key && (await whoIsThis()).state === "active") redirect(next);
   return (
-    <main className="min-h-screen flex items-center justify-center px-4">
+    <Landing>
       <SignInPanel next={next} message={signInMessage(key)} />
-    </main>
+    </Landing>
   );
 }
