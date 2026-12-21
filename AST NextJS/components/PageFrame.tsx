@@ -28,12 +28,3 @@ export default function PageFrame({ title, children }: { title: string; children
     </main>
   );
 }
-
-export function ComingSoon({ text }: { text: string }) {
-  return (
-    <section className="border border-border rounded-lg bg-panel p-6">
-      <p className="font-mono text-sm text-muted tracking-widest mb-2">COMING SOON</p>
-      <p className="text-text text-base">{text}</p>
-    </section>
-  );
-}
