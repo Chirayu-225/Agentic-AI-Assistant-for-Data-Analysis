@@ -71,6 +71,7 @@ export interface AnalyzeResponse {
 export interface RagIndexRequest {
   fileUrl: string;
   filename: string;
+  again?: boolean; // index it again although it is indexed: a new index and a new personal-data scan
 }
 
 export interface ExtractedTable {
@@ -93,6 +94,8 @@ export interface RagIndexResponse {
   tables?: ExtractedTable[];
   piiReport?: DocumentPiiReport | null;
   reused?: boolean; // this user indexed the same file earlier, so its index was used again
+  documentId?: string; // the kept document (storage/documents.py); also on a failure, so it can be indexed again
+  canIndexAgain?: boolean; // indexing failed or was interrupted: the page offers to index it again
   error?: string;
 }
 
@@ -104,7 +107,9 @@ export interface IndexStart {
 
 /** One answer about an indexing job (rag/index_jobs.py). */
 export interface IndexJobStatus {
-  status?: "running" | "done" | "lost";
+  status?: "running" | "done" | "lost" | "interrupted"; // interrupted: the backend stopped while it ran
+  documentId?: string;
+  canIndexAgain?: boolean;
   stage?: string;
   done?: number; // passages embedded so far, and of how many
   total?: number;
@@ -1027,17 +1032,57 @@ export function openDataset(who: SignedIn, id: string): Promise<OpenDatasetRespo
   return callPythonService<OpenDatasetResponse>(who, `${datasetPath(id)}/open`, {}, FILE_READ_TIMEOUT_MS);
 }
 
+// ── Documents (storage/documents.py) ─────────────────────────────────────────
+export interface StoredDocument {
+  id: string;
+  name: string;
+  fileType: string;
+  status: "indexing" | "ready" | "failed" | "interrupted";
+  passages: number | null;
+  personalData: "none" | "medium" | "high" | null; // null: no report could be made
+  tables: number;
+  createdAt: string;
+  indexedAt: string | null;
+}
+
+export interface DocumentListResponse {
+  success: boolean;
+  documents?: StoredDocument[];
+  total?: number;
+  error?: string;
+}
+
+/** Opening a kept document: what indexing answers with, from its record and its index on disk, without indexing again. */
+export interface OpenDocumentResponse extends RagIndexResponse {
+  fileUrl?: string;
+  status?: string;
+}
+
+const documentPath = (id: string) => `/documents/${idOrNone(id)}`;
+
+export async function listDocuments(who: SignedIn, search: string): Promise<DocumentListResponse> {
+  return (await send(who, "GET", `/documents?${new URLSearchParams({ search })}`, null, FETCH_TIMEOUT_MS)).json();
+}
+
+export async function getDocument(who: SignedIn, id: string): Promise<Record<string, unknown>> {
+  return (await send(who, "GET", documentPath(id), null, FETCH_TIMEOUT_MS)).json();
+}
+
+export function openDocument(who: SignedIn, id: string): Promise<OpenDocumentResponse> {
+  return callPythonService<OpenDocumentResponse>(who, `${documentPath(id)}/open`, {}, FILE_READ_TIMEOUT_MS);
+}
+
 // ── History (storage/saved.py) ───────────────────────────────────────────────
 export interface SavedItemRow {
   id: string;
   type: "answer" | "result"; // which address opens it: /history or /results
-  kind: "question" | "follow_up" | "auto_analyze" | "join";
+  kind: "question" | "follow_up" | "auto_analyze" | "join" | "document_question" | "document_insights";
   title: string;
   status: "cross_checked" | "not_checked" | "not_answered" | "beta" | "findings";
   findings?: number; // with status "findings": how many there are, and how many were verified
   verified?: number;
-  datasets: string[];
-  versionNo: number | null; // null when several datasets were used
+  datasets: string[]; // for an answer about a document: the document's name
+  versionNo: number | null; // null when several datasets, or a document, were used
   savedAt: string;
 }
 
@@ -1061,8 +1106,20 @@ export interface SavedSource {
   changed: boolean;
 }
 
+/** The document a saved answer was about, and whether its index is the same one now. */
+export interface SavedDocument {
+  id: string;
+  name: string;
+  url: string;
+  indexedAt: string | null;
+  currentIndexedAt: string | null;
+  ready: boolean;
+  changed: boolean; // indexed again since, or not ready to be asked now
+}
+
 export interface SavedItemResponse {
   success: boolean;
+  document?: SavedDocument;
   item?: SavedItemRow;
   question?: string;
   response?: Record<string, unknown>; // the answer as it was: the shape depends on item.kind

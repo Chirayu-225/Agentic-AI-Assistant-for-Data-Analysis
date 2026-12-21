@@ -175,6 +175,8 @@ def main():
         srv.responder = None
 
     client = signed.client(api, admin=True)
+    doc = signed.document("asha", "n.txt")          # questions are asked about a document of one's own
+    CASES[:] = [(name, path, {**body, "docId": doc} if "docId" in body else body) for name, path, body in CASES]
     good = lambda prompt: fp.ok(model_reply(prompt))
 
     print("\n== every feature is answered by the backup ==")

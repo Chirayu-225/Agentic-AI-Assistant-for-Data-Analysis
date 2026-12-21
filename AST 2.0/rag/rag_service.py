@@ -35,7 +35,7 @@ def _failed(what: str, exc: Exception) -> dict:
     return {"success": False, "error": f"{what}. Please try again."}
 
 
-def index_document(file_bytes: bytes, filename: str, session_id: str) -> dict:
+def index_document(file_bytes: bytes, filename: str, session_id: str, doc_id: str | None = None) -> dict:
     """
     Parse -> chunk -> embed -> store, in the folder of the user whose id
     arrives as session_id (see rag_engine.py's PER-USER ISOLATION note).
@@ -49,7 +49,7 @@ def index_document(file_bytes: bytes, filename: str, session_id: str) -> dict:
                 "error": "Document questions are not set up on this server.",
             }
 
-        meta = _index_document(file_bytes, filename, namespace=session_id)
+        meta = _index_document(file_bytes, filename, namespace=session_id, doc_id=doc_id)
         return {"success": True, **meta}
     except ValueError as e:
         # Empty/unreadable document, unsupported file type — user-facing,
@@ -57,6 +57,16 @@ def index_document(file_bytes: bytes, filename: str, session_id: str) -> dict:
         return {"success": False, "error": str(e)}
     except Exception as e:
         return _failed("This document could not be indexed", e)
+
+
+def has_index(doc_id: str, session_id: str) -> bool:
+    """Whether this user's folder holds the index of this document. False when the index cannot be read at all."""
+    try:
+        from rag.rag_engine import has_index as _has_index
+        return _has_index(doc_id, session_id)
+    except Exception as e:
+        print(f"[rag] an index could not be looked up: {type(e).__name__}", flush=True)
+        return False
 
 
 def answer_question(doc_id: str, query: str, doc_name: str, session_id: str) -> dict:

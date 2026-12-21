@@ -8,7 +8,7 @@ import CsvAnalysisTab from "@/components/CsvAnalysisTab";
 import DocumentIntelligenceTab from "@/components/DocumentIntelligenceTab";
 import MultiTableTab from "@/components/MultiTableTab";
 import type { UploadedFile } from "@/components/FileUpload";
-import { useOpenFile, type JoinFile } from "@/components/OpenFile";
+import { useOpenFile, type JoinFile, type OpenedDocument } from "@/components/OpenFile";
 
 type Tab = "csv" | "document" | "multi";
 
@@ -20,7 +20,7 @@ export default function Workspace() {
   const visible = usePathname() === "/";
   const [tab, setTab] = useState<Tab>("csv");
   const [csvFile, setCsvFile] = useState<UploadedFile | null>(null);
-  const [docFile, setDocFile] = useState<UploadedFile | null>(null);
+  const [docFile, setDocFile] = useState<UploadedFile | OpenedDocument | null>(null);
 
   const [joinPreset, setJoinPreset] = useState<{ files: JoinFile[]; question?: string } | null>(null);
 
@@ -31,6 +31,9 @@ export default function Workspace() {
     if (opening.to === "join") {
       setJoinPreset({ files: opening.files, question: opening.question });
       setTab("multi");
+    } else if (opening.to === "document") {
+      setDocFile({ ...opening.file, question: opening.question });
+      setTab("document");
     } else {
       setCsvFile({ ...opening.file, question: opening.question });
       setTab("csv");

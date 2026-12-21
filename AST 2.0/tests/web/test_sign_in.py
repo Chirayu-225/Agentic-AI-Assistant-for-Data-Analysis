@@ -297,9 +297,21 @@ def main():
         asked = b.post("/api/analyze", json={**mine, "query": "What is the dataset about?"}).json()
         saved = f"/api/history/{asked['saved']['id']}"
         history, opened_before = b.get("/api/history").json(), b.get(saved).json()
+        check("no documents yet: an empty list", b.get("/api/documents").json() == {"success": True, "documents": [], "total": 0})
+        with db.connect("ast_owner") as c:        # a document indexed earlier: its record, as indexing leaves it
+            doc = str(c.execute("INSERT INTO documents (user_id, name, file_sha256, file_type, status, chunk_count, pii_report, indexed_at) "
+                                "SELECT user_id, 'report.pdf', repeat('a', 64), 'pdf', 'ready', 249, '{\"risk\": \"high\"}', now() FROM datasets "
+                                "WHERE name = 'repeats.csv' RETURNING id").fetchone()[0])
+        documents_before = b.get("/api/documents").json()
+        check("... then the document, with its passages and personal data", [(d["name"], d["passages"], d["personalData"], d["status"]) for d in documents_before["documents"]]
+              == [("report.pdf", 249, "high", "ready")], documents_before)
         check("an answer is in the history", history["total"] == 2 and history["items"][0]["title"] == "What is the dataset about?" and opened_before["response"]["description"] == asked["description"], history)
         site.restart()
         check("after both servers were started again: still signed in, and the same list", b.signed_in and listed(b) == before, listed(b))
+        check("the documents after the restart: the same list", b.get("/api/documents").json() == documents_before, b.get("/api/documents").text[:300])
+        r = b.post(f"/api/documents/{doc}/open").json()
+        check("... and one whose index is gone says so, and offers to index it again", r["success"] is False and r["canIndexAgain"] is True and "Index it again" in r["error"], r)
+        check("My datasets has a part for documents", "// DOCUMENTS" in b.get("/datasets").text)
         check("the history after the restart: the same list, and the answer opens as it was", b.get("/api/history").json() == history and b.get(saved).json() == opened_before, b.get(saved).text[:300])
         r = b.post(f"/api/datasets/{row['id']}/open").json()
         check("open loads it without an upload", r.get("success") and r["url"] == up and r["filename"] == "repeats.csv" and r["versionNo"] == 2, r)
@@ -315,6 +327,10 @@ def main():
             two = [ben.send(m, f"/api/datasets/{i}{tail}", json=body) for i in (row["id"], none)]
             check(f"somebody else's dataset, {m} {tail or 'itself'}: the same answer as for one that never was", two[0].text == two[1].text and two[0].json()["success"] is False, two[0].text)
         check("... and his list does not have it", listed(ben) == {"success": True, "datasets": [], "total": 0}, listed(ben))
+        for m, tail in (("GET", ""), ("POST", "/open")):
+            two = [ben.send(m, f"/api/documents/{i}{tail}") for i in (doc, none)]
+            check(f"somebody else's document, {m} {tail or 'itself'}: the same answer as for one that never was", two[0].text == two[1].text and two[0].json()["success"] is False, two[0].text)
+        check("... and his document list is empty", ben.get("/api/documents?search=report").json() == {"success": True, "documents": [], "total": 0})
         check("an address made to lead elsewhere finds nothing", b.get("/api/datasets/..%2Fme").json().get("success") is False)
 
         check("... its page opens too", b.get(f"/history/answer/{asked['saved']['id']}").status_code == 200 and b.get("/history/other/x").status_code == 404)

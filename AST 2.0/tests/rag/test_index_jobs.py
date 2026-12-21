@@ -56,6 +56,7 @@ const done = { success: true, status: "done", stage: "checking", elapsed: 4, res
   hiccup: await play([run("reading"), "down", { error: "busy" }, run("saving"), done]),
   dead: await play([run("reading"), "down"]),
   lost: await play([{ success: false, status: "lost", error: "Indexing was interrupted." }]),
+  interrupted: await play([run("reading"), { success: false, status: "interrupted", documentId: "d1", canIndexAgain: true, error: "Index it again." }]),
   refused: await play([], { start: { success: false, error: "gone" } }),
   endless: await play([run("embedding")]),
   moved: await play([run("reading")], { stopAfter: 2 }),
@@ -76,7 +77,7 @@ def main():
     from rag import index_deadline, index_jobs, rag_engine as engine
     from security import rate_limiter
     api.SERVICE_SECRET = "s3cret-for-tests"
-    signed.files(api, lambda url: TEXT)
+    signed.files(api, lambda url: TEXT if url == "local://x" else TEXT + url.encode())     # another address, another file
     gate = threading.Event()
 
     class Model:
@@ -128,16 +129,18 @@ def main():
 
     print("\n== when it goes wrong ==")
     real, limit = api.index_document, index_deadline.INDEX_DEADLINE_S
-    api.index_document = lambda *a: 1 / 0
-    st = wait_for(post("/rag/index/start", {**body, "filename": "bad.txt"}).json()["jobId"], lambda s: s["status"] == "done")
+    api.index_document = lambda *a, **k: 1 / 0
+    st = wait_for(post("/rag/index/start", {"fileUrl": "local://bad", "filename": "bad.txt"}).json()["jobId"], lambda s: s["status"] == "done")
     check("a failure is a plain message", st["result"]["success"] is False and st["result"]["error"].startswith("Something went wrong"), st)
-    api.index_document, index_deadline.INDEX_DEADLINE_S = (lambda *a: time.sleep(3)), 0.3
-    st = wait_for(post("/rag/index/start", {**body, "filename": "slow.txt"}).json()["jobId"], lambda s: s["status"] == "done", 2)
-    check("the time limit still ends it, with the same message", st.get("result") == {"success": False, "error": index_deadline.TOO_SLOW_MESSAGE}, st)
+    api.index_document, index_deadline.INDEX_DEADLINE_S = (lambda *a, **k: time.sleep(3)), 0.3
+    st = wait_for(post("/rag/index/start", {"fileUrl": "local://slow", "filename": "slow.txt"}).json()["jobId"], lambda s: s["status"] == "done", 2)
+    check("the time limit still ends it, with the same message", {k: v for k, v in (st.get("result") or {}).items() if k not in ("documentId", "canIndexAgain")}
+          == {"success": False, "error": index_deadline.TOO_SLOW_MESSAGE} and st["result"]["canIndexAgain"] is True, st)
     api.index_document, index_deadline.INDEX_DEADLINE_S = real, limit
     index_jobs._clock = lambda: time.monotonic() + index_jobs.KEEP_SECONDS + 1
     index_jobs.start("s9", "k", lambda on_stage: {"success": True})
-    check("finished jobs are forgotten after a while", ask(job)["status"] == "lost")
+    check("finished jobs are forgotten after a while: then the document's record answers, with the same result",
+          ask(job)["status"] == "done" and {k: v for k, v in ask(job)["result"].items() if k != "reused"} == result, ask(job))
     index_jobs._clock = time.monotonic
 
     print("\n== limits and records ==")
@@ -163,6 +166,8 @@ def main():
             check("a short hiccup does not lose the job", o["hiccup"]["result"]["success"] is True, o["hiccup"])
             check("a dead connection ends in a plain message", "connection was lost" in o["dead"]["result"]["error"] and o["dead"]["polls"] == 6, o["dead"])
             check("a job lost in a restart says so", o["lost"]["result"]["error"] == "Indexing was interrupted.", o["lost"])
+            check("a job interrupted by a restart: its sentence, its document and a way to index it again", o["interrupted"]["result"]
+                  == {"success": False, "error": "Index it again.", "documentId": "d1", "canIndexAgain": True}, o["interrupted"])
             check("a refused start shows its reason", o["refused"]["result"]["error"] == "gone" and o["refused"]["polls"] == 0, o["refused"])
             check("it never waits for ever", o["endless"]["result"]["error"] == index_deadline.TOO_SLOW_MESSAGE and o["endless"]["polls"] == 180, o["endless"]["polls"])
             check("choosing another file stops the asking", o["moved"]["result"] is None and o["moved"]["polls"] == 2, o["moved"])

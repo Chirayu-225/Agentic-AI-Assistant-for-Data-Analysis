@@ -10,6 +10,7 @@ import { StatusLabel } from "@/components/HistoryList";
 import JoinResult from "@/components/JoinResult";
 import MiniMarkdown from "@/components/MiniMarkdown";
 import { useOpenFile } from "@/components/OpenFile";
+import RagResultDisplay from "@/components/RagResultDisplay";
 import ResultDisplay from "@/components/ResultDisplay";
 import { plainError } from "@/lib/plainError";
 import type {
@@ -18,6 +19,9 @@ import type {
   FollowUpQaPair,
   FollowUpResponse,
   MultiTableQueryResponse,
+  RagQueryResponse,
+  RagInsightsResponse,
+  SavedDocument,
   SavedItemResponse,
   SavedItemRow,
   SavedSource,
@@ -25,9 +29,12 @@ import type {
 
 const day = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric" });
 
-/** "Saved 20 Dec 2026, version 2"; with several datasets, the version of each. */
-export function savedLabel(item: SavedItemRow, sources: SavedSource[]): string {
+const isDocument = (item: SavedItemRow) => item.kind === "document_question" || item.kind === "document_insights";
+
+/** "Saved 20 Dec 2026, version 2"; with several datasets, the version of each; for a document, its name. */
+export function savedLabel(item: SavedItemRow, sources: SavedSource[], document?: SavedDocument): string {
   const on = `Saved ${day.format(new Date(item.savedAt))}`;
+  if (document) return `${on} · ${document.name}`;
   return sources.length === 1 ? `${on}, version ${sources[0].versionNo}` : `${on} · ${sources.map((s) => `${s.name} version ${s.versionNo}`).join(", ")}`;
 }
 
@@ -46,6 +53,23 @@ export function VersionChanged({ sources, again, onAgain }: { sources: SavedSour
       </div>
       <button type="button" onClick={onAgain} className="px-4 py-2 rounded-md border border-accent/60 text-accent font-mono text-sm">
         {again}
+      </button>
+    </div>
+  );
+}
+
+/** Says that the document was indexed again since the answer, or cannot be asked now, and offers to ask again. */
+export function DocumentChanged({ document, onAgain }: { document?: SavedDocument; onAgain: () => void }) {
+  if (!document?.changed) return null;
+  return (
+    <div role="status" className="border border-warn-border bg-warn-bg/20 rounded-lg p-4 flex flex-col items-start gap-3">
+      <p className="text-text text-base">
+        {document.ready
+          ? `${document.name} was indexed again since this answer, so its passages may be different now.`
+          : `${document.name} cannot be asked about right now: its last indexing did not finish. Open it to index it again.`}
+      </p>
+      <button type="button" onClick={onAgain} className="px-4 py-2 rounded-md border border-accent/60 text-accent font-mono text-sm">
+        {document.ready ? "Ask again on the current index" : "Open the document"}
       </button>
     </div>
   );
@@ -73,6 +97,24 @@ export function SavedAnswer({
         filename={source?.name ?? report.filename ?? ""}
         saved={{ reportId: item.id, followUps: report.followUps ?? [], redosUsed: redosUsed ?? {}, closed: !source || source.changed }}
       />
+    );
+  }
+  if (isDocument(item)) {
+    const answer = response as unknown as RagQueryResponse & RagInsightsResponse;
+    return (
+      <div className="flex flex-col gap-3">
+        <p className="font-mono text-[13px] text-muted">
+          <span className="text-xs tracking-widest border border-border rounded px-1 py-px mr-2">BETA</span>
+          Answers about documents are not cross-checked.
+        </p>
+        <RagResultDisplay
+          kind={item.kind === "document_insights" ? "insights" : "answer"}
+          text={item.kind === "document_insights" ? answer.insights : answer.answer}
+          sources={answer.sources}
+          fallbackUsed={answer.llmFallbackUsed}
+          figureCheck={answer.figureCheck}
+        />
+      </div>
     );
   }
   if (item.kind === "join") {
@@ -123,6 +165,13 @@ export default function SavedItem({ type, id }: { type: "answer" | "result"; id:
   const sources = data?.sources ?? [];
 
   function askAgain() {
+    if (item && data?.document) {
+      const d = data.document;
+      const question = item.kind === "document_question" ? data.question : undefined;
+      open({ to: "document", file: { url: d.url, filename: d.name, documentId: d.id }, question });
+      router.push("/");
+      return;
+    }
     if (!item || sources.length === 0) return;
     if (item.kind === "join") {
       open({ to: "join", files: sources.map((s) => ({ url: s.url, filename: s.name, alias: s.alias })), question: data?.question ?? "" });
@@ -152,13 +201,14 @@ export default function SavedItem({ type, id }: { type: "answer" | "result"; id:
               {data.question ?? item.title}
             </p>
             <p className="font-mono text-sm text-muted mt-2">
-              {savedLabel(item, sources)}
+              {savedLabel(item, sources, data.document)}
               {sources.length === 1 && ` · ${sources[0].name}`}
             </p>
             <p className="mt-2">
               <StatusLabel item={item} />
             </p>
           </div>
+          <DocumentChanged document={data.document} onAgain={askAgain} />
           <VersionChanged
             sources={sources}
             again={item.kind === "auto_analyze" ? "Open the dataset to run Auto-Analyze again" : "Ask again on the current version"}

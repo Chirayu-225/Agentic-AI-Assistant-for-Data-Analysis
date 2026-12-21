@@ -68,14 +68,16 @@ CASES = [
     ("/multi-table/query", {"datasets": [{"alias": "a", "fileUrl": "local://x", "filename": "a.csv"},
                                          {"alias": "b", "fileUrl": "local://y", "filename": "b.csv"}], "query": "q"},
      "run_multi_table_query", {"success": True, "resultData": []}, (100, 120)),
-    ("/rag/query", {"docId": "d", "filename": "n.txt", "query": "q"}, "answer_question", {"success": True, "answer": "a"}, (100, 120)),
-    ("/rag/insights", {"docId": "d", "filename": "n.txt"}, "get_insights", {"success": True, "insights": "i"}, (100, 120)),
+    ("/rag/query", {"docId": "DOC", "filename": "n.txt", "query": "q"}, "answer_question", {"success": True, "answer": "a"}, (100, 120)),
+    ("/rag/insights", {"docId": "DOC", "filename": "n.txt"}, "get_insights", {"success": True, "insights": "i"}, (100, 120)),
 ]
 
 
 def main():
     c = signed.client(api, admin=True)
+    doc = signed.document()         # questions are asked about a document of one's own
     for path, body, attr, result, (lo, hi) in CASES:
+        body = {k: doc if v == "DOC" else v for k, v in body.items()}
         setattr(api, attr, stub(result))
         state["mode"] = "primary"
         r = c.post(path, json=body, headers=H).json()

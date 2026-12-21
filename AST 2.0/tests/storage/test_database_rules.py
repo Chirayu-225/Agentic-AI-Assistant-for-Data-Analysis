@@ -122,7 +122,10 @@ def rights(db, a):
             ("users", "display_name"), ("users", "erasing"), ("identities", "email"), ("identities", "verified_emails"),
             ("sessions", "last_seen"), ("sessions", "ended_at"), ("datasets", "name"), ("datasets", "current_version_id"),
             ("results", "title"), ("results", "response"), ("results", "redo_counts"), ("documents", "name"), ("documents", "status"),
-            ("documents", "chunk_count"), ("documents", "pii_report"), ("documents", "tables"), ("usage_daily", "calls")}, sorted(updatable))
+            ("documents", "chunk_count"), ("documents", "pii_report"), ("documents", "tables"), ("usage_daily", "calls"),
+            # 0005: an indexing job's start and end, and what the finished index holds
+            ("documents", "started_at"), ("documents", "indexed_at"), ("documents", "word_count"), ("documents", "char_count"), ("documents", "error")},
+              sorted(updatable))
         check("USAGE on the schema, no CREATE", c.execute("SELECT has_schema_privilege('ast_app', 'public', 'USAGE'), "
                                                           "has_schema_privilege('ast_app', 'public', 'CREATE')").fetchone() == (True, False))
         check("nobody else has any right", c.execute("SELECT count(*) FROM information_schema.role_table_grants WHERE grantee = 'PUBLIC' "

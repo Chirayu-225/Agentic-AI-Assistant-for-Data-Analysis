@@ -12,12 +12,12 @@ export async function POST(request: NextRequest) {
   if (who instanceof NextResponse) return who;
 
   const body = (await request.json().catch(() => null)) as Record<string, unknown> | null;
-  const { fileUrl, filename } = body ?? {};
+  const { fileUrl, filename, again } = body ?? {};
   if (typeof fileUrl !== "string" || typeof filename !== "string") {
     return NextResponse.json({ error: INCOMPLETE_REQUEST }, { status: 400 });
   }
   try {
-    return NextResponse.json(await startIndexing(who, { fileUrl, filename }));
+    return NextResponse.json(await startIndexing(who, { fileUrl, filename, again: again === true }));
   } catch (err) {
     return upstreamErrorResponse(err, "Indexing service unavailable");
   }

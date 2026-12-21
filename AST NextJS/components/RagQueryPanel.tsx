@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 const EXAMPLE_QUERIES = [
   "What is this document about?",
@@ -13,12 +13,17 @@ export default function RagQueryPanel({
   disabled,
   onSubmit,
   onGetInsights,
+  suggestion,
 }: {
   disabled: boolean;
   onSubmit: (query: string) => void;
   onGetInsights: () => void;
+  suggestion?: string; // from the History page: put into the box, not asked by itself
 }) {
   const [query, setQuery] = useState("");
+  useEffect(() => {
+    if (suggestion) setQuery(suggestion);
+  }, [suggestion]);
 
   function handleSubmit(e: React.FormEvent) {
     e.preventDefault();

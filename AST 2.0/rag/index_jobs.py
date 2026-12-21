@@ -1,13 +1,15 @@
 """
 index_jobs.py - indexing as a background job: one short request starts it, short requests ask how it is going.
 
-    start(session_id, key, work) -> job id       work(on_stage) -> the result dict; runs on its own thread
+    start(session_id, key, work[, job_id]) -> job id     work(on_stage) -> the result dict; runs on its own thread
     status(session_id, job_id)   -> dict | None  {"status": "running" | "done", "stage", "done", "total", "elapsed", "result"}
+    running(session_id, job_id)  -> bool
 
 The job runs the same code under the same 170 s limit as before (index_deadline.py); only the waiting moved out of the
 request. A job belongs to the user who started it (session_id is the user's id): for anyone else it does not exist. Asking to index a file
 whose job is still running returns that job, so a double click or a page that loads twice does the work once. Jobs live in
-this process: after a restart an unfinished one is gone, and the page says so.
+this process. The API gives each job the id of its document (storage/documents.py), whose row in the database outlives a
+restart: a job that was running then is marked interrupted there, and the page says so.
 """
 from __future__ import annotations
 
@@ -22,8 +24,8 @@ _clock = time.monotonic
 
 
 class _Job:
-    def __init__(self, session_id: str, key: str):
-        self.id, self.session_id, self.key = uuid.uuid4().hex, session_id, key
+    def __init__(self, session_id: str, key: str, job_id: Optional[str] = None):
+        self.id, self.session_id, self.key = job_id or uuid.uuid4().hex, session_id, key
         self.started, self.finished = _clock(), None
         self.stage, self.done, self.total = "reading", None, None
         self.result: Optional[dict] = None
@@ -33,7 +35,7 @@ _jobs: dict[str, _Job] = {}
 _lock = threading.Lock()
 
 
-def start(session_id: str, key: str, work: Callable[[Callable], dict]) -> str:
+def start(session_id: str, key: str, work: Callable[[Callable], dict], job_id: Optional[str] = None) -> str:
     with _lock:
         now = _clock()
         for job_id in [i for i, j in _jobs.items() if j.finished is not None and now - j.finished > KEEP_SECONDS]:
@@ -41,7 +43,7 @@ def start(session_id: str, key: str, work: Callable[[Callable], dict]) -> str:
         for job in _jobs.values():
             if job.session_id == session_id and job.key == key and job.finished is None:
                 return job.id
-        job = _Job(session_id, key)
+        job = _Job(session_id, key, job_id)
         _jobs[job.id] = job
 
     def on_stage(stage: str, done: Optional[int] = None, total: Optional[int] = None) -> None:
@@ -61,6 +63,12 @@ def start(session_id: str, key: str, work: Callable[[Callable], dict]) -> str:
     context = contextvars.copy_context()      # keeps the request id on audit records written by the job
     threading.Thread(target=context.run, args=(run,), name="rag-index-job", daemon=True).start()
     return job.id
+
+
+def running(session_id: str, job_id: str) -> bool:
+    with _lock:
+        job = _jobs.get(job_id)
+        return job is not None and job.session_id == session_id and job.finished is None
 
 
 def status(session_id: str, job_id: str) -> Optional[dict]:

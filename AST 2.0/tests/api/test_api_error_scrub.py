@@ -71,11 +71,12 @@ def main():
     signed.files(api, lambda url: CSV)
 
     fail_result = lambda *a, **k: {"success": False, "error": TRACEBACK}
+    doc = signed.document()         # questions are asked about a document of one's own
     cases = [
         ("analyze", "run_analysis", "/analyze", {**FILE, "query": "q"}),
         ("rag/index", "index_document", "/rag/index", {**FILE}),
-        ("rag/query", "answer_question", "/rag/query", {"docId": "d", "filename": "t.csv", "query": "q"}),
-        ("rag/insights", "get_insights", "/rag/insights", {"docId": "d", "filename": "t.csv"}),
+        ("rag/query", "answer_question", "/rag/query", {"docId": doc, "filename": "t.csv", "query": "q"}),
+        ("rag/insights", "get_insights", "/rag/insights", {"docId": doc, "filename": "t.csv"}),
         ("profile", "get_profile", "/profile", FILE),
         ("clean", "get_cleaning_report", "/clean", FILE),
         ("data-checks", "_data_checks_response", "/data-checks", FILE),

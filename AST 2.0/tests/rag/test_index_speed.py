@@ -195,18 +195,19 @@ def main():
     body = {"fileUrl": "local://x", "filename": "a.txt"}
     headers = {"x-service-secret": SECRET}
     client = signed.client(api)
-    api.index_document = lambda *a: time.sleep(3) or {"success": True}
+    api.index_document = lambda *a, **k: time.sleep(3) or {"success": True}
     idl.INDEX_DEADLINE_S = 0.5
     with contextlib.redirect_stdout(io.StringIO()):
         started = time.time()
         out = client.post("/rag/index", json=body, headers=headers).json()
     check("indexing past the limit returns the plain message",
-          out == {"success": False, "error": PLAIN} and time.time() - started < 2.5, str(out))
+          {k: v for k, v in out.items() if k not in ("documentId", "canIndexAgain")} == {"success": False, "error": PLAIN}
+          and out["canIndexAgain"] is True and time.time() - started < 2.5, str(out))
     idl.INDEX_DEADLINE_S = real_limit
-    api.index_document = lambda *a: {"success": True, "doc_id": "d"}
+    api.index_document = lambda *a, **k: {"success": True, "doc_id": "d"}
     with contextlib.redirect_stdout(io.StringIO()):
         out = client.post("/rag/index", json=body, headers=headers).json()
-    check("an indexing that finishes in time is unchanged", out.get("success") and out.get("doc_id") == "d", str(out))
+    check("an indexing that finishes in time is unchanged, and its id is the document's", out.get("success") and out.get("doc_id") == out.get("documentId"), str(out))
     check("the limit is 170 s", idl.INDEX_DEADLINE_S == 170)
     api.index_document, (api.local_store.load, api.local_store.exists) = real_index, real_load
 

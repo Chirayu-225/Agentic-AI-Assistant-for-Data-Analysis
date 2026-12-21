@@ -26,7 +26,9 @@ intentionally thin.
 
 from __future__ import annotations
 
+import base64
 import contextlib
+import hashlib
 import hmac
 import json
 import math
@@ -37,6 +39,7 @@ import threading
 import time
 import traceback
 import uuid
+from datetime import datetime, timezone
 from concurrent.futures import ThreadPoolExecutor
 from typing import Annotated
 from urllib.parse import unquote
@@ -56,7 +59,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 from analysis.analysis_service import run_analysis, run_analysis_from_cleaned_df
-from rag.rag_service import index_document, answer_question, get_insights
+from rag.rag_service import index_document, answer_question, get_insights, has_index, NOT_FOUND as DOCUMENT_GONE
 from rag import index_jobs
 from rag.index_deadline import run_with_index_deadline
 from rag.warmup import start_warmup
@@ -78,6 +81,7 @@ from security.secret_text import without_secrets
 from storage import local_store
 from storage import database
 from storage import datasets
+from storage import documents
 from storage import owner
 from storage import result_store
 from storage import saved
@@ -102,9 +106,12 @@ print(f"[api] PYTHON_SERVICE_SECRET: {'set' if SERVICE_SECRET else 'NOT SET'}", 
 FETCH_TIMEOUT_SECONDS = 120
 
 def _sweep_files() -> None:
-    """Files that were stored but never recorded, because the app stopped in between. Without the database nothing is
-    removed: then nobody can say which files are recorded."""
+    """Indexing jobs that a stop left running are marked interrupted. Files that were stored but never recorded, because the
+    app stopped in between, are removed. Without the database nothing is changed: then nobody can say which files are recorded."""
     try:
+        stopped = sum(documents.mark_interrupted(u, _STARTED) for u in local_store.users_on_disk() if auth_service.is_user(u))
+        if stopped:
+            print(f"[api] {stopped} indexing job(s) were interrupted by the last stop", flush=True)
         removed = datasets.sweep(auth_service.is_user)
     except (database.DatabaseUnavailable, database.UnsafeRole) as e:
         print(f"[api] the check for unrecorded files was skipped ({type(e).__name__})", flush=True)
@@ -209,7 +216,7 @@ _QUIET_PATHS = frozenset({"/health", "/rag/index/status"})
 _NOT_COUNTED = _QUIET_PATHS | {"/auth/sign-out"}        # signing out must always work
 
 
-_IN_PATH = re.compile(r"^/(datasets|history|results)/[^/]+")      # the log says what was asked for, not for which one
+_IN_PATH = re.compile(r"^/(datasets|documents|history|results)/[^/]+")      # the log says what was asked for, not for which one
 
 
 @app.middleware("http")
@@ -243,6 +250,7 @@ class AnalyzeRequest(BaseModel):
 class RagIndexRequest(BaseModel):
     fileUrl: str
     filename: str
+    again: bool = False         # index it again although its index is there: a new scan, a new index
 
 
 class RagIndexStatusRequest(BaseModel):
@@ -836,61 +844,182 @@ def analyze(req: AnalyzeRequest, user: SignedIn):
         return _server_error(e, resultType="error", resultData=None)
 
 
+# ── documents (storage/documents.py) ─────────────────────────────────────────
+# A document is indexed once per user and file: its row in the database records the job and then the finished index, the
+# personal-data report and the tables found in it. The index is in the user's own Chroma folder and outlives a restart.
+NO_SUCH_DOCUMENT = {"success": False, "error": "This document is not available. Reload the page to see your list."}
+ALREADY_INDEXING = "This document is being indexed already. Try again in a moment."
+_DOC_ANSWER_FIELDS = ("success", "answer", "insights", "sources", "figureCheck", "llmFallbackUsed")
+_TABLE_FIELDS = ("title", "page", "row_count", "col_count", "preview")
+_STARTED = datetime.now(timezone.utc)          # jobs this process did not start before it are not running any more
+INSIGHTS_TITLE = "Key insights"
+
+
+def _status_of(user, doc: documents.Document) -> str:
+    """'indexing' only while this process runs its job: a row left so by a stop is interrupted, whether or not the
+    start-up check has reached it yet."""
+    if doc.status == "indexing" and not index_jobs.running(str(user.id), str(doc.id)):
+        return "interrupted"
+    return doc.status
+
+
+def _doc_result(doc: documents.Document, reused: bool) -> dict:
+    """What indexing answers with, for a document that is indexed: the same before and after a restart."""
+    return {"success": True, "doc_id": str(doc.id), "documentId": str(doc.id), "filename": doc.name, "piiReport": doc.pii_report,
+            "char_count": doc.char_count, "chunk_count": doc.chunk_count, "word_count": doc.word_count, "tables": doc.tables or [],
+            **({"reused": True} if reused else {})}
+
+
+def _doc_problem(user, doc: documents.Document) -> dict:
+    """Why a document of this user cannot be asked about, in words, and that it can be indexed again."""
+    status = _status_of(user, doc)
+    if status == "indexing":
+        return {"success": False, "status": "indexing", "documentId": str(doc.id), "error": ALREADY_INDEXING}
+    error = documents.INTERRUPTED if status == "interrupted" else (doc.error or documents.FAILED)
+    return {"success": False, "status": status, "documentId": str(doc.id), "canIndexAgain": True, "error": error}
+
+
+def _keep_tables(user, out: dict) -> list:
+    """Each table found in a PDF becomes a dataset of its own, as an upload would; the document keeps their addresses."""
+    kept = []
+    for t in out.get("tables") or []:
+        try:
+            url = datasets.save(user.id, base64.b64decode(t["csv_base64"]), f"{t['title']}.csv", "document_table")
+        except Exception as e:      # one table that cannot be stored must not cost the user the others, or the document
+            print(f"[rag] a table found in a document could not be stored: {type(e).__name__}", flush=True)
+            continue
+        kept.append({**{k: t[k] for k in _TABLE_FIELDS if k in t}, "url": url})
+    return kept
+
+
+def _index_into(user, doc: documents.Document, content: bytes, filename: str, on_stage=None) -> dict:
+    """Builds the document's index under the 170 s limit and records how it ended."""
+    try:
+        out = run_with_index_deadline(lambda: index_document(content, filename, str(user.id), doc_id=doc.collection), on_stage=on_stage)
+    except Exception as e:
+        out = _server_error(e)
+    if not out.get("success"):
+        out = scrub_result(out)
+        try:
+            documents.fail(user.id, doc.id, out.get("error"))
+        except Exception as e:
+            print(f"[rag] a failed indexing could not be recorded: {type(e).__name__}", flush=True)
+        return {**out, "documentId": str(doc.id), "canIndexAgain": True}
+    _audit_pii_scan("document", out)
+    out = scrub_result(out)
+    finished = documents.finish(user.id, doc.id, out, _keep_tables(user, out))
+    if finished is None:
+        return {"success": False, "error": documents.FAILED, "documentId": str(doc.id), "canIndexAgain": True}
+    return _doc_result(finished, reused=False)
+
+
+def _claim(user, req: "RagIndexRequest"):
+    """(document, the file's bytes when it must be indexed now or None, an error for the page or None)."""
+    content, err = _fetch_blob(req.fileUrl, user)
+    if err is not None:
+        return None, None, err
+    sha = hashlib.sha256(content).hexdigest()
+    running = lambda job: index_jobs.running(str(user.id), job)
+    doc, now = documents.claim(user.id, sha, req.filename, req.again, running)
+    if not now and doc.status == "ready" and not has_index(doc.collection, str(user.id)):
+        doc, now = documents.claim(user.id, sha, req.filename, True, running)      # its index went missing: build it again
+    return doc, (content if now else None), None
+
+
 @app.post("/rag/index")
 def rag_index(req: RagIndexRequest, user: SignedIn):
     _limit("light", str(user.id), req.filename)
-
-    content, err = _fetch_blob(req.fileUrl, user)
-    if err is not None:
-        return err
-
     try:
-        out = run_with_index_deadline(lambda: index_document(content, req.filename, str(user.id)))
+        doc, content, err = _claim(user, req)
+        if err is not None:
+            return err
+        if content is None:
+            return _doc_result(doc, reused=True) if doc.status == "ready" else _doc_problem(user, doc)
+        return _index_into(user, doc, content, req.filename)
     except Exception as e:
         return _server_error(e)
-    _audit_pii_scan("document", out)
-    return scrub_result(out)
 
 
 @app.post("/rag/index/start")
 def rag_index_start(req: RagIndexRequest, user: SignedIn):
-    """The same indexing as /rag/index, as a background job: returns its id at once (rag/index_jobs.py)."""
+    """The same indexing as /rag/index, as a background job: returns its id at once (rag/index_jobs.py). The job's id is the
+    document's id, so its status can still be asked for after a restart."""
     _limit("light", str(user.id), req.filename)
-
-    content, err = _fetch_blob(req.fileUrl, user)
+    try:
+        doc, content, err = _claim(user, req)
+    except Exception as e:
+        return _server_error(e)
     if err is not None:
         return err
+    if content is None and doc.status == "ready":
+        work = lambda on_stage: _doc_result(doc, reused=True)
+    elif content is None:
+        work = lambda on_stage: _doc_problem(user, doc)          # started by another request: start() returns that job
+    else:
+        def work(on_stage):
+            try:
+                return _index_into(user, doc, content, req.filename, on_stage)
+            except Exception as e:
+                return _server_error(e)
+    return {"success": True, "jobId": index_jobs.start(str(user.id), str(doc.id), work, job_id=str(doc.id))}
 
-    def work(on_stage):
-        try:
-            out = run_with_index_deadline(lambda: index_document(content, req.filename, str(user.id)), on_stage=on_stage)
-        except Exception as e:
-            return _server_error(e)
-        _audit_pii_scan("document", out)
-        return scrub_result(out)
 
-    return {"success": True, "jobId": index_jobs.start(str(user.id), f"{req.fileUrl}\n{req.filename}", work)}
+LOST_JOB = {"success": False, "status": "lost", "error": "Indexing was interrupted. Please upload the document again."}
 
 
 @app.post("/rag/index/status")
 def rag_index_status(req: RagIndexStatusRequest, user: SignedIn):
     _limit("poll", str(user.id))
     job = index_jobs.status(str(user.id), req.jobId)
-    if job is None:     # never existed, another user's, or gone with a restart: the answer is the same
-        return {"success": False, "status": "lost", "error": "Indexing was interrupted. Please upload the document again."}
-    return {"success": True, **job}
+    if job is not None:
+        return {"success": True, **job}
+    try:
+        doc = documents.get(user.id, req.jobId)
+    except Exception as e:
+        return _server_error(e)
+    if doc is None:     # never existed or another user's: the answer is the same
+        return LOST_JOB
+    if doc.status == "ready":
+        return {"success": True, "status": "done", "stage": "checking", "elapsed": 0, "result": _doc_result(doc, reused=True)}
+    problem = _doc_problem(user, doc)
+    if problem["status"] == "failed":
+        return {"success": True, "status": "done", "stage": "checking", "elapsed": 0, "result": problem}
+    return {**problem, "success": False}
 
 
-# The answers of the next two routes are not saved yet: step 9 of docs/design/login-persistence.md does that here, with the
-# kinds storage/saved.py has ready for them (DOCUMENT_ANSWERS).
+def _ready_document(user, doc_id: str) -> tuple[documents.Document | None, dict | None]:
+    doc = documents.get(user.id, doc_id)
+    if doc is None:
+        return None, {"success": False, "error": DOCUMENT_GONE}
+    if doc.status != "ready":
+        return None, _doc_problem(user, doc)
+    return doc, None
+
+
+def _keep_document_answer(user, doc: documents.Document, kind: str, question: str, out: dict) -> dict:
+    """An answer about a document, with the passages and the figure check as they were shown. A technical failure is not saved."""
+    if not out.get("success"):
+        return out
+
+    def work():
+        body = _only(out, _DOC_ANSWER_FIELDS)
+        item = saved.save_document_answer(user.id, kind, doc.id, doc.indexed_at, _plain(question, 4000), _text(body))
+        return {"type": "answer", "id": str(item)}
+    return _keep(out, work)
+
+
 @app.post("/rag/query")
 def rag_query(req: RagQueryRequest, user: SignedIn):
     _limit("medium", str(user.id), req.filename)
 
     try:
-        return scrub_result(_model_request(lambda: answer_question(req.docId, req.query, req.filename, str(user.id))))
+        doc, problem = _ready_document(user, req.docId)
+        if problem is not None:
+            return problem
+        out = scrub_result(_model_request(lambda: answer_question(doc.collection, req.query, req.filename, str(user.id))))
     except Exception as e:
         return _server_error(e)
+    return _keep_document_answer(user, doc, "document_question", req.query, out)
 
 
 @app.post("/rag/insights")
@@ -898,9 +1027,13 @@ def rag_insights(req: RagInsightsRequest, user: SignedIn):
     _limit("medium", str(user.id), req.filename)
 
     try:
-        return scrub_result(_model_request(lambda: get_insights(req.docId, req.filename, str(user.id))))
+        doc, problem = _ready_document(user, req.docId)
+        if problem is not None:
+            return problem
+        out = scrub_result(_model_request(lambda: get_insights(doc.collection, req.filename, str(user.id))))
     except Exception as e:
         return _server_error(e)
+    return _keep_document_answer(user, doc, "document_insights", INSIGHTS_TITLE, out)
 
 
 @app.post("/profile")
@@ -1306,13 +1439,59 @@ def open_dataset(dataset_id: str, user: SignedIn):
     return _dataset_route(work)
 
 
+def _doc_row(user, doc: documents.Document) -> dict:
+    """One row of the documents on My datasets."""
+    return {"id": str(doc.id), "name": doc.name, "fileType": doc.file_type, "status": _status_of(user, doc), "passages": doc.chunk_count,
+            "personalData": doc.personal_data, "tables": len(doc.tables or []), "createdAt": doc.created_at.isoformat(timespec="seconds"),
+            "indexedAt": doc.indexed_at.isoformat(timespec="seconds") if doc.indexed_at else None}
+
+
+@app.get("/documents")
+def list_documents(user: SignedIn, search: str = ""):
+    """The user's indexed documents, the newest first."""
+    def work():
+        found, total = documents.list_all(user.id, search)
+        return {"success": True, "documents": [_doc_row(user, d) for d in found], "total": total}
+    return _dataset_route(work)
+
+
+@app.get("/documents/{document_id}")
+def one_document(document_id: str, user: SignedIn):
+    """The document as it was indexed: its personal-data report and its tables are the stored ones, nothing is scanned."""
+    def work():
+        doc = documents.get(user.id, document_id)
+        if doc is None:
+            return NO_SUCH_DOCUMENT
+        return {"success": True, "document": _doc_row(user, doc), "fileUrl": doc.url, "piiReport": doc.pii_report, "tables": doc.tables or []}
+    return _dataset_route(work)
+
+
+@app.post("/documents/{document_id}/open")
+def open_document(document_id: str, user: SignedIn):
+    """What indexing answers with, for a document that is indexed already: its index is used as it is, not built again."""
+    _limit("light", f"{user.id}:open")
+
+    def work():
+        doc = documents.get(user.id, document_id)
+        if doc is None:
+            return NO_SUCH_DOCUMENT
+        if doc.status != "ready":
+            return {**_doc_problem(user, doc), "fileUrl": doc.url, "filename": doc.name}
+        if not has_index(doc.collection, str(user.id)):
+            return {"success": False, "status": "missing", "documentId": str(doc.id), "canIndexAgain": True, "fileUrl": doc.url, "filename": doc.name,
+                    "error": "The index of this document is missing. Index it again to ask about it."}
+        audit_log.record("document_opened")
+        return {**_doc_result(doc, reused=True), "fileUrl": doc.url}
+    return _dataset_route(work)
+
+
 NO_SUCH_ITEM = {"success": False, "error": "This saved answer is not available. Reload the page to see your list."}
 
 
 def _item(s: saved.Saved) -> dict:
     """One row of the history. `status` says how far the answer was checked, as it was said when it was given."""
     return {"id": str(s.id), "type": "answer" if s.where == "history" else "result", "kind": s.kind, "title": s.title, **s.marks,
-            "datasets": [u.name for u in s.used], "versionNo": s.used[0].version_no if len(s.used) == 1 else None,
+            "datasets": s.names, "versionNo": s.used[0].version_no if len(s.used) == 1 else None,
             "savedAt": s.created_at.isoformat(timespec="seconds")}
 
 
@@ -1329,9 +1508,12 @@ def _opened_item(s: saved.Saved | None) -> dict:
     aliases = body.pop("aliases", {})
     if s.kind == saved.JOIN:
         body["resultId"] = str(s.id) if s.has_file else None
+    d = s.document
     return {"success": True, "item": _item(s), "response": body, "redosUsed": s.redos, "question": body.pop("question", s.title), "sources": [
         {"id": str(u.dataset_id), "name": u.name, "url": local_store.SCHEME + local_store.content_id(u.file_sha256), "alias": aliases.get(str(u.dataset_id)),
-         "versionNo": u.version_no, "currentVersionNo": u.current_no, "changed": u.changed} for u in s.used]}
+         "versionNo": u.version_no, "currentVersionNo": u.current_no, "changed": u.changed} for u in s.used],
+        **({"document": {"id": str(d.document_id), "name": d.name, "url": local_store.SCHEME + local_store.content_id(d.file_sha256),
+                         "indexedAt": d.indexed_then, "currentIndexedAt": d.indexed_now, "ready": d.status == "ready", "changed": d.changed}} if d else {})}
 
 
 PageNumber = Annotated[int, Query(ge=1, le=100_000)]

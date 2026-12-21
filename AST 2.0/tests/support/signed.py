@@ -8,6 +8,7 @@ sent as it is, so the tests of those refusals still test them. The product has n
     client = signed.client(api)                  a FastAPI TestClient for one signed-in user
     other = client.another("ben")                the same app, somebody else
     signed.files(api, lambda url: CSV)           every user has the files the function knows
+    signed.document("asha", "n.txt")             the id of an indexed document of hers (recorded only: no index is built)
 """
 from __future__ import annotations
 
@@ -60,6 +61,17 @@ def account(name: str, admin: bool = False) -> tuple[str, str]:
 
 def user_id(name: str = "asha") -> str:
     return account(name)[0]
+
+
+def document(name: str = "asha", file_name: str = "n.txt") -> str:
+    """The id of a ready document of this test user, recorded as the app records one. Its index is not built: tests that
+    ask about it stand in for the part that reads the index."""
+    import hashlib
+    from storage import documents
+    owner = user_id(name)
+    doc, _ = documents.claim(owner, hashlib.sha256(f"{name}/{file_name}".encode()).hexdigest(), file_name, True, lambda job: False)
+    documents.finish(owner, doc.id, {"chunk_count": 1, "word_count": 1, "char_count": 1}, [])
+    return str(doc.id)
 
 
 class SignedClient(TestClient):

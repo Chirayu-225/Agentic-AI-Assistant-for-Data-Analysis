@@ -142,7 +142,7 @@ check("endpoint: missing file -> success false", r.get("success") is False, r)
 # every tab's report is audited, with its source
 r = c.post("/profile", json={"fileUrl": url, "filename": "customers.csv"}, headers=H).json()
 check("profile endpoint still returns its piiReport", r.get("success") and r["piiReport"]["risk"] == "high", r.get("error"))
-api.index_document = lambda content, filename, sid: {"success": True, "doc_id": "d1", "chunk_count": 1,
+api.index_document = lambda content, filename, sid, **k: {"success": True, "doc_id": "d1", "chunk_count": 1,
                                                      "piiReport": pr.scan_text(doc, [doc])}
 r = c.post("/rag/index", json={"fileUrl": url, "filename": "policy.txt"}, headers=H).json()
 check("rag endpoint passes the document report through", r.get("piiReport", {}).get("kind") == "document", r)

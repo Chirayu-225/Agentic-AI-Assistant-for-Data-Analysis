@@ -136,8 +136,10 @@ def main():
     ids["result"] = joined["saved"]["id"]
     ask = lambda who, method, path, body=None: (rate_limiter.limiter.reset(), who.request(method, path, headers=H, **({"json": body} if body is not None else {})))[1]
     named = {("GET", "/datasets/{dataset_id}"): None, ("PATCH", "/datasets/{dataset_id}"): {"name": "mine now.csv"}, ("POST", "/datasets/{dataset_id}/open"): {},
-             ("GET", "/history/{item_id}"): None, ("GET", "/results/{item_id}"): None}
-    his_id = {"/history/{item_id}": ids["answer"], "/results/{item_id}": ids["result"]}
+             ("GET", "/history/{item_id}"): None, ("GET", "/results/{item_id}"): None,
+             ("GET", "/documents/{document_id}"): None, ("POST", "/documents/{document_id}/open"): {}}
+    his_id = {"/history/{item_id}": ids["answer"], "/results/{item_id}": ids["result"], "/documents/{document_id}": made["doc_id"],
+              "/documents/{document_id}/open": made["doc_id"]}
     in_path = {(m, r.path) for r in api.app.routes if "{" in r.path for m in r.methods - {"HEAD"}}
     check("the list here has every route with an id in its address", in_path == set(named), in_path ^ set(named))
     before = ben.get("/datasets", headers=H).json()
@@ -145,13 +147,13 @@ def main():
         answers = []
         for wanted in (his_id.get(path, ids["orders.csv"]), "00000000-0000-4000-8000-000000000000", "not-an-id"):
             opened.clear()
-            r = ask(asha, method, path.format(dataset_id=wanted, item_id=wanted), body)
+            r = ask(asha, method, path.format(dataset_id=wanted, item_id=wanted, document_id=wanted), body)
             answers.append((r.status_code, r.content, {k: v for k, v in r.headers.items() if k != "x-request-id"}))
             check(f"{method} {path}: nothing of Ben's is opened ({wanted[:8]})", not [p for p in opened if ben.user_id in p], opened)
         check(f"{method} {path}: Ben's id, one that never existed and no id at all get the same answer",
               answers[0] == answers[1] == answers[2] and b'"success":false' in answers[0][1], answers)
         if method != "PATCH":
-            check(f"{method} {path}: Ben himself gets an answer", ask(ben, method, path.format(dataset_id=ids["orders.csv"], item_id=his_id.get(path)), body).json()["success"] is True)
+            check(f"{method} {path}: Ben himself gets an answer", ask(ben, method, path.format(dataset_id=ids["orders.csv"], item_id=his_id.get(path), document_id=his_id.get(path)), body).json()["success"] is True)
     check("... and nothing of his was renamed", ben.get("/datasets", headers=H).json() == before)
     listed = asha.get("/datasets", headers=H)
     check("Asha's list has only her own", [d["name"] for d in listed.json()["datasets"]] == ["mine.csv"] and listed.json()["total"] == 1, listed.text)
@@ -160,6 +162,11 @@ def main():
     for path in ("/history", "/results"):
         hers, his = (who.get(path, headers=H).json() for who in (asha, ben))
         check(f"{path}: each lists their own", hers == {"success": True, "items": [], "total": 0, "page": 1, "pages": 1} and his["total"] >= 1, (hers, his["total"]))
+    hers, his = (who.get("/documents?search=contract", headers=H).json() for who in (asha, ben))
+    check("/documents: each lists their own, also when searching for the other's", hers == {"success": True, "documents": [], "total": 0}
+          and [d["name"] for d in his["documents"]] == ["contract.txt"], (hers, his))
+    check("... and his document answers are in his history only", ben.get("/history?kind=documents", headers=H).json()["total"] >= 1
+          and asha.get("/history?kind=documents", headers=H).json()["total"] == 0)
 
     print("\n== the same file, uploaded by both ==")
     his, hers = upload(ben, ORDERS, "orders.csv"), upload(asha, ORDERS, "orders.csv")

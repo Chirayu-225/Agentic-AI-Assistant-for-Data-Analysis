@@ -64,16 +64,15 @@ export function HistoryRows({ items }: { items: SavedItemRow[] }) {
 }
 
 export function NothingSaved({ tab, search }: { tab: HistoryTab; search: string }) {
-  const text =
-    tab === "documents"
-      ? "Answers about documents are not saved yet. They will be listed here in a later version."
-      : search
-        ? `No saved answer mentions “${search}”.`
-        : tab === "joins"
-          ? "You have no saved join results yet. Join two datasets on the analysis page and the result will be listed here."
-          : tab === "auto_analyze"
-            ? "You have no saved reports yet. Run Auto-Analyze on a dataset and the report will be listed here."
-            : "Nothing is saved yet. Ask a question about a dataset and the answer will be listed here.";
+  const text = search
+    ? `No saved answer mentions “${search}”.`
+    : tab === "documents"
+      ? "You have no saved answers about documents yet. Ask a question on the Documents tab and the answer will be listed here."
+      : tab === "joins"
+        ? "You have no saved join results yet. Join two datasets on the analysis page and the result will be listed here."
+        : tab === "auto_analyze"
+          ? "You have no saved reports yet. Run Auto-Analyze on a dataset and the report will be listed here."
+          : "Nothing is saved yet. Ask a question about a dataset and the answer will be listed here.";
   return (
     <section className="border border-border rounded-lg bg-panel p-6">
       <p className="text-text text-base">{text}</p>

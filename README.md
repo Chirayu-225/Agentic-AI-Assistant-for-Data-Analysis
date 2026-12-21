@@ -13,7 +13,7 @@ Ask plain-English questions about a spreadsheet and get numbers you can check. T
 
 | | |
 |---|---|
-| Automated test modules | **130**, all offline (no network, no API key) |
+| Automated test modules | **131**, all offline (no network, no API key) |
 | Eval gate | **56** hand-checked questions over 4 datasets: 56 correct, **0 wrong answers shown as verified** |
 | Adversarial suite | **91** attack checks: query-plan, sandbox, prompt injection, hijacked model, cross-session, resource |
 | Double computation | **10 of 10** injected engine faults caught; no false alarms over **2,500** random plans |
@@ -129,8 +129,8 @@ Every calculated spreadsheet answer has a **"How this was computed"** panel with
 
 ### Documents (beta)
 - Index PDF, DOCX, TXT and Markdown for question answering. Answers cite `(Passage N)` and list the passages, and say so when the document doesn't contain the answer.
-- **Indexing runs in the background**: the page shows the stage (reading, splitting, embedding with a count of passages, saving, checking for tables and personal data) and the time so far, and no request stays open. It still ends at 170 s with a plain message. A restart of the server loses an unfinished job, and the page says to upload the document again.
-- **The same file uploaded again** by the same user reuses its index (matched by content, not by name) and still shows its personal-data report. A changed file is indexed again and replaces the older version; another user never reaches either. A restart forgets this, and the file is indexed again.
+- **Indexing runs in the background**: the page shows the stage (reading, splitting, embedding with a count of passages, saving, checking for tables and personal data) and the time so far, and no request stays open. It still ends at 170 s with a plain message. A job that was running when the server stopped is marked *interrupted* at the next start, and the page offers to index the document again.
+- **Documents are kept**: each indexed document is recorded for its user with its personal-data report and the tables found in it, and listed under *My datasets*. Opening it later uses its index as it is: nothing is indexed, scanned or asked again. The same file uploaded again by the same user reuses its index (matched by content and file type, not by name), also after a restart; a changed file is a document of its own; another user never reaches either. *Index again* builds a new index and a new report.
 - **Figure check**: the model is told to copy figures with their units ("61,300 (USD thousands)", not "$61.3 M"), and code then looks every number in the answer up in the passages it cites. The page says *"Figures found in the cited passages"*, or names the ones that were not. That is all it says: a number can stand in the passage and still belong to something else.
 - Ranked key insights from a document, and **tables inside PDFs** are extracted and sent through the same spreadsheet pipeline.
 
@@ -150,7 +150,7 @@ Every calculated spreadsheet answer has a **"How this was computed"** panel with
 - **Sign-in with Google or GitHub** (required). The same verified email on both is one account; an unverified one is refused. The cookie is encrypted and holds two random ids. A session ends after 7 days without use, after 30 days in any case, or at sign-out, in the database and not only in the browser. Every request that can change something must come from the app's own pages. The web app signs a token that names the user for every single backend call; the backend checks it on every route.
 - **Each user's data apart**: uploads, imports and join results go to `AST 2.0/data/users/<user id>/uploads/` and document indexes to `.../chroma/`. Nothing expires. Two people with the same file have two copies.
 - **My datasets**: every uploaded or imported table is listed with its source, rows, versions and date, and opens again without an upload. Each change that cleaning makes (the Data Quality Agent, a fill, a divide by 1000, removed repeats) is saved as a new version, never changed, and deleted only by its owner. Questions, Auto-Analyze, joins, the profile and the audit trail all use the current version, also after a restart. Every spreadsheet answer names the version it was computed from.
-- **History**: answers, follow-ups, Auto-Analyze reports and join results are saved as they were shown, with the dataset version they were computed from, and open again without a model call. A saved answer keeps its status: cross-checked only if it was, BETA for joins. When the data has changed since, the page says so and offers to ask again. Keys, tokens and passwords are taken out before saving. If saving fails, the answer is still shown, with a note.
+- **History**: answers, follow-ups, answers about documents, Auto-Analyze reports and join results are saved as they were shown, with the dataset version or the document's index they were computed from, and open again without a model call. A saved answer keeps its status: cross-checked only if it was, BETA for joins and documents. When the data has changed or the document was indexed again since, the page says so and offers to ask again. Keys, tokens and passwords are taken out before saving. If saving fails, the answer is still shown, with a note.
 - **Resilience**: a circuit breaker per provider (opens after 3 failures in a row, 60 s cooldown, one trial call), automatic failover from Groq to Gemini, and one time budget per request that caps every model call (120 s; 180 s for the cleaning agent, 300 s for Auto-Analyze). The Groq client's own retries are off; at most two retries on a short outage are ours, and none starts that could not finish inside the request's time. The backup call gets one short retry on a 502/503/504 or a 429 that asks for a brief wait, never more. When both fail, every feature shows one plain sentence that names the real cause for each provider (a used-up daily quota, a per-minute limit, a busy model) and never raw HTTP text. Every model-backed endpoint marks an answer from the second provider with `llmFallbackUsed`, and the web app shows "Answered by the backup model, so this may be slower or less detailed". Backup calls count against the daily cap like any other.
 
 ---
@@ -281,7 +281,7 @@ Web app (`AST NextJS\.env.local`): `PYTHON_SERVICE_URL`, `PYTHON_SERVICE_SECRET`
 From `AST 2.0` with the virtual environment active:
 
 ```bat
-python run_tests.py                          :: all 130 test modules, offline
+python run_tests.py                          :: all 131 test modules, offline
 python run_tests.py storage llm              :: only modules whose name contains these words
 python -m tests.security.test_adversarial_suite
 python -m evaluation.eval_gate               :: release gate (replays recorded model answers)
@@ -295,6 +295,7 @@ python -m evaluation.eval_gate               :: release gate (replays recorded m
 - **Throwaway PostgreSQL.** The database tests start their own server from `C:\Program Files\PostgreSQL\18\bin` (or the folder in `AST_PG_BIN`) in a temporary folder, on 127.0.0.1 and a free port, with no password, and delete it afterwards. Your own server is not involved. Without those programs the tests are reported as SKIPPED, never as passed.
 - **Golden test.** `tests/data_cleaning/test_na_policy_golden.py` freezes the cleaned output of every eval file; its hashes are for pandas 3.0.5 (it skips on other versions).
 - **Saved answers.** `tests/api/test_history.py` saves every kind of answer, reopens them in a second process whose model must not be asked, makes saving fail, and looks for planted secrets in everything that was stored.
+- **Documents after a restart.** `tests/api/test_documents.py` kills a backend while it indexes, starts a new one, and checks that the job says *interrupted*, that every document is listed and answers from its kept index, and that saved document answers reopen without a model call.
 - **Datasets after a restart.** `tests/api/test_datasets.py` cleans a dataset, starts a second process with nothing in memory, and compares everything the pages show.
 
 ### Eval gate (release check)
@@ -339,6 +340,7 @@ All routes are `POST` unless noted, take JSON, and require the `X-Service-Secret
 | `/profile` | Dataset profile and PII report |
 | `GET /datasets`, `GET` and `PATCH /datasets/{id}`, `/datasets/{id}/open` | My datasets: list and search, one with its versions, rename, open without an upload |
 | `GET /history`, `GET /history/{id}`, `GET /results`, `GET /results/{id}` | Saved answers: list with filter, search and pages, and one as it was shown |
+| `GET /documents`, `GET /documents/{id}`, `POST /documents/{id}/open` | The user's documents: list with search, one with its kept report and tables, and opening its index without indexing again |
 | `/analyze` | Answer a question (shortcut → plan → Python fallback) |
 | `/auto-analyze`, `/auto-analyze/follow-up` | Verified findings and charts; grounded follow-ups |
 | `/clean`, `/clean/agent`, `/clean/fill`, `/clean/scale` | Rule cleaning, AI cleaning, exact fills, scale review |
@@ -360,7 +362,7 @@ All routes are `POST` unless noted, take JSON, and require the `X-Service-Secret
 - **The Python fallback can answer a question the data can't support.** Asked for a "profit margin" on data with no cost column, it may invent a definition. Such answers are never labelled cross-checked, but they are not refused either.
 - **The test set is the tuning set.** 56 of 56 shows the fixes hold on those questions; it is not an accuracy estimate for new questions.
 - **36% of gate answers are unverified** (Python route or shortcut): correct on this set, but without a second computation.
-- **Document answers are not saved yet, and nothing can be deleted in the app.** Being changed step by step: `docs/design/login-persistence.md`.
+- **Nothing can be deleted in the app yet.** Being changed step by step: `docs/design/login-persistence.md`.
 - **Taking secrets out of saved answers goes by shape** (known key formats, `password=...`, addresses with a login). A secret that looks like an ordinary word is saved as typed. The whole table of a join is your own data and is not searched.
 - **The sandbox is a hardened process, not a container or VM.**
 - **`SANDBOX_LOCAL_FAST_MODE` is a developer setting that turns off sandbox isolation**; the headings still say "sandbox" when it is on.

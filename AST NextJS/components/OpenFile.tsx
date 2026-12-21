@@ -2,13 +2,23 @@
 
 import { createContext, useCallback, useContext, useState, type ReactNode } from "react";
 import type { UploadedFile } from "@/components/FileUpload";
+import type { OpenDocumentResponse } from "@/lib/pythonClient";
 
 export interface JoinFile extends UploadedFile {
   alias?: string | null;
 }
 
+/** A document that is indexed already: the Documents tab opens its index instead of indexing it. */
+export interface OpenedDocument extends UploadedFile {
+  documentId: string;
+  opened?: OpenDocumentResponse; // already asked for by the page that opens it
+}
+
 /** What another page asks the workspace to open. `question` is put into the question box and not asked by itself. */
-export type Opening = { to: "analysis"; file: UploadedFile; question?: string } | { to: "join"; files: JoinFile[]; question?: string };
+export type Opening =
+  | { to: "analysis"; file: UploadedFile; question?: string }
+  | { to: "join"; files: JoinFile[]; question?: string }
+  | { to: "document"; file: OpenedDocument; question?: string };
 
 const OpenFileContext = createContext<{ opening: Opening | null; open: (o: Opening) => void }>({ opening: null, open: () => {} });
 

@@ -2,19 +2,40 @@
 
 import { useEffect, useState } from "react";
 import { UploadedFile } from "@/components/FileUpload";
+import type { OpenedDocument } from "@/components/OpenFile";
 import RagQueryPanel from "@/components/RagQueryPanel";
 import IndexProgress from "@/components/IndexProgress";
 import { followIndexing, type Progress } from "@/lib/indexProgress";
 import RagResultDisplay from "@/components/RagResultDisplay";
 import { DocumentPiiNotice } from "@/components/PiiNotice";
-import type { IndexJobStatus, IndexStart, RagQueryResponse, RagInsightsResponse, ExtractedTable, RagSource, DocumentPiiReport, FigureCheck } from "@/lib/pythonClient";
+import type {
+  IndexJobStatus,
+  IndexStart,
+  OpenDocumentResponse,
+  RagIndexResponse,
+  RagQueryResponse,
+  RagInsightsResponse,
+  ExtractedTable,
+  RagSource,
+  DocumentPiiReport,
+  FigureCheck,
+} from "@/lib/pythonClient";
 import { plainError } from "@/lib/plainError";
 
 type IndexState =
   | { status: "idle" }
   | { status: "indexing" }
-  | { status: "ready"; docId: string; filename: string; chunkCount: number; tables: ExtractedTable[]; piiReport: DocumentPiiReport | null; reused: boolean }
-  | { status: "error"; message: string };
+  | {
+      status: "ready";
+      docId: string;
+      filename: string;
+      chunkCount: number;
+      tables: ExtractedTable[];
+      piiReport: DocumentPiiReport | null;
+      reused: boolean;
+      kept: boolean; // opened from the user's documents: its index and report are the kept ones
+    }
+  | { status: "error"; message: string; canIndexAgain: boolean };
 
 type ResultState =
   | { kind: "answer"; text?: string; error?: string; question: string; sources?: RagSource[]; fallbackUsed?: boolean; figureCheck?: FigureCheck | null }
@@ -25,10 +46,13 @@ export default function DocumentIntelligenceTab({
   file,
   onAnalyzeTable,
 }: {
-  file: UploadedFile | null;
+  file: UploadedFile | OpenedDocument | null;
   onAnalyzeTable: (table: UploadedFile) => void;
 }) {
   const [indexState, setIndexState] = useState<IndexState>({ status: "idle" });
+  // How often the user asked to index this very file again. Another file starts from 0.
+  const [retry, setRetry] = useState<{ of: UploadedFile | OpenedDocument; n: number } | null>(null);
+  const again = retry && retry.of === file ? retry.n : 0;
   const [result, setResult] = useState<ResultState>(null);
   const [asking, setAsking] = useState(false);
   const [elapsed, setElapsed] = useState(0); // seconds spent indexing, shown while it runs
@@ -60,30 +84,38 @@ export default function DocumentIntelligenceTab({
       try {
         const post = async (path: string, body: object) =>
           (await fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) })).json();
-        const data = await followIndexing({
-          start: () => post("/api/rag/index", { fileUrl: file!.url, filename: file!.filename }) as Promise<IndexStart>,
-          poll: (jobId) => post("/api/rag/index/status", { jobId }) as Promise<IndexJobStatus>,
-          onProgress: setProgress,
-          stopped: () => cancelled,
-        });
+        // A kept document is opened, not indexed: its index, its report and its tables are the stored ones.
+        const kept = file && "documentId" in file && again === 0 ? file : null;
+        let data: RagIndexResponse | null;
+        if (kept) {
+          data = kept.opened ?? ((await post(`/api/documents/${encodeURIComponent(kept.documentId)}/open`, {})) as OpenDocumentResponse);
+        } else {
+          data = await followIndexing({
+            start: () => post("/api/rag/index", { fileUrl: file!.url, filename: file!.filename, again: again > 0 }) as Promise<IndexStart>,
+            poll: (jobId) => post("/api/rag/index/status", { jobId }) as Promise<IndexJobStatus>,
+            onProgress: setProgress,
+            stopped: () => cancelled,
+          });
+        }
         if (cancelled || !data) return;
 
         if (data.success && data.doc_id) {
           setIndexState({
             status: "ready",
             docId: data.doc_id,
-            filename: file!.filename,
+            filename: data.filename ?? file!.filename,
             chunkCount: data.chunk_count ?? 0,
-            tables: (data.tables ?? []).filter((t) => t.url), // only tables that made it to Blob successfully are actionable
+            tables: (data.tables ?? []).filter((t) => t.url), // only tables that were stored are actionable
             piiReport: data.piiReport ?? null,
-            reused: data.reused === true,
+            reused: data.reused === true && !kept,
+            kept: kept !== null,
           });
         } else {
-          setIndexState({ status: "error", message: data.error ?? "Indexing failed" });
+          setIndexState({ status: "error", message: data.error ?? "Indexing failed", canIndexAgain: data.canIndexAgain === true });
         }
       } catch (err) {
         if (cancelled) return;
-        setIndexState({ status: "error", message: plainError(err) });
+        setIndexState({ status: "error", message: plainError(err), canIndexAgain: false });
       }
     }
 
@@ -91,7 +123,7 @@ export default function DocumentIntelligenceTab({
     return () => {
       cancelled = true;
     };
-  }, [file]);
+  }, [file, again]);
 
   async function handleAsk(query: string) {
     if (indexState.status !== "ready") return;
@@ -155,6 +187,7 @@ export default function DocumentIntelligenceTab({
         <p className="font-mono text-sm text-accent">
           ✓ Indexed: {indexState.filename} ({indexState.chunkCount} chunks)
           {indexState.reused && " · same file as before, so its index was reused"}
+          {indexState.kept && " · opened from your documents, without indexing it again"}
         </p>
       )}
       {indexState.status === "ready" && indexState.piiReport && <DocumentPiiNotice report={indexState.piiReport} />}
@@ -197,13 +230,25 @@ export default function DocumentIntelligenceTab({
         </div>
       )}
       {indexState.status === "error" && (
-        <p className="font-mono text-sm text-danger">✗ {indexState.message}</p>
+        <div className="flex flex-col items-start gap-3">
+          <p className="font-mono text-sm text-danger">✗ {indexState.message}</p>
+          {indexState.canIndexAgain && file && (
+            <button
+              type="button"
+              onClick={() => setRetry({ of: file, n: again + 1 })}
+              className="px-4 py-2 rounded-md border border-accent/60 text-accent font-mono text-sm"
+            >
+              Index again
+            </button>
+          )}
+        </div>
       )}
 
       <RagQueryPanel
         disabled={indexState.status !== "ready" || asking}
         onSubmit={handleAsk}
         onGetInsights={handleGetInsights}
+        suggestion={file?.question}
       />
 
       {asking && (

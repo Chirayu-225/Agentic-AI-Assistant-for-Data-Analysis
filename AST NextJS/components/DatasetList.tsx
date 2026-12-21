@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
+import DocumentList from "@/components/DocumentList";
 import { useOpenFile } from "@/components/OpenFile";
 import { plainError } from "@/lib/plainError";
 import type { DatasetListResponse, OpenDatasetResponse, StoredDataset } from "@/lib/pythonClient";
@@ -151,6 +152,7 @@ export default function DatasetList() {
       {!shown && !problem && <p className="font-mono text-base text-accent animate-pulse">▸ Loading your datasets...</p>}
       {shown && (list.length > 0 ? <DatasetRows datasets={list} opening={opening} onOpen={handleOpen} /> : <NoDatasets search={shown.search} />)}
       {more > 0 && <p className="font-mono text-sm text-muted">{plural(more, "more dataset")}. Search by name to find them.</p>}
+      <DocumentList search={typed.trim()} />
     </div>
   );
 }

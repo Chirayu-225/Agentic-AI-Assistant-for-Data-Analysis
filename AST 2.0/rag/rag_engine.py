@@ -360,6 +360,15 @@ def open_collection(doc_id: str, owner: str):
         yield collection
 
 
+def has_index(doc_id: str, owner: str) -> bool:
+    """Whether this user's folder holds this document's index."""
+    try:
+        with open_collection(doc_id, owner):
+            return True
+    except KeyError:
+        return False
+
+
 # ─────────────────────────────────────────────────────────────────────────────
 # 5. RETRIEVAL
 # ─────────────────────────────────────────────────────────────────────────────
@@ -553,7 +562,8 @@ def extract_insights_with_sources(doc_id: str, doc_name: str, temperature: float
 # The same file uploaded again by the same user is not indexed again: its result is kept here, under the user, the
 # file's SHA-256 and its type (which decides how it is read). The user is part of the key and of doc_id, so another
 # user uploading the very same file gets an index of its own and can never reach this one. Kept in memory only: after
-# a restart the file is simply indexed again.
+# a restart the file is simply indexed again. The API does not rely on this: it keeps each user's documents in the accounts
+# database (storage/documents.py), decides there whether a file is indexed, and names the index itself (doc_id).
 _MAX_REMEMBERED = 200
 _indexed: "OrderedDict[tuple[str, str, str], dict]" = OrderedDict()
 _index_lock = threading.Lock()
@@ -613,7 +623,7 @@ def _drop_older_versions(key: tuple[str, str, str], filename: str) -> None:
         print(f"[rag] could not delete an older index: {type(e).__name__}", flush=True)
 
 
-def index_document(file_bytes: bytes, filename: str, namespace: str) -> dict:
+def index_document(file_bytes: bytes, filename: str, namespace: str, doc_id: Optional[str] = None) -> dict:
     """
     Parse → Chunk → Embed → Store. Returns metadata dict with doc_id,
     chunk_count, char_count, and — for PDFs — any real tables found (see
@@ -623,10 +633,14 @@ def index_document(file_bytes: bytes, filename: str, namespace: str) -> dict:
     `namespace` is the signed-in user's id: whose folder the index goes to.
     It is folded into doc_id too, so two users' copies of one file have
     different ids.
+
+    `doc_id` given: the name of the index, chosen by the caller, who also decides whether the file is indexed at all (the
+    API keeps documents in the accounts database, storage/documents.py). It is built, whatever was kept here.
     """
     # The same bytes indexed before in this namespace: hand back that result, its personal-data report included.
     key = _index_key(file_bytes, filename, namespace)
-    reused = _reuse_index(key, filename)
+    chosen = doc_id is not None
+    reused = None if chosen else _reuse_index(key, filename)
     if reused is not None:
         return reused
 
@@ -649,7 +663,7 @@ def index_document(file_bytes: bytes, filename: str, namespace: str) -> dict:
     stop_if_abandoned()
 
     # Store — hash of namespace + content, so a changed file gets an id of its own and another user's copy a different one
-    doc_id = hashlib.md5(":".join(key).encode()).hexdigest()[:16]
+    doc_id = doc_id or hashlib.md5(":".join(key).encode()).hexdigest()[:16]
     report_stage("saving")
     build_collection(doc_id, chunks, embeddings, namespace)
     report_stage("checking")
@@ -697,6 +711,6 @@ def index_document(file_bytes: bytes, filename: str, namespace: str) -> dict:
             for t in tables
         ],
     }
-    if pii_report is not None:          # without its report the next upload must run the scan again
-        _remember_index(key, filename, result)
+    if pii_report is not None and not chosen:
+        _remember_index(key, filename, result)        # without its report the next upload must run the scan again
     return result

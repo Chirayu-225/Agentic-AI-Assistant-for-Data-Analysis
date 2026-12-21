@@ -57,6 +57,7 @@ export async function followIndexing(steps: Steps): Promise<RagIndexResponse | n
     if (steps.stopped()) return null;
     if (job?.status === "done") return job.result ?? { success: false, error: LOST };
     if (job?.status === "lost") return { success: false, error: job.error ?? LOST };
+    if (job?.status === "interrupted") return { success: false, error: job.error ?? LOST, documentId: job.documentId, canIndexAgain: true };
     if (job?.status === "running") {
       missed = 0;
       steps.onProgress({ stage: job.stage ?? "reading", done: job.done, total: job.total, elapsed: job.elapsed ?? 0 });

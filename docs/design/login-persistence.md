@@ -115,6 +115,7 @@ AST 2.0/data/users/<user id>/uploads/<content id>.bin
 - **One Chroma folder per user**, because only removing the folder really erases the text. Deleting a single document rebuilds that user's folder from the remaining collections. A few open clients are kept and the oldest is closed.
 - Files are written under a temporary name, renamed, and only then recorded. A start-up sweep removes unrecorded files. The recorded SHA-256 shows if a file was altered.
 - A backup needs both the database and `data/`.
+- **A document's row is also the record of its indexing job** (step 9, migration 0005): `indexing` with its start time, then `ready`, `failed` or `interrupted`. The next start marks a job a stop left behind as interrupted; until it has, a job this process is not running is shown so anyway. `indexed_at` changes only when the index is built again, and a saved document answer keeps the one it came from. Tables found in a PDF become datasets of their own (`document_table`), and the document keeps their addresses. A changed file is a new document; the index of the older one stays until it is deleted (step 10).
 - **What counts as an answer** (step 8): one the app gave, or declined in words of its own. A technical failure is not saved. A follow-up is in the history and in its report; a report takes follow-ups and redrawn charts only while the dataset is on the version it was made from.
 
 ## 5. Isolation, route by route
