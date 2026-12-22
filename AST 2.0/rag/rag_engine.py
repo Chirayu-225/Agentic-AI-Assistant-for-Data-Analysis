@@ -58,7 +58,7 @@ except ImportError:
 from ingestion.pdf_text import parse_pdf      # its own light module: it runs in a separate process
 from llm.llm_provider import llm_chat_call
 from rag.index_deadline import report_stage, stop_if_abandoned
-from storage import in_use, local_store
+from storage import database, in_use, local_store, work_locks
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -262,12 +262,17 @@ def embed_chunks(chunks: list[dict], batch_size: int = 64) -> list[list[float]]:
 #
 # The index is on disk, so many documents do not fill the memory and a restart loses nothing. A few users' indexes stay
 # open; the one used longest ago is closed. One that is being read or written is never closed under a running request.
+#
+# A process that has an index open holds a shared lock on it. A deletion needs the folder for itself: it asks the others to
+# close it and takes the lock exclusively (closed_index).
 MAX_OPEN_INDEXES = 8
 
 
 class _Index:
-    def __init__(self, client):
+    def __init__(self, client, lock):
         self.client, self.collections, self.users = client, {}, 0
+        self.lock = lock
+        self.leave = False          # to be closed as soon as nobody here uses it
 
 
 _open: "OrderedDict[str, _Index]" = OrderedDict()
@@ -281,8 +286,28 @@ def index_dir(owner: str) -> str:
 
 def _close_idle(keep: int) -> None:
     """Call with _open_lock held."""
+    for owner in [o for o, i in _open.items() if i.users == 0 and i.leave]:
+        _close(owner)
     for owner in [o for o, i in _open.items() if i.users == 0][:max(len(_open) - keep, 0)]:
-        _open.pop(owner).client.close()
+        _close(owner)
+
+
+def _close(owner: str) -> None:
+    index = _open.pop(owner)
+    index.client.close()
+    index.lock.release()
+
+
+def _leave(owners=None) -> None:
+    """Another process needs these folders, or (None) the locks on all of them were lost with the connection."""
+    with _open_lock:
+        for owner in _open if owners is None else [o for o in owners if o in _open]:
+            _open[owner].leave = True
+        _close_idle(MAX_OPEN_INDEXES)
+
+
+work_locks.on_signal("close index", lambda signal: _leave([signal["owner"]]))
+work_locks.on_missed(_leave)
 
 
 @contextlib.contextmanager
@@ -290,20 +315,37 @@ def user_index(owner: str, create: bool = False):
     """This user's index, kept open for the length of the block. KeyError when they have none and it may not be created."""
     if not CHROMA_AVAILABLE:
         raise ImportError("chromadb not installed.\nRun: pip install chromadb")
-    folder = index_dir(owner)
-    with _open_lock:
-        _open_lock.wait_for(lambda: owner not in _closed)
-        if create:
-            in_use.refuse_if_stopped(owner)
-        index = _open.get(owner)
-        if index is None:
-            if create:
-                os.makedirs(folder, exist_ok=True)
-            elif not os.path.isdir(folder):
-                raise KeyError("this user has no documents")
-            index = _open[owner] = _Index(chromadb.PersistentClient(path=folder, settings=Settings(anonymized_telemetry=False)))
-        _open.move_to_end(owner)
-        index.users += 1
+    folder, lock = index_dir(owner), None
+    if create:
+        in_use.refuse_if_stopped(owner)
+    while True:
+        with _open_lock:
+            _open_lock.wait_for(lambda: owner not in _closed)
+            if create and in_use.is_stopped(owner):
+                if lock is not None:
+                    lock.release()
+                raise in_use.BeingDeleted()
+            index = _open.get(owner)
+            if index is None and lock is not None:
+                try:
+                    if create:
+                        os.makedirs(folder, exist_ok=True)
+                    elif not os.path.isdir(folder):
+                        raise KeyError("this user has no documents")
+                    index = _Index(chromadb.PersistentClient(path=folder, settings=Settings(anonymized_telemetry=False)), lock)
+                except BaseException:
+                    lock.release()
+                    raise
+                _open[owner], lock = index, None
+            if index is not None:
+                _open.move_to_end(owner)
+                index.users += 1
+                break
+        lock = work_locks.Lock("index", owner, shared=True)         # waited for without holding up other users
+        if not lock.take(20):
+            raise database.DatabaseUnavailable("an index was locked by another process for too long")
+    if lock is not None:
+        lock.release()              # another thread opened it meanwhile
     try:
         yield index
     finally:
@@ -321,16 +363,22 @@ def close_indexes() -> None:
 
 @contextlib.contextmanager
 def closed_index(owner: str, seconds: float):
-    """This user's index closed for the length of the block, once nobody is using it. Yields False when that took longer than
-    `seconds`: then the folder must be left alone."""
+    """This user's index closed for the length of the block, once nobody is using it, in any process. Yields False when that
+    took longer than `seconds`: then the folder must be left alone."""
+    end = time.monotonic() + seconds
     with _open_lock:
         free = _open_lock.wait_for(lambda: owner not in _closed and (owner not in _open or _open[owner].users == 0), seconds)
         if free:
             _closed.add(owner)
             if owner in _open:
-                _open.pop(owner).client.close()
+                _close(owner)
     try:
-        yield free
+        if not free:
+            yield False
+            return
+        work_locks.send(do="close index", owner=owner)
+        with work_locks.exclusive("index", owner, max(end - time.monotonic(), 0)) as alone:
+            yield alone is not None
     finally:
         if free:
             with _open_lock:

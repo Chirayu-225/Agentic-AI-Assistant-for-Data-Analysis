@@ -16,15 +16,15 @@ Env vars (optional): AST_DATA_DIR (default: the data folder beside this package)
 """
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import os
 import re
 import tempfile
-import threading
 import uuid
 from typing import Iterator, Optional
 
-from storage import in_use
+from storage import database, in_use, work_locks
 
 SCHEME = "local://"
 _ID_RE = re.compile(r"[0-9a-f]{32}")
@@ -48,13 +48,14 @@ def max_upload_bytes() -> int:
     return int(float(os.environ.get("MAX_UPLOAD_MB", "200")) * 1024 * 1024)
 
 
-_locks: dict[str, threading.RLock] = {}
-
-
-def lock(owner) -> threading.RLock:
-    """Held while a file of this user is put in place and recorded, and while one is looked up and removed. Otherwise a file could
-    be uploaded again just as its old copy is being deleted, and be lost."""
-    return _locks.setdefault(str(uuid.UUID(str(owner))), threading.RLock())
+@contextlib.contextmanager
+def lock(owner):
+    """Held while a file of this user is put in place and recorded, and while one is looked up and removed, by one process at a
+    time. Otherwise a file could be uploaded again just as its old copy is being deleted, and be lost."""
+    with work_locks.exclusive("files", uuid.UUID(str(owner)), 20) as held:
+        if held is None:
+            raise database.DatabaseUnavailable("the files of a user were locked for too long")
+        yield held
 
 
 class UploadTooLarge(Exception):
@@ -104,6 +105,7 @@ class UploadWriter:
 
     def __init__(self, owner, limit: int | None = None):
         in_use.refuse_if_stopped(owner)
+        self._owner = owner
         self.limit = max_upload_bytes() if limit is None else limit
         self.size = 0
         self.sha256 = ""
@@ -127,6 +129,11 @@ class UploadWriter:
         if self.size == 0:
             self.abort()
             raise ValueError("The uploaded file is empty.")
+        try:
+            in_use.refuse_if_stopped(self._owner)
+        except BaseException:
+            self.abort()
+            raise
         self._fh.close()
         self._done = True
         self.sha256 = self._hash.hexdigest()
@@ -152,6 +159,14 @@ class UploadWriter:
             os.remove(self._tmp)
         except OSError:
             pass
+
+
+def remove_unrecorded(url: str, owner) -> None:
+    """A file whose user was deleted while it arrived, and the folders made for it."""
+    with contextlib.suppress(OSError):
+        os.remove(_path_for(url, owner))
+        os.rmdir(upload_dir(owner))
+        os.rmdir(user_dir(owner))
 
 
 def users_on_disk() -> Iterator[str]:

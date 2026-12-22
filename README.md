@@ -13,7 +13,7 @@ Ask plain-English questions about a spreadsheet and get numbers you can check. T
 
 | | |
 |---|---|
-| Automated test modules | **145**, all offline (no network, no API key) |
+| Automated test modules | **146**, all offline (no network, no API key) |
 | Eval gate | **56** hand-checked questions over 4 datasets: 56 correct, **0 wrong answers shown as verified** |
 | Adversarial suite | **92** attack checks: query-plan, sandbox, prompt injection, hijacked model, cross-session, resource |
 | Double computation | **10 of 10** injected engine faults caught; no false alarms over **2,500** random plans |
@@ -442,7 +442,7 @@ From the `AST 2.0` folder, in PowerShell (the whole suite takes several minutes)
 .\astfs\Scripts\python.exe run_tests.py
 ```
 
-That runs all 145 test modules, offline. Words after it run only the modules whose name contains them:
+That runs all 146 test modules, offline. Words after it run only the modules whose name contains them:
 
 ```powershell
 .\astfs\Scripts\python.exe run_tests.py storage llm
@@ -561,7 +561,7 @@ All routes are `POST` unless noted, take JSON, and require the `X-Service-Secret
 - **The sandbox is a hardened process, not a container or VM.**
 - **`SANDBOX_LOCAL_FAST_MODE` is a developer setting that turns off sandbox isolation**; the headings still say "sandbox" when it is on.
 - **Prompt injection is reduced, not solved**; a model that obeys injected text still cannot get past the validator or the sandbox.
-- **One backend process is assumed.** The daily AI calls, the request limits and the redos of a chart are counted in the database, for all processes together. Caches, breaker state and the document index are still per process, and deleting stops running work in its own process only.
+- **One backend process is assumed.** The daily AI calls, the request limits and the redos of a chart are counted in the database, for all processes together. Deleting stops running work in every process and empties their caches. The document index, the progress of indexing and the breaker state are still per process, so run only one.
 - **A database administrator can still change history**: versions are fixed for the app and for the owner of the tables, but whoever administers PostgreSQL can drop the triggers.
 - **The second provider is a different model**; the eval gate measured the primary model only.
 - **Scanned PDFs** need OCR, which isn't implemented.

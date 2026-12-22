@@ -72,6 +72,13 @@ def forget(session_id: str, job_id: Optional[str] = None) -> None:
             del _jobs[found]
 
 
+def forget_finished() -> None:
+    """Drops every finished job. How its document ended is in the database."""
+    with _lock:
+        for found in [i for i, j in _jobs.items() if j.finished is not None]:
+            del _jobs[found]
+
+
 def running(session_id: str, job_id: str) -> bool:
     with _lock:
         job = _jobs.get(job_id)

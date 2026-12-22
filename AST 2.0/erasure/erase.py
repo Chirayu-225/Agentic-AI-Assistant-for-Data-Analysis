@@ -15,15 +15,19 @@ and for an account
     4. the folder is removed, and the note is cleared
 A stop before the transaction of an account leaves the mark, a later one leaves the note. resume() looks for both.
 
+SEVERAL PROCESSES. One deletion of a user takes place at a time, in whichever process: _turn(). Whoever finishes one holds the
+same lock, and the others skip it. Before a document or an account goes, every process is told to end its work on it, and is
+waited for (storage/in_use.py). Afterwards every process is told to forget what it kept in memory.
+
 A file that is still in use (Windows does not let go of it) is tried again in the background until it is gone.
 
 What goes with an item, in words for the confirmation, is in goes_with.py; it uses the same plan_document() as the deletion.
 """
 from __future__ import annotations
 
+import contextlib
 import os
 import re
-import sys
 import threading
 import time
 from dataclasses import dataclass, field
@@ -32,9 +36,9 @@ from analysis import profiler
 from audit import audit_ledger, audit_log
 from auth import accounts
 from llm import llm_provider
-from rag import index_jobs
+from rag import index_jobs, rag_engine
 from security import rate_limiter
-from storage import cache_layer, database, datasets, documents, in_use, local_store, result_store, saved, session_cache
+from storage import cache_layer, database, datasets, documents, in_use, local_store, result_store, saved, session_cache, work_locks
 
 WAIT_S = 20.0            # how long a deletion waits for running work to end
 RETRY_S = (1, 2, 5, 10, 30, 60)
@@ -45,8 +49,8 @@ _NOTE = re.compile(_USER + r"(?:/(chroma|(?:uploads|versions|results)/[0-9a-f-]{
 class Busy(RuntimeError):
     """str(e) is written for the user."""
 
-    def __init__(self):
-        super().__init__("This document is being indexed right now. Try again in a moment.")
+    def __init__(self, why: str = "This document is being indexed right now. Try again in a moment."):
+        super().__init__(why)
 
 
 # ── one item ─────────────────────────────────────────────────────────────────
@@ -97,28 +101,25 @@ def document(owner, document_id: str) -> bool:
     plan = plan_document(owner, document_id)
     if plan is None:
         return False
-    for d in plan.documents:
-        in_use.stop(d.id)
-    end = time.monotonic() + WAIT_S
-    if not all([in_use.wait_until_idle(d.id, max(end - time.monotonic(), 0)) for d in plan.documents]):
-        for d in plan.documents:
-            in_use.go_on(d.id)
-        raise Busy()
+    ids = [d.id for d in plan.documents]
+    left = lambda until=time.monotonic() + WAIT_S: max(until - time.monotonic(), 0)
 
     def rows(conn) -> bool:
+        if not in_use.still_alone(*ids):
+            raise database.DatabaseUnavailable("the locks of a deletion were lost, so nothing was deleted")
         gone = [_erase(conn, "document", d.id) for d in plan.documents]
         for i in [*(t.id for t in plan.tables), *plan.uploads]:
             _erase(conn, "dataset", i)
         return gone[0]
+    deleted = False
     try:
-        done = _delete(owner, rows)
-        for d in plan.documents:
-            index_jobs.forget(str(owner), str(d.id))
-        return done
-    except BaseException:
-        for d in plan.documents:
-            in_use.go_on(d.id)
-        raise
+        if not all([in_use.stop(i, left()) for i in ids]) or not all([in_use.wait_until_idle(i, left()) for i in ids]):
+            raise Busy()
+        deleted = _delete(owner, rows, ids)
+        return deleted
+    finally:
+        for i in ids:
+            (in_use.release if deleted else in_use.go_on)(i)
 
 
 def answer(owner, item_id: str) -> bool:
@@ -142,26 +143,39 @@ def _erase(conn, what: str, item_id) -> bool:
     return conn.execute(f"SELECT ast_erase_{what}(%s)", (item_id,)).fetchone()[0]
 
 
-_turns: dict[str, threading.RLock] = {}
+def _turn(owner, seconds: float = 0):
+    """One deletion of a user at a time, its files included, in all processes. None when it was not free in time."""
+    return work_locks.exclusive("turn", owner, seconds)
 
 
-def _turn(owner) -> threading.RLock:
-    """One deletion of a user at a time, its files included."""
-    return _turns.setdefault(str(owner), threading.RLock())
+@contextlib.contextmanager
+def _own_turn(owner):
+    """The turn for the deletion of one item. When the whole account is being deleted meanwhile, that one waits for this request,
+    so this one must not wait for it: the item goes with the account."""
+    end = time.monotonic() + WAIT_S
+    while True:
+        in_use.refuse_if_stopped(owner)
+        with _turn(owner) as turn:
+            if turn is not None:
+                yield
+                return
+        if time.monotonic() >= end:
+            raise Busy("Something else of yours is being deleted right now. Try again in a moment.")
+        time.sleep(0.05)
 
 
-def _delete(owner, rows) -> bool:
+def _delete(owner, rows, document_ids=()) -> bool:
     """Runs `rows` in one transaction, then removes the files it noted. The memory is cleared in any case: what is kept there is
     only a copy, and it is not known which part of it came from the item."""
     owner = str(owner)
     audit_log.flush()                   # what is still on its way is about the item too
-    with _turn(owner):
+    with _own_turn(owner):
         before = _results(owner)
         with database.transaction(owner) as conn:
             done = rows(conn)
-        for gone in before - _results(owner):
-            result_store.forget(owner, gone)
-        _forget(owner)
+        if done:
+            in_use.gone(document_ids)
+        _forget_everywhere(owner, sorted(before - _results(owner)), [str(i) for i in document_ids] if done else [])
         if done:
             try:
                 finished = _clear_notes(owner)
@@ -178,6 +192,46 @@ def _results(owner: str) -> set[str]:
         return {r[0].hex for r in conn.execute("SELECT id FROM results WHERE user_id = %s", (owner,)).fetchall()}
 
 
+def _forget_everywhere(owner: str, results=(), document_ids=(), account: bool = False) -> None:
+    """In this process now, and in the others as soon as they hear it."""
+    signal = {"owner": owner, "results": list(results), "documents": list(document_ids), "account": account}
+    _forget_signal(signal)
+    size = 100                          # a signal may have 8,000 characters
+    for start in range(0, max(len(signal["results"]), len(signal["documents"]), 1), size):
+        work_locks.send(do="forget", **{k: v[start:start + size] if isinstance(v, list) else v for k, v in signal.items()})
+
+
+def _forget_signal(signal: dict) -> None:
+    """Now, and again when the work that is running for this user ends: it may put back what it has already read."""
+    owner = signal["owner"]
+
+    def forget() -> None:
+        if signal["account"]:
+            _forget_account(owner)
+            return
+        for gone in signal["results"]:
+            result_store.forget(owner, gone)
+        for gone in signal["documents"]:
+            index_jobs.forget(owner, gone)
+        _forget(owner)
+    forget()
+    in_use.after_work(owner, forget)
+
+
+def _forget_all() -> None:
+    """A signal may have been missed, so nothing that is kept in memory is certain to be still wanted."""
+    cache_layer.clear_all()
+    for cache in (session_cache, result_store, llm_provider.cached_llm_call):
+        cache.clear()
+    profiler._PROFILE_CACHE.clear()
+    audit_ledger.store_drop(())
+    index_jobs.forget_finished()
+
+
+work_locks.on_signal("forget", _forget_signal)
+work_locks.on_missed(_forget_all)
+
+
 def _forget(owner: str) -> None:
     """Everything the memory holds that was made from this user's data, except tables of joins, which have an id of their own."""
     for cache in (cache_layer, session_cache, profiler, llm_provider):
@@ -187,8 +241,9 @@ def _forget(owner: str) -> None:
 
 # ── the noted files ──────────────────────────────────────────────────────────
 
-def _clear_notes(owner: str = "") -> bool:
-    """Removes what is noted, for one user or for all. False when something is left to try again."""
+def _clear_notes(owner: str = "", idle: bool | None = None) -> bool:
+    """Removes what is noted, for one user or for all. False when something is left to try again, or another process is at it.
+    `idle`: whether the work for this deleted account has ended everywhere. None: not known yet."""
     with database.transaction() as conn:
         notes = [r[0] for r in conn.execute("SELECT path FROM erasures WHERE %s = '' OR path = 'users/' || %s OR starts_with(path, 'users/' || %s || '/') "
                                             "ORDER BY path", (owner, owner, owner)).fetchall()]
@@ -198,23 +253,33 @@ def _clear_notes(owner: str = "") -> bool:
         if match is None:
             print("[erase] a note names no file of this app, so it was left alone", flush=True)
             continue
-        with _turn(match[1]):
+        with _turn(match[1]) as turn:
+            if turn is None:
+                left += 1
+                continue
+            if not _is_noted(note):
+                continue                # another process has done it
             try:
-                done = _remove(match[1], match[2])
+                done = _remove(match[1], match[2], idle)
             except OSError as e:
                 print(f"[erase] a file could not be removed yet: {type(e).__name__}", flush=True)
                 done = False
-            if done:
+            if done and turn.held():
                 _cross_off(note)
             else:
                 left += 1
     return left == 0
 
 
-def _remove(owner: str, what: str | None) -> bool:
+def _is_noted(note: str) -> bool:
+    with database.transaction() as conn:
+        return conn.execute("SELECT EXISTS (SELECT 1 FROM erasures WHERE path = %s)", (note,)).fetchone()[0]
+
+
+def _remove(owner: str, what: str | None, idle: bool | None = None) -> bool:
     """Removes a user's folder (what: None), makes the document index new, or removes one file."""
     if what is None:
-        return _remove_folder(owner)
+        return _remove_folder(owner, idle)
     if what == "chroma":
         return _rebuild_index(owner)
     path = os.path.join(local_store.user_dir(owner), *what.split("/"))
@@ -235,23 +300,24 @@ def _rebuild_index(owner: str) -> bool:
     folder = os.path.join(local_store.user_dir(owner), "chroma")
     if not any(os.path.isdir(folder + e) for e in ("", ".new", ".old")):
         return True
-    from rag import rag_engine
     return rag_engine.rebuild_index(owner, lambda: {d.collection for d in documents.list_all(owner, limit=None)[0]}, WAIT_S)
 
 
-def _remove_folder(owner: str) -> bool:
+def _remove_folder(owner: str, idle: bool | None = None) -> bool:
+    """True only when no process was working for the deleted account any more: one that was may still leave a file, so the note
+    stays and the folder is removed again."""
     with database.transaction() as conn:
         if accounts.exists(conn, owner):
             print("[erase] a folder is noted for removal although its account is there, so it was left alone", flush=True)
             return False
-    engine = sys.modules.get("rag.rag_engine")
-    if engine is None:                  # not loaded: no index is open
-        _remove_tree(local_store.user_dir(owner))
-        return True
-    with engine.closed_index(owner, WAIT_S) as free:
+    if idle is None:
+        idle = _stop_work(owner, 0, 0)
+    with rag_engine.closed_index(owner, WAIT_S) as free:
         if free:
             _remove_tree(local_store.user_dir(owner))
-        return free
+    if free and idle:
+        in_use.release(owner)
+    return free and idle
 
 
 def _remove_tree(path: str) -> None:
@@ -280,25 +346,27 @@ def _mark(owner: str) -> None:
 
 
 def _finish_account(owner: str, own_requests: int = 0) -> bool:
+    gone = False
     try:
-        with _turn(owner):
-            idle = _stop_work(owner, own_requests)
-            _forget_account(owner)
-            _erase_account(owner)
-            gone = _clear_notes(owner)
-            _forget_account(owner)      # what a last running request may have put back
+        with _turn(owner, WAIT_S) as turn:
+            if turn is not None:        # else another process is finishing it
+                idle = _stop_work(owner, own_requests)
+                _forget_everywhere(owner, account=True)
+                _erase_account(owner)
+                gone = _clear_notes(owner, idle)
+                _forget_everywhere(owner, account=True)     # what a last running request may have put back
     except Exception:
         finish_in_background()
         raise
-    if not (gone and idle):
-        _watched.add(owner)
+    if not gone:
         finish_in_background()
     return gone
 
 
-def _stop_work(owner: str, own_requests: int) -> bool:
-    in_use.stop(owner)
-    return in_use.wait_until_idle(owner, WAIT_S, own_requests)
+def _stop_work(owner: str, own_requests: int, seconds: float | None = None) -> bool:
+    """In every process. False when some of it was still running after WAIT_S."""
+    seconds = WAIT_S if seconds is None else seconds
+    return in_use.stop(owner, seconds) and in_use.wait_until_idle(owner, seconds, own_requests)
 
 
 def _forget_account(owner: str) -> None:
@@ -316,33 +384,29 @@ def _erase_account(owner: str) -> None:
 
 # ── finishing ────────────────────────────────────────────────────────────────
 
-_watched: set[str] = set()              # deleted accounts for which a request was still running: it could have left a file
 _finisher: threading.Thread | None = None
 _finisher_lock = threading.Lock()
 _again = False                          # something was left behind while the thread was working
 
 
 def resume() -> bool:
-    """Finishes every deletion that has begun. True when nothing is left to do."""
-    with database.transaction() as conn:
-        unfinished = accounts.being_erased(conn)
-    for owner in unfinished:
-        with _turn(owner):
-            _stop_work(owner, 0)
-            _forget_account(owner)
-            _erase_account(owner)
-    done = _clear_notes()
-    for owner in list(_watched):
-        if not in_use.wait_until_idle(owner, 0):
-            done = False
-            continue
-        _forget_account(owner)
-        with _turn(owner):
-            if _remove(owner, None):
-                _watched.discard(owner)
-            else:
-                done = False
-    return done
+    """Finishes every deletion that has begun. True when nothing is left to do. One that another process is at is skipped and
+    looked at again later, in case that process stops too."""
+    def unfinished() -> list[str]:
+        with database.transaction() as conn:
+            return [str(u) for u in accounts.being_erased(conn)]
+    skipped = False
+    for owner in unfinished():
+        with _turn(owner) as turn:
+            if turn is None:
+                skipped = True
+            elif owner in unfinished():         # not finished by another process meanwhile
+                idle = _stop_work(owner, 0)
+                _forget_everywhere(owner, account=True)
+                _erase_account(owner)
+                _clear_notes(owner, idle)
+                _forget_everywhere(owner, account=True)
+    return _clear_notes() and not skipped
 
 
 def finish_in_background() -> None:

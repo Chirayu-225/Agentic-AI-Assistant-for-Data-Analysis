@@ -502,9 +502,14 @@ async def current_user(request: Request, x_service_secret: str = Header(default=
         if e.status_code == 401:
             await run_in_threadpool(_limit, "ip", _client_ip(request))
         raise
-    if not in_use.begin(user.id):           # the account is being deleted since a moment ago
+
+    def begin() -> bool:                    # noted here and not after the wait: a request that is cancelled must end it too
+        if in_use.begin(user.id):
+            request.state.working_for = user.id
+            return True
+        return False
+    if not await run_in_threadpool(_auth_errors, begin):           # the account is being deleted since a moment ago
         raise HTTPException(status_code=401, detail=auth_service.SIGNED_OUT)
-    request.state.working_for = user.id
     if path not in _NOT_COUNTED:
         await run_in_threadpool(_limit, "user", str(user.id))
     owner.set_owner(user.id)
@@ -631,7 +636,11 @@ def _keep(user_id, out: dict, work) -> dict:
     def failed(job):
         if job.exception() is not None:
             print(f"[saved] an answer was not saved: {type(job.exception()).__name__}", flush=True)
-    if not in_use.begin(user_id):
+    try:
+        begun = in_use.begin(user_id)
+    except database.DatabaseUnavailable:
+        begun = False
+    if not begun:
         return {**out, "saved": {"note": NOT_SAVED}}
     try:
         job = _savers.submit(work)

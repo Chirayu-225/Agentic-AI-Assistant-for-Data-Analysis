@@ -17,6 +17,9 @@ import uuid
 from dataclasses import dataclass
 from typing import Optional
 
+from storage import database, in_use
+
+
 def start_erasing(conn, user_id) -> None:
     """From now on every session and sign-in of this account is refused (sessions.check, sign_in)."""
     conn.execute("UPDATE users SET erasing = true WHERE id = %s", (user_id,))
@@ -33,6 +36,15 @@ def count_sign_ins(conn, user_id) -> int:
 def being_erased(conn) -> list[str]:
     """Accounts whose deletion has begun and whose rows are still there."""
     return [str(r[0]) for r in conn.execute("SELECT id FROM users WHERE erasing ORDER BY id").fetchall()]
+
+
+def is_there(user_id: str) -> bool:
+    """False also while it is being deleted."""
+    with database.transaction() as conn:
+        return conn.execute("SELECT EXISTS (SELECT 1 FROM users WHERE id = %s AND NOT erasing)", (user_id,)).fetchone()[0]
+
+
+in_use.ask_for_users(is_there)
 
 
 PROVIDERS = {"google": "Google", "github": "GitHub"}

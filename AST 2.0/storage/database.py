@@ -67,6 +67,12 @@ def _table(name: str) -> str:
 
 _pool = None
 _lock = threading.Lock()
+_before_close: list = []
+
+
+def before_close(fn) -> None:
+    """For work_locks.py, which has a connection of its own."""
+    _before_close.append(fn)
 
 
 def _on_connect(conn) -> None:
@@ -107,6 +113,8 @@ def open_at_startup() -> None:
 
 def close() -> None:
     global _pool
+    for fn in _before_close:
+        fn()
     with _lock:
         if _pool is not None:
             _pool.close()

@@ -74,6 +74,8 @@ One table, no extra program. Several workers take jobs with [`FOR UPDATE SKIP LO
 - **Stop and forget.** A delete sends `NOTIFY` with the id. Every process ends that work at its next step and empties its caches for it. After a lost connection a process empties all its caches, because it may have missed a signal.
 - **One finisher.** Whoever finishes a deletion holds an exclusive lock for that account; the others skip it.
 
+As built in S2 (no migration, `storage/work_locks.py`): besides the work lock, a delete holds a *stop* lock that new work asks for in passing, so nothing begins while the signal is still on its way. The same connection holds the locks for one deletion of a user at a time, for putting a file in place or removing it, and for an open document index: a delete asks the other processes to close theirs. If a delete loses its connection before the rows are gone, it deletes nothing and says so. If work on a deleted account was still running after 20 s, the folder is removed again once that work has ended. Whether a document "is being indexed" is still known only to the process that indexes it, and a process that starts marks the running jobs of others as interrupted: that is S4.
+
 ### 3.4 Shared counters
 
 - **All users' AI calls:** one row for each day, counted in the same transaction as the user's own call: first the user's row, then the row for all. Always the same order, so two calls cannot block each other for ever. The transaction ends before the model is asked. The old file is read once, on the day of the change.
@@ -269,7 +271,7 @@ Each step is one commit and leaves the app working. Every step also runs the ful
 | # | Step | Tests | Size |
 |---|---|---|---|
 | **S1** (built) | Shared counters: AI calls of all users, requests a minute, redone charts | 2 processes, 200 calls against a cap of 50: exactly 50. Midnight. Database down: no uncounted call | M, 500 |
-| **S2** | Work locks, stop and forget signals, one finisher | Delete in A while B works, uploads or indexes; B killed; the signal connection cut; nothing of the marker text left | M, 700 |
+| **S2** (built) | Work locks, stop and forget signals, one finisher | Delete in A while B works, uploads or indexes; B killed; the signal connection cut; nothing of the marker text left | M, 700 |
 | **S3** | Document index in files instead of Chroma, existing ones copied over | The same passages as before on the test documents; stop at each point of the copy; delete leaves no text; 2 processes read and write | L, 900 |
 | **S4** | Job table and worker, for indexing | Each job once with 3 workers; killed worker; late worker cannot save; fair order; A cannot see B's job; cancel | L, 900 |
 | **S5** | Auto-Analyze and the cleaning agent as jobs | Same results as today; closed page; a crash spends no call twice; limits count for the right person | M, 600 |

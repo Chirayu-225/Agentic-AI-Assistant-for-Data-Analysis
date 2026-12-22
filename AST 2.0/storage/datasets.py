@@ -17,7 +17,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Callable, Optional
 
-from storage import database, local_store, saved, versions
+from storage import database, in_use, local_store, saved, versions
 
 SOURCES = ("upload", "drive", "mysql", "postgres", "document_table", "join")
 GRACE_SECONDS = 3600            # an upload of another running copy of the app may still be on its way
@@ -61,9 +61,16 @@ def record(owner, sha256: str, name: str, size: int, source: str, origin: Option
 
 def put_in_place(owner, writer: local_store.UploadWriter, name: str, source: str, origin: Optional[uuid.UUID] = None) -> str:
     """The written file under its final name, and its record; returns its address."""
+    import psycopg
     with local_store.lock(owner):
         url = writer.finish()
-        record(owner, writer.sha256, name, writer.size, source, origin)
+        try:
+            record(owner, writer.sha256, name, writer.size, source, origin)
+        except psycopg.errors.ForeignKeyViolation:
+            local_store.remove_unrecorded(url, owner)
+            raise in_use.BeingDeleted() from None
+        if not local_store.exists(url, owner):          # the lock was lost, and a deletion came in between
+            raise database.DatabaseUnavailable("a file was removed while it was being recorded")
     return url
 
 

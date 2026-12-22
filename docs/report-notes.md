@@ -93,6 +93,12 @@ Short sections for the project report, one for each feature. "Tested" means an a
 **How it works.** The counts are in the database instead of in one process or a file. Checking a limit and adding one happen in one step with the row locked, so two processes cannot both take the last place. An AI call is counted for the user and for everybody in one transaction, before the model is asked. If the database is down, no AI call is made.
 **How it was tested.** `test_shared_counters.py` starts two real processes at the same moment: of 200 calls against a cap of 50, exactly 50 were made. It also checks midnight, the end of a minute, a deleted account and a database that is down. No real model was used. Running the whole app with several backends is not supported yet.
 
+## Deleting while another process works
+
+**What it does.** When something is deleted in one backend process while another one is still working on it, the other one stops, forgets what it had in memory, and leaves nothing behind. This is the second step towards running more than one.
+**How it works.** Each process has one extra database connection. While it works for a user or on a document it holds a shared lock there, and a deletion needs the lock for itself, so it waits up to 20 seconds. A process that is killed loses its locks at once, so nobody waits for it. A deletion also sends the other processes a signal with the id: end this work and forget it. If a process loses the connection, it starts nothing new until it is connected again, checks whether its running work may go on, and empties its memory, because it may have missed a signal. A half-finished deletion is finished by one process, and the others skip it.
+**How it was tested.** `test_two_processes.py` runs two real processes on one throwaway database. One deletes while the other answers a question, indexes a document, analyses a dataset or uploads the same file. It also kills a process, cuts the connection of each, and lets two processes finish the same deletion. A marker text is searched for in every file and table afterwards. No real model was used. Running the whole app with several backends is not supported yet.
+
 ## Clean-up of old data
 
 **What it does.** A command lists data left from before accounts and removes it only when asked.
