@@ -38,13 +38,19 @@ def child_env(base=None):
     return env
 
 
-USE_THE_PORTS = ("tests.jobs.test_start", "tests.web.test_sign_in")      # 8100 and 3100: one after the other
+USE_THE_PORTS = ("tests.jobs.test_start", "tests.api.test_several_backends", "tests.web.test_sign_in")      # 8100 and 3100: one after the other
 _ports = threading.Lock()
 
 
 def run(module):
     with _ports if module in USE_THE_PORTS else contextlib.nullcontext():
         return run_now(module)
+
+
+def said_why(out, err):
+    """The checks that failed, with what they found. When there are none, the last line: what stopped the test."""
+    failed = [ln.strip() for ln in out.splitlines() if ln.lstrip().startswith(("[FAIL]", "FAIL"))]
+    return failed or (err.strip() or out.strip()).splitlines()[-1:]
 
 
 def run_now(module):
@@ -57,7 +63,7 @@ def run_now(module):
                            text=True, encoding="utf-8", errors="replace", env=env, timeout=300)
         ok = None if r.returncode == SKIPPED else r.returncode == 0
         lines = (r.stdout + r.stderr).strip().splitlines()
-        tail = [ln for ln in lines if ln.startswith("SKIPPED")][:1] if ok is None else lines[-1:]
+        tail = [ln for ln in lines if ln.startswith("SKIPPED")][:1] if ok is None else said_why(r.stdout, r.stderr)
     except subprocess.TimeoutExpired:
         ok, tail = False, ["timed out after 300s"]
     return module, ok, time.time() - t0, tail
@@ -109,7 +115,9 @@ def main(argv):
             cluster.stop()
     word = {True: "PASS ", False: "FAIL ", None: "SKIP "}
     for m, ok, secs, tail in results:
-        print(word[ok] + f"{m} ({secs:.1f}s)" + ("" if ok else "  " + (tail[0][:200] if tail else "")))
+        print(word[ok] + f"{m} ({secs:.1f}s)" + ("" if ok else "  " + (tail[0][:600] if tail else "")))
+        for more in tail[1:10] if ok is False else ():
+            print("     " + more[:600])
     failed = [m for m, ok, *_ in results if ok is False]
     skipped = [m for m, ok, *_ in results if ok is None]
     after = real_data()

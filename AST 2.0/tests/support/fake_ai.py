@@ -17,6 +17,7 @@ import threading
 import time
 
 DEFECT = "COLUMN: region\nTYPE: inconsistent_categories\nEVIDENCE: 'Nrth' and 'North'\nACTION: write them the same way\n"
+JOIN = 'REASONING: r.\n\n```python\nresult = con.sql("""SELECT o.order_id, o.amount, c.country FROM orders o JOIN people c ON o.customer_id = c.customer_id""").df()\n```'
 _lock = threading.Lock()
 _seen = {"n": 0}
 
@@ -36,6 +37,10 @@ def reply(prompt: str) -> str:
         return "TITLE: Amount by region\nSUPPORTS: 1\nSPEC: bar chart of summed amount by region"
     if "generating ONE chart" in prompt:
         return "g = df.groupby('region')['amount'].sum().reset_index()\nresult = px.bar(g, x='region', y='amount')"
+    if "expert document analyst" in prompt or "Read the following passages" in prompt:
+        return "- It says so [Passage 1]."
+    if "con.sql" in prompt:
+        return JOIN
     return "[]"
 
 

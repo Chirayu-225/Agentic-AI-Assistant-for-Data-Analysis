@@ -13,7 +13,7 @@ Ask plain-English questions about a spreadsheet and get numbers you can check. T
 
 | | |
 |---|---|
-| Automated test modules | **155**, all offline (no network, no API key) |
+| Automated test modules | **156**, all offline (no network, no API key) |
 | Eval gate | **56** hand-checked questions over 4 datasets: 56 correct, **0 wrong answers shown as verified** |
 | Adversarial suite | **92** attack checks: query-plan, sandbox, prompt injection, hijacked model, cross-session, resource |
 | Double computation | **10 of 10** injected engine faults caught; no false alarms over **2,500** random plans |
@@ -338,13 +338,19 @@ Backend and worker together, in a PowerShell window in `AST 2.0`:
 .\astfs\Scripts\python.exe -m start
 ```
 
-This starts two programs: the backend on port 8000, and the **worker**, which indexes documents and runs Auto-Analyze and the Data Quality Agent. Ctrl+C ends both. If the worker stops by itself, it is started again. While you change the backend's code, add `--reload`; the worker does not reload, so restart after a change to that work:
+This starts three processes: two backends, which share port 8000, and the **worker**, which indexes documents and runs Auto-Analyze and the Data Quality Agent. Ctrl+C ends all of them. If one stops by itself, the others go on and it is started again. With less than 8 GB of memory free, start one backend instead of two:
+
+```powershell
+.\astfs\Scripts\python.exe -m start --backends 1
+```
+
+While you change the backend's code, add `--reload`. It starts one backend. The worker does not reload, so restart after a change to that work:
 
 ```powershell
 .\astfs\Scripts\python.exe -m start --reload
 ```
 
-To run them apart, use one window for each. Without a worker, indexing, Auto-Analyze and the Data Quality Agent wait in the queue, and the page says that the program is not running. Everything else works.
+To run them apart, use one window for each (this way there is one backend). Without a worker, indexing, Auto-Analyze and the Data Quality Agent wait in the queue, and the page says that the program is not running. Everything else works.
 
 A worker does one document and up to two long jobs at the same time, so a long analysis does not hold up anybody's documents. After a crash, indexing starts again by itself. Auto-Analyze and the agent do not, because they call the AI: they are marked as interrupted, and the page has a **Run again** button.
 
@@ -355,7 +361,7 @@ A worker does one document and up to two long jobs at the same time, so a long a
 .\astfs\Scripts\python.exe -m jobs.worker
 ```
 
-**Memory.** The worker takes about 0.6 GB at first, 1.6 GB once the model for document search is loaded, and up to 1.9 GB while it indexes (measured with 500 passages; a large PDF may need more). With two analyses of a table with 150,000 rows at the same time it took up to 2.2 GB, and their calculations, which run in processes of their own, 0.6 GB each: 3.2 GB in all. The backend takes about as much, because it needs the same model for questions.
+**Memory.** The worker takes about 0.6 GB at first, 1.6 GB once the model for document search is loaded, and up to 1.9 GB while it indexes (measured with 500 passages; a large PDF may need more). With two analyses of a table with 150,000 rows at the same time it took up to 2.2 GB, and their calculations, which run in processes of their own, 0.6 GB each: 3.2 GB in all. Each backend takes about 0.6 GB at first and 1.6 GB with the same model, which it needs for questions about documents. Two backends and a worker together need about 5 GB.
 
 Web app, in a second window in `AST NextJS`:
 
@@ -470,7 +476,7 @@ From the `AST 2.0` folder, in PowerShell (the whole suite takes several minutes)
 .\astfs\Scripts\python.exe run_tests.py
 ```
 
-That runs all 155 test modules, offline. Words after it run only the modules whose name contains them:
+That runs all 156 test modules, offline. Words after it run only the modules whose name contains them:
 
 ```powershell
 .\astfs\Scripts\python.exe run_tests.py storage llm
@@ -592,7 +598,8 @@ All routes are `POST` unless noted, take JSON, and require the `X-Service-Secret
 - **The sandbox is a hardened process, not a container or VM.**
 - **`SANDBOX_LOCAL_FAST_MODE` is a developer setting that turns off sandbox isolation**; the headings still say "sandbox" when it is on.
 - **Prompt injection is reduced, not solved**; a model that obeys injected text still cannot get past the validator or the sandbox.
-- **One backend process is assumed.** The daily AI calls, the request limits and the redos of a chart are counted in the database, for all processes together. Deleting stops running work in every process and empties their caches. The document index is in files that several processes can read, and long jobs are in a queue that any number of workers may share. The start-up checks and the breaker state are still per process, so run only one backend.
+- **Several backends run on one computer only.** They share the files in `AST 2.0/data` and the port. The caches and the state of the breaker are kept by each process for itself, and `/admin/stats` shows those of the process that answers.
+- **A backend that hangs is not replaced**, only one that stops. The other one goes on answering.
 - **Cancelling does not cut off an AI call that is already on its way.** The job stops before the next one, and the call that was made stays counted.
 - **A database administrator can still change history**: versions are fixed for the app and for the owner of the tables, but whoever administers PostgreSQL can drop the triggers.
 - **The second provider is a different model**; the eval gate measured the primary model only.

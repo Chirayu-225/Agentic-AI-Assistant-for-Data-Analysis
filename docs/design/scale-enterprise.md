@@ -45,8 +45,8 @@ browser -> web app (3000) -> backend, 2 processes on one port (8000) -> PostgreS
 ```
 
 - The backend answers everything short, including ordinary questions. The worker does only queued jobs.
-- Started with `python -m uvicorn api:app --port 8000 --workers 2` and `python -m jobs.worker`. While developing, one process with `--reload` still works; `--reload` and `--workers` cannot be used together.
-- One start command, `python -m start`, starts both and stops both.
+- One start command, `python -m start`, starts two backends and the worker, and stops all. `--backends 1` changes the number. While developing, one process with `--reload` still works; the two options cannot be used together.
+- As built in S6: the start command keeps the backends itself instead of using uvicorn's `--workers`. On Windows, uvicorn ends its processes with a Ctrl+Break that reached every program in the same terminal. Now each process has a pipe to the start command and ends when it closes. A process that stops is started again; one that hangs is not noticed.
 - **Memory decides the number.** *Measured*: a backend takes about 0.6 GB, and 1.6 GB once the embedding model is loaded. Two backends and one worker need about 5 GB, before the sandboxes.
 - Database connections: at most 10 for each process plus one for signals. Three processes stay far below PostgreSQL's usual 100.
 
@@ -74,7 +74,7 @@ As built in S4 (migration 0010, `storage/job_queue.py`, `jobs/`), with these dif
 - Whether a worker runs is known by a shared lock that it holds. The page says when there is none.
 - A worker that is told to end puts its job back; that is not counted as a crash.
 - A document that is indexed again can be asked about meanwhile, with its earlier index.
-- `python -m start` starts one backend and one worker. Several backends come with S6.
+- `python -m start` starts one backend and one worker. Several backends came with S6.
 - *Measured*: the worker takes 0.55 GB before the model is loaded, 1.6 GB with it, and at most 1.9 GB while indexing 500 passages.
 
 As built in S5 (migration 0011, `jobs/dataset_jobs.py`), with these differences:
@@ -297,7 +297,7 @@ Each step is one commit and leaves the app working. Every step also runs the ful
 | **S3** (built) | Document index in files instead of Chroma, existing ones copied over | The same passages as before on the test documents; stop at each point of the copy; delete leaves no text; 2 processes read and write | L, 900 |
 | **S4** (built) | Job table and worker, for indexing | Each job once with 3 workers; killed worker; late worker cannot save; fair order; A cannot see B's job; cancel | L, 900 |
 | **S5** (built) | Auto-Analyze and the cleaning agent as jobs | Same results as today; closed page; a crash spends no call twice; limits count for the right person | M, 600 |
-| **S6** | Several backends: start command, start-up that leaves others' work alone | The restart, isolation and deletion tests again with 2 backends and a worker; clean in A, ask in B: the new version is used | M, 400 |
+| **S6** (built) | Several backends: start command, start-up that leaves others' work alone | The restart, isolation and deletion tests again with 2 backends and a worker; clean in A, ask in B: the new version is used | M, 400 |
 | **S7** | Locust load test with the fake model | The rules of 3.6; a try to reach a real address fails | M, 500 |
 | **A1** | Tables for workspaces, renamed columns, personal workspaces | Migration on a copy of a filled test database: every row, file and hash is the same afterwards | L, 900 |
 | **A2** | Person and workspace apart in the code; roles in the row rules | Every route for owner, editor, viewer, former member and stranger; the row rules with the app's checks switched off | L, 1,200 |
@@ -308,7 +308,7 @@ Each step is one commit and leaves the app working. Every step also runs the ful
 | **B1** | Figures and the read-only page | Not an administrator: refused, also in the database; no marker text in any reply; totals right with 2 backends | M, 700 |
 | **B2** | Limit and pause | Paused account: requests and jobs stop; entry in My activity; an administrator cannot pause themselves | S, 300 |
 
-Two backends may run only after S6. Until then the app is started with one, as today.
+Two backends run since S6.
 
 **You then test C by hand** with a made-up file: names, emails, a phone number and a column with an odd name, once at each level. The checklist is written with step C2.
 

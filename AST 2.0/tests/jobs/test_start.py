@@ -18,6 +18,7 @@ import subprocess
 import sys
 import urllib.request
 
+import start
 from tests import ROOT
 from tests.jobs.test_worker import Process, check, until
 from tests.support import signed
@@ -47,6 +48,14 @@ def answers():
         return False
 
 
+def port_is_free():
+    try:
+        start._open_port(PORT).close()
+        return True
+    except OSError:
+        return False
+
+
 def main():
     with socket.socket() as s:
         if s.connect_ex(("127.0.0.1", PORT)) == 0:
@@ -63,7 +72,11 @@ def main():
         with open(os.path.join(folder, local_store.content_id(sha) + ".bin"), "wb") as f:
             f.write(text + name.encode())
         return documents.claim(asha, sha, name, False)[0].id
-    ready = lambda doc: until(lambda: documents.get(asha, doc).status == "ready", 40)
+    # A new worker loads the library of the model first, which takes half a minute on a busy computer. One that hangs never ends.
+    ready = lambda doc: until(lambda: documents.get(asha, doc).status == "ready", 120)
+
+    # The backends and the worker end one after the other, in any order: all of them, and the port can be used again.
+    all_gone = lambda: until(lambda: not job_queue.worker_is_running() and not answers() and port_is_free(), 20)
 
     print("== one command starts both ==")
     app = Start()
@@ -73,16 +86,18 @@ def main():
     print("\n== the worker stops by itself ==")
     number = next(int(line.split()[1]) for line in app.log if line.startswith("PROCESS "))
     os.kill(number, signal.SIGTERM)
-    check("it is started again, and the backend answers all the while", app.said("started again in") and answers() and ready(queue("two.txt")), app.log[-10:])
+    check("it is started again", app.said("started again in") and until(lambda: sum(line.startswith("PROCESS ") for line in app.log) == 2, 60), app.log[-10:])
+    check("... while the backend answers", answers(), app.log[-10:])
+    check("... and the new one indexes what is in the queue", ready(queue("two.txt")), app.log[-10:])
 
     print("\n== the end ==")
     app.p.send_signal(getattr(signal, "CTRL_BREAK_EVENT", signal.SIGINT))
     app.p.wait(40)
-    check("told to end: both are gone", until(lambda: not answers() and not job_queue.worker_is_running(), 20), app.log[-10:])
+    check("told to end: both are gone", all_gone(), app.log[-10:])
     app = Start()
     check("(started again)", until(lambda: answers() and job_queue.worker_is_running(), 60), app.log[-10:])
     app.kill()
-    check("the start command is killed: the worker ends too", until(lambda: not job_queue.worker_is_running(), 20) and not answers(), app.log[-10:])
+    check("the start command is killed: the backends and the worker end too, and the port is free", all_gone(), app.log[-10:])
 
     print("\n== no database ==")
     app = Start({"AST_DATABASE_URL": ""})

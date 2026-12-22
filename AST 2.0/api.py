@@ -84,6 +84,7 @@ from storage import owner
 from storage import request_counts
 from storage import result_store
 from storage import saved
+from storage import work_locks
 from auth import assertion as auth_assertion
 from auth import service as auth_service
 from erasure import erase, goes_with
@@ -117,8 +118,11 @@ def _sweep_files() -> None:
         print(f"[api] unfinished deletions could not be looked up yet ({type(e).__name__})", flush=True)
         erase.finish_in_background()
     try:
-        old_chroma.bring_all_over(auth_service.is_user)
-        removed = datasets.sweep(auth_service.is_user) + index_files.sweep(auth_service.is_user)
+        with work_locks.exclusive("sweep", "all", 0) as turn:
+            if turn is None:
+                return                  # another backend that starts at the same time is at it
+            old_chroma.bring_all_over(auth_service.is_user)
+            removed = datasets.sweep(auth_service.is_user) + index_files.sweep(auth_service.is_user)
     except (database.DatabaseUnavailable, database.UnsafeRole) as e:
         print(f"[api] the check for unrecorded files was skipped ({type(e).__name__})", flush=True)
         return
@@ -1850,6 +1854,7 @@ def admin_stats(user: SignedIn):
     if not user.is_admin:
         raise HTTPException(status_code=403, detail="Only an administrator can see this.")
     return {
+        "process": os.getpid(),         # the figures of caches and circuit breakers are those of this backend process alone
         "cache": cache_layer.stats(),
         "rateLimiter": {"enabled": rate_limiter.enabled(), **rate_limiter.limiter.stats()},
         "audit": audit_log.status(),
