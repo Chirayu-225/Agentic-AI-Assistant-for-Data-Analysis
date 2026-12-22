@@ -21,6 +21,13 @@ export interface SignedInUser {
   readonly sessionId: string;
   readonly email: string;
   readonly providers: readonly LinkedProvider[];
+  readonly aiCalls: AiCalls | null; // null: the backend did not say
+}
+
+/** Today's AI calls of this user, a UTC day. No limit: null. */
+export interface AiCalls {
+  used: number;
+  limit: number | null;
 }
 
 /** What requireUser() hands to a route: the user, and the settings that sign for them. */

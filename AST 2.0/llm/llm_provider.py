@@ -38,6 +38,10 @@ the Groq quota. Cached answers don't count. The count is kept in
 logs/llm_usage.json so a restart doesn't reset it. Set the limit to 0 to
 disable the cap (not recommended for anything public).
 
+EACH USER'S OWN LIMIT comes before that cap. This package knows no users and
+no database, so api.py hands it in with set_user_budget(). A call that the
+backup answers after the main provider failed is one call, for both counts.
+
 No Streamlit dependency: this module used to import streamlit for
 st.cache_data and st.error, which made a UI library load-bearing inside
 the FastAPI service. The code-generation cache is now a small in-process
@@ -294,6 +298,10 @@ class DailyLimitReached(resilience.UserFacingError):
     """Raised when today's LLM call budget is spent."""
 
 
+class CannotCount(resilience.UserFacingError):
+    """The user's calls cannot be counted right now, so none is made. The message says why."""
+
+
 class ProvidersFailed(resilience.UserFacingError):
     """No provider answered; the message names each one's real cause in plain words."""
 
@@ -330,6 +338,16 @@ _usage_path = os.environ.get(
 _usage = {"day": "", "calls": 0, "fallbackCalls": 0, "fallbackFailures": 0}
 
 
+_user_budget = None
+
+
+def set_user_budget(take) -> None:
+    """take(day) counts one call for the user of this request and returns a function that gives it back. It raises
+    DailyLimitReached or CannotCount to refuse the call. None (offline tools): only the cap for everybody applies."""
+    global _user_budget
+    _user_budget = take
+
+
 def _daily_limit() -> int:
     try:
         return max(0, int(os.environ.get("LLM_DAILY_CALL_LIMIT", "400")))
@@ -364,8 +382,34 @@ def _save_usage() -> None:
         pass  # counting still works in memory if the disk is read-only
 
 
-def _reserve_call() -> None:
-    """Counts one model call against today's budget, or refuses it."""
+class _Place:
+    """One counted call: its day, and how to give it back to the user."""
+
+    def __init__(self, day: str, give_back):
+        self.day, self.give_back = day, give_back
+
+
+def _reserve_call() -> _Place:
+    """Counts one model call: against the user's own limit first, then against the cap for everybody. Or refuses it."""
+    day = _today()
+    give_back = _user_budget(day) if _user_budget else None
+    try:
+        return _Place(_reserve_shared(), give_back)
+    except DailyLimitReached:
+        _give_back_to_user(give_back)
+        raise
+
+
+def _give_back_to_user(give_back) -> None:
+    if give_back:
+        try:
+            give_back()
+        except Exception as e:  # noqa: BLE001 - the user loses one call of today; the request goes on
+            print(f"[llm] a call could not be given back to its user: {type(e).__name__}", flush=True)
+
+
+def _reserve_shared() -> str:
+    """The cap for all users together. Returns the day the call is counted on."""
     limit = _daily_limit()
     with _usage_lock:
         if not _usage["day"]:
@@ -380,15 +424,18 @@ def _reserve_call() -> None:
             )
         _usage["calls"] += 1
         _save_usage()
+        return today
 
 
-def _refund_call() -> None:
+def _refund_call(place: _Place) -> None:
     """Gives back a reservation when the provider rejected the call outright
-    (nothing was spent, so it must not eat the daily budget)."""
+    (nothing was spent, so it must not eat the daily budget). A call counted
+    before midnight is never taken off the new day's count."""
     with _usage_lock:
-        if _usage["day"] == _today() and _usage["calls"] > 0:
+        if _usage["day"] == place.day and _usage["calls"] > 0:
             _usage["calls"] -= 1
             _save_usage()
+    _give_back_to_user(place.give_back)
 
 
 def _count_fallback(answered: bool) -> None:
@@ -575,15 +622,15 @@ def _call(prompt: str, temperature: float, model: str, max_tokens: int = 2048) -
     """Primary call, then the optional fallback provider. Raises only if
     every configured provider failed — callers handle that."""
     resilience.check_deadline()          # an expired request starts no new model call
-    _reserve_call()
-    reserved = True                      # whether this call currently holds a place in today's count
+    place = _reserve_call()              # kept when the backup takes over: one question to the models is one call
+    rejected = False                     # whether the main provider turned it down without spending anything
     slot = "chat" if model == _CHAT_MODEL else "code"
     primary = resilience.breaker("primary")
     primary_error: Exception
     if not primary.allow():
         # The primary has failed repeatedly: do not spend this request's time on it.
         if not fallback_configured():
-            _refund_call()
+            _refund_call(place)
             raise resilience.ProviderUnavailable(
                 "The AI provider is temporarily unavailable. Please try again in "
                 f"{_human_wait(max(primary.retry_in(), 1))}.")
@@ -600,8 +647,7 @@ def _call(prompt: str, temperature: float, model: str, max_tokens: int = 2048) -
         except Exception as e:
             primary_error = e
             if isinstance(e, ProviderRateLimited):
-                _refund_call()  # the provider rejected it; nothing was spent
-                reserved = False
+                rejected = True
                 primary.record_failure(cooldown=max(e.retry_after or 900.0, 60.0) if e.daily else None,
                                        reason=_failure_kind(e))
             elif squeezed:
@@ -609,15 +655,19 @@ def _call(prompt: str, temperature: float, model: str, max_tokens: int = 2048) -
             else:
                 primary.record_failure(reason=_failure_kind(e))
             if not fallback_configured():
+                if rejected:
+                    _refund_call(place)
                 raise
     print(f"[llm] primary ({model}) failed: {primary_error} — trying fallback provider", flush=True)
-    resilience.check_deadline()
+    try:
+        resilience.check_deadline()
+    except resilience.DeadlineExceeded:
+        if rejected:
+            _refund_call(place)
+        raise
     secondary = resilience.breaker("fallback")
-    if not reserved:
-        _reserve_call()   # the backup answers this call, so it counts against the daily cap like any other
-        reserved = True
     if not secondary.allow():
-        _refund_call()
+        _refund_call(place)
         skipped = _Skipped(secondary.reason)
         print(f"[llm] both providers unavailable: primary: {scrub_provider_text(primary_error)}; fallback: skipped (circuit open)",
               flush=True)
@@ -625,11 +675,11 @@ def _call(prompt: str, temperature: float, model: str, max_tokens: int = 2048) -
     try:
         text = _call_fallback(prompt, temperature, slot, max_tokens)
     except resilience.DeadlineExceeded:
-        _refund_call()
+        _refund_call(place)
         raise
     except Exception as fallback_error:
         secondary.record_failure(reason=_failure_kind(fallback_error))
-        _refund_call()    # nothing was answered, so nothing is spent
+        _refund_call(place)    # nothing was answered, so nothing is spent
         _count_fallback(answered=False)
         print(f"[llm] both providers failed: primary: {scrub_provider_text(primary_error)}; "
               f"fallback: {type(fallback_error).__name__}: {scrub_provider_text(fallback_error)}", flush=True)

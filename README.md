@@ -13,7 +13,7 @@ Ask plain-English questions about a spreadsheet and get numbers you can check. T
 
 | | |
 |---|---|
-| Automated test modules | **134**, all offline (no network, no API key) |
+| Automated test modules | **135**, all offline (no network, no API key) |
 | Eval gate | **56** hand-checked questions over 4 datasets: 56 correct, **0 wrong answers shown as verified** |
 | Adversarial suite | **91** attack checks: query-plan, sandbox, prompt injection, hijacked model, cross-session, resource |
 | Double computation | **10 of 10** injected engine faults caught; no false alarms over **2,500** random plans |
@@ -252,7 +252,8 @@ All settings are environment variables in `AST 2.0\.env` (see `.env.example`).
 | `REQUEST_DEADLINE_S` | 120 | Time budget per request across all model calls |
 | `CLEANING_AGENT_DEADLINE_S` / `AUTO_ANALYZE_DEADLINE_S` | 180 / 300 | Time budget for the two requests that make several model calls in a row |
 | `FALLBACK_TIMEOUT_S` | 60 | Longest one backup-provider call may take (always cut down to what the request has left) |
-| `LLM_DAILY_CALL_LIMIT` | 400 | Model calls per day (both providers together) before refusing |
+| `LLM_DAILY_CALL_LIMIT` | 400 | Model calls per day of all users (both providers together) before refusing |
+| `LLM_USER_DAILY_LIMIT` | 100 | Model calls per day of each user; 0 = no limit. For one account: `python -m auth.set_limit <email> <number>` |
 | `AST_QUERY_PLAN` | 1 | `0` turns off the typed-plan route |
 | `AST_DATABASE_URL` | — | The accounts database, with the role `ast_app` (required) |
 | `MAX_UPLOAD_MB` | 200 | Upload size cap |
@@ -281,7 +282,7 @@ Web app (`AST NextJS\.env.local`): `PYTHON_SERVICE_URL`, `PYTHON_SERVICE_SECRET`
 From `AST 2.0` with the virtual environment active:
 
 ```bat
-python run_tests.py                          :: all 134 test modules, offline
+python run_tests.py                          :: all 135 test modules, offline
 python run_tests.py storage llm              :: only modules whose name contains these words
 python -m tests.security.test_adversarial_suite
 python -m evaluation.eval_gate               :: release gate (replays recorded model answers)

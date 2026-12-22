@@ -87,6 +87,7 @@ from storage import result_store
 from storage import saved
 from auth import assertion as auth_assertion
 from auth import service as auth_service
+from auth import usage
 from ingestion import data_connectors
 from llm.llm_provider import usage_stats as llm_usage_stats
 from llm import llm_provider, resilience
@@ -130,6 +131,25 @@ async def _lifespan(_app):
     close_indexes()
     audit_log.flush()
     database.close()
+
+
+def _count_for_user(day: str):
+    """One model call of the signed-in user, on their own daily limit (auth/usage.py). Without a user or without the
+    database nothing can be counted, so no model is called."""
+    user_id = owner.current()
+    if not user_id:
+        print("[api] refused a model call: no user is set for it", flush=True)
+        raise llm_provider.CannotCount("This could not be done, because it is not clear who asked. Reload the page and try again.")
+    try:
+        refusal = usage.take(user_id, day)
+    except database.DatabaseUnavailable as e:
+        raise llm_provider.CannotCount(str(e)) from None
+    if refusal:
+        raise llm_provider.DailyLimitReached(refusal)
+    return lambda: usage.give_back(user_id, day)
+
+
+llm_provider.set_user_budget(_count_for_user)
 
 
 def close_indexes() -> None:

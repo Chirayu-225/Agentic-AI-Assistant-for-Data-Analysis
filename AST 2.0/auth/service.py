@@ -9,7 +9,7 @@ from __future__ import annotations
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from audit import audit_log
-from auth import accounts, assertion, sessions
+from auth import accounts, assertion, sessions, usage
 from auth.sessions import User
 from storage import database
 
@@ -99,7 +99,9 @@ def sign_out(user: User, everywhere: bool) -> dict:
 
 
 def profile(user: User) -> dict:
-    with database.transaction() as conn:
+    with database.transaction(user.id) as conn:
         rows = conn.execute("SELECT provider, email, linked_at FROM identities WHERE user_id = %s ORDER BY linked_at, provider", (user.id,)).fetchall()
+        calls, limit = usage.today(conn, user.id)
     return {"success": True, "email": user.email, "displayName": user.display_name, "isAdmin": user.is_admin,
+            "aiCalls": {"used": calls, "limit": limit},
             "providers": [{"provider": p, "email": e, "linkedAt": at.isoformat(timespec="seconds")} for p, e, at in rows]}

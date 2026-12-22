@@ -12,7 +12,7 @@ import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { NextResponse } from "next/server";
 import { authSettings, type AuthSettings } from "@/lib/auth/config";
-import { askWhoThisIs, type LinkedProvider, type SignedIn, type SignedInUser } from "@/lib/auth/backend";
+import { askWhoThisIs, type AiCalls, type LinkedProvider, type SignedIn, type SignedInUser } from "@/lib/auth/backend";
 import { readCookie, sessionCookie } from "@/lib/auth/cookie";
 import { DATABASE_DOWN, NOT_SET_UP, SERVICE_DOWN, SIGNED_OUT, tooManyRequests } from "@/lib/auth/messages";
 
@@ -36,9 +36,9 @@ async function look(): Promise<Who> {
     console.error(`[auth] the analysis service could not be reached: ${(err as Error).name}`);
     return { state: "service" };
   }
-  const data = (await res.json().catch(() => ({}))) as { email?: string; providers?: LinkedProvider[]; detail?: string };
+  const data = (await res.json().catch(() => ({}))) as { email?: string; providers?: LinkedProvider[]; aiCalls?: AiCalls; detail?: string };
   if (res.ok && data.email) {
-    const user = { ...claim, email: data.email, providers: data.providers ?? [] } as unknown as SignedInUser;
+    const user = { ...claim, email: data.email, providers: data.providers ?? [], aiCalls: data.aiCalls ?? null } as unknown as SignedInUser;
     return { state: "active", settings, user };
   }
   if (res.status === 401 && data.detail === SIGNED_OUT) return { state: "ended" };

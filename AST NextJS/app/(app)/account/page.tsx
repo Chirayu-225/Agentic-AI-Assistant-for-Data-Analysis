@@ -9,7 +9,7 @@ const day = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", y
 export default async function AccountPage() {
   const who = await requirePageUser();
   if ("closed" in who) return null; // the layout says why
-  const { email, providers } = who.user;
+  const { email, providers, aiCalls } = who.user;
   return (
     <PageFrame title="ACCOUNT">
       <section className="border border-border rounded-lg bg-panel p-6 flex flex-col gap-5">
@@ -31,6 +31,14 @@ export default async function AccountPage() {
             ))}
           </ul>
         </div>
+        {aiCalls && (
+          <div>
+            <p className="text-text text-base">
+              AI calls today: {aiCalls.limit === null ? aiCalls.used : `${aiCalls.used} of ${aiCalls.limit}`}
+            </p>
+            <p className="text-muted text-sm mt-1">The count starts again at 00:00 UTC (05:30 IST).</p>
+          </div>
+        )}
         <SignOutEverywhere />
         <div className="border-t border-border pt-5">
           <Link

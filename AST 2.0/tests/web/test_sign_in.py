@@ -101,6 +101,7 @@ def main():
         r = asha.sign_in("google", "/account")
         text = words(r)
         check("the whole way ends on the page asked for, signed in", r.status_code == 200 and urlsplit(r.url).path == "/account" and "Signed in as asha@example.com" in text, (r.url, text[:300]))
+        check("the account page shows today's AI calls: none yet, of the usual 100", "AI calls today: 0 of 100" in text, text)
         check("the account page shows the linked provider and its date", re.search(r"Google linked \d{1,2} [A-Z][a-z]{2} \d{4}", text) and "Sign out everywhere" in text and 'href="/activity"' in r.text, text)
         q = stand.asked[-1]
         check("asked with state, PKCE (S256) and a nonce", q["code_challenge_method"] == "S256" and min(len(q[k]) for k in ("state", "code_challenge", "nonce")) >= 20, q)
