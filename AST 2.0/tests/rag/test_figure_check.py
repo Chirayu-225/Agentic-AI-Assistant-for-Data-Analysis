@@ -83,7 +83,7 @@ def main():
     for name, prompt in {"answers": engine.build_rag_prompt("q", ["p"], "d"), "insights": engine.build_insight_extraction_prompt(["p"], "d")}.items():
         check(f"{name}: the prompt asks for exact figures", '"61,300 (USD thousands)", not "$61.3 M"' in prompt and "Never convert, round, rescale" in prompt)
     engine.retrieve_with_scores = lambda *a, **k: [(REPORT, 0.1)]
-    engine.open_collection = lambda d, owner: contextlib.nullcontext(types.SimpleNamespace(get=lambda include: {"documents": [REPORT]}))
+    engine.open_index = lambda d, owner: types.SimpleNamespace(passages=[REPORT])
     engine.llm_chat_call = lambda *a, **k: "Revenue was $61.3 M [Passage 1]."
     a, i = rag_service.answer_question("d", "q", "n", "u"), rag_service.get_insights("d", "n", "u")
     want = {"status": "missing", "missing": ["$61.3 M"]}

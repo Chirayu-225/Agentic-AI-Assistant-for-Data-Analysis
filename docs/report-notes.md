@@ -59,7 +59,7 @@ Short sections for the project report, one for each feature. "Tested" means an a
 ## Documents are kept
 
 **What it does.** An indexed document can be used again without indexing. An indexing job stopped by a restart says it was interrupted.
-**How it works.** Each user has an index folder and a database record per document. The same file from the same user reuses its index.
+**How it works.** Each user has an index folder, with two files for each document, and a database record per document. The same file from the same user reuses its index.
 **How it was tested.** `test_documents.py` stops a backend while it indexes and starts a new one. The embedding and chat models are stand-ins.
 
 ## Audit log and My activity
@@ -77,7 +77,7 @@ Short sections for the project report, one for each feature. "Tested" means an a
 ## Deleting
 
 **What it does.** A user can delete one item or the whole account, after seeing what goes with it.
-**How it works.** Records and files are removed. A document's text leaves the index because the user's index folder is built again from the documents that are left. A deletion stopped halfway is finished at the next start. It cannot reach text already sent to the AI provider, backups, downloads or freed disk space.
+**How it works.** Records and files are removed. A document's text leaves the index because the files of its index are removed. A deletion stopped halfway is finished at the next start. It cannot reach text already sent to the AI provider, backups, downloads or freed disk space.
 **How it was tested.** `test_deleting.py` and `test_delete_everything.py` plant marker text and search every file and table afterwards. `test_delete_resume.py` stops the backend at 11 points. 20 safeguards were also broken one at a time in copies, and each break was caught.
 
 ## Personal data in a typed question
@@ -98,6 +98,12 @@ Short sections for the project report, one for each feature. "Tested" means an a
 **What it does.** When something is deleted in one backend process while another one is still working on it, the other one stops, forgets what it had in memory, and leaves nothing behind. This is the second step towards running more than one.
 **How it works.** Each process has one extra database connection. While it works for a user or on a document it holds a shared lock there, and a deletion needs the lock for itself, so it waits up to 20 seconds. A process that is killed loses its locks at once, so nobody waits for it. A deletion also sends the other processes a signal with the id: end this work and forget it. If a process loses the connection, it starts nothing new until it is connected again, checks whether its running work may go on, and empties its memory, because it may have missed a signal. A half-finished deletion is finished by one process, and the others skip it.
 **How it was tested.** `test_two_processes.py` runs two real processes on one throwaway database. One deletes while the other answers a question, indexes a document, analyses a dataset or uploads the same file. It also kills a process, cuts the connection of each, and lets two processes finish the same deletion. A marker text is searched for in every file and table afterwards. No real model was used. Running the whole app with several backends is not supported yet.
+
+## Document index in files
+
+**What it does.** The search index of each document is in two files of its own instead of in a Chroma database. Several processes can read it, and deleting a document only removes its files. Old indexes are brought over at the first start.
+**How it works.** One file has the vectors (numbers that stand for the meaning of a passage), the other has the passages. A question is compared with every passage of the one document. A new index gets new files, and the database record is switched to them last, so a stop in between leaves the old index working. An old index is copied without computing it again, read a second time and compared, and only then is the old folder removed. The old folder is read in a separate process, because a damaged one can end the process that reads it.
+**How it was tested.** `test_index_files.py` asks 384 questions on 5 texts of this project with stand-in vectors: Chroma and the files gave the same passages, except that they sometimes chose differently between passages that are exactly as close. `test_old_index.py` makes old folders, and damages some of them; `test_old_index_stopped.py` stops the copy at seven points and starts again. Deleting during the change is tested too. The real embedding model and real old folders were not used.
 
 ## Clean-up of old data
 

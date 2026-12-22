@@ -66,13 +66,16 @@ def user_id(name: str = "asha") -> str:
 
 
 def document(name: str = "asha", file_name: str = "n.txt") -> str:
-    """The id of a ready document of this test user, recorded as the app records one. Its index is not built: tests that
-    ask about it stand in for the part that reads the index."""
+    """The id of a ready document of this test user, recorded as the app records one, with an index of one passage.
+    Tests that ask about it stand in for the part that reads the index."""
     import hashlib
+    import uuid
+    from rag import index_files
     from storage import documents
-    owner = user_id(name)
+    owner, index_id = user_id(name), uuid.uuid4()
     doc, _ = documents.claim(owner, hashlib.sha256(f"{name}/{file_name}".encode()).hexdigest(), file_name, True, lambda job: False)
-    documents.finish(owner, doc.id, {"chunk_count": 1, "word_count": 1, "char_count": 1}, [])
+    index_files.write(f"{doc.id.hex}/{index_id.hex}", ["x"], [[1.0]], owner)
+    documents.finish(owner, doc.id, {"chunk_count": 1, "word_count": 1, "char_count": 1}, [], index_id)
     return str(doc.id)
 
 

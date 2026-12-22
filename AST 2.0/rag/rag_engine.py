@@ -5,7 +5,7 @@ Pipeline:
   1. Parse   — extract raw text from PDF / DOCX / TXT
   2. Chunk   — split into overlapping passages
   3. Embed   — encode chunks with a local sentence-transformer model
-  4. Store   — keep vectors in the user's own ChromaDB folder on disk
+  4. Store   — keep the vectors and passages in the user's own files on disk (index_files.py)
   5. Retrieve — find top-k most relevant chunks for a query
   6. Generate — pass retrieved chunks to the chat model (llm_provider.py) for an answer, returned with its source passages
 
@@ -13,32 +13,22 @@ Only retrieved passage text is sent to the LLM API (Groq) at query time —
 parsing, chunking, and embedding all happen locally with no network call.
 
 PER-USER ISOLATION
-    Every user has an index folder of their own (see section 4), and every function that reads or writes a document takes
+    Every user has an index folder of their own (index_files.py), and every function that reads or writes a document takes
     the signed-in user's id as `owner`. A document id alone opens nothing: it is looked up in that user's folder only.
 """
 
-import contextlib
 import importlib.util
 import os
 import re
 import copy
 import hashlib
 import base64
-import shutil
 import threading
-import time
 from collections import OrderedDict
 from pathlib import Path
-from typing import Callable, Optional
+from typing import Optional
 
 # ── Optional heavy deps — guarded so import errors are clear ──────────────────
-try:
-    import chromadb
-    from chromadb.config import Settings
-    CHROMA_AVAILABLE = True
-except ImportError:
-    CHROMA_AVAILABLE = False
-
 # Only looked up here. Importing it takes about 9 seconds (torch, transformers and scikit-learn come along), so that
 # waits until the model is loaded.
 ST_AVAILABLE = importlib.util.find_spec("sentence_transformers") is not None
@@ -57,8 +47,8 @@ except ImportError:
 
 from ingestion.pdf_text import parse_pdf      # its own light module: it runs in a separate process
 from llm.llm_provider import llm_chat_call
+from rag import index_files
 from rag.index_deadline import report_stage, stop_if_abandoned
-from storage import database, in_use, local_store, work_locks
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -67,7 +57,6 @@ from storage import database, in_use, local_store, work_locks
 
 def check_dependencies() -> dict[str, bool]:
     return {
-        "chromadb":             CHROMA_AVAILABLE,
         "sentence-transformers": ST_AVAILABLE,
         "pypdf":                PYPDF_AVAILABLE,
         "python-docx":          DOCX_AVAILABLE,
@@ -253,270 +242,22 @@ def embed_chunks(chunks: list[dict], batch_size: int = 64) -> list[list[float]]:
 
 
 # ─────────────────────────────────────────────────────────────────────────────
-# 4. VECTOR STORE (disk-backed ChromaDB)
+# 4. THE INDEX FILES (index_files.py)
 # ─────────────────────────────────────────────────────────────────────────────
-#
-# One folder per user: data/users/<user id>/chroma/. A document id is only ever looked up in the signed-in user's own
-# folder, so another user's id and an id that never existed are the same missing document. It is also the only way to
-# really erase a user's text later, because Chroma keeps deleted rows in its files.
-#
-# The index is on disk, so many documents do not fill the memory and a restart loses nothing. A few users' indexes stay
-# open; the one used longest ago is closed. One that is being read or written is never closed under a running request.
-#
-# A process that has an index open holds a shared lock on it. A deletion needs the folder for itself: it asks the others to
-# close it and takes the lock exclusively (closed_index).
-MAX_OPEN_INDEXES = 8
+
+def build_index(doc_id: str, chunks: list[dict], embeddings: list[list[float]], owner: str) -> None:
+    """Writes the files of a new index. An earlier index of the same document is not touched."""
+    index_files.write(doc_id, [c["text"] for c in chunks], embeddings, owner)
 
 
-class _Index:
-    def __init__(self, client, lock):
-        self.client, self.collections, self.users = client, {}, 0
-        self.lock = lock
-        self.leave = False          # to be closed as soon as nobody here uses it
-
-
-_open: "OrderedDict[str, _Index]" = OrderedDict()
-_open_lock = threading.Condition()
-_closed: set[str] = set()          # users whose folder is being rebuilt or removed: their requests wait
-
-
-def index_dir(owner: str) -> str:
-    return os.path.join(local_store.user_dir(owner), "chroma")
-
-
-def _close_idle(keep: int) -> None:
-    """Call with _open_lock held."""
-    for owner in [o for o, i in _open.items() if i.users == 0 and i.leave]:
-        _close(owner)
-    for owner in [o for o, i in _open.items() if i.users == 0][:max(len(_open) - keep, 0)]:
-        _close(owner)
-
-
-def _close(owner: str) -> None:
-    index = _open.pop(owner)
-    index.client.close()
-    index.lock.release()
-
-
-def _leave(owners=None) -> None:
-    """Another process needs these folders, or (None) the locks on all of them were lost with the connection."""
-    with _open_lock:
-        for owner in _open if owners is None else [o for o in owners if o in _open]:
-            _open[owner].leave = True
-        _close_idle(MAX_OPEN_INDEXES)
-
-
-work_locks.on_signal("close index", lambda signal: _leave([signal["owner"]]))
-work_locks.on_missed(_leave)
-
-
-@contextlib.contextmanager
-def user_index(owner: str, create: bool = False):
-    """This user's index, kept open for the length of the block. KeyError when they have none and it may not be created."""
-    if not CHROMA_AVAILABLE:
-        raise ImportError("chromadb not installed.\nRun: pip install chromadb")
-    folder, lock = index_dir(owner), None
-    if create:
-        in_use.refuse_if_stopped(owner)
-    while True:
-        with _open_lock:
-            _open_lock.wait_for(lambda: owner not in _closed)
-            if create and in_use.is_stopped(owner):
-                if lock is not None:
-                    lock.release()
-                raise in_use.BeingDeleted()
-            index = _open.get(owner)
-            if index is None and lock is not None:
-                try:
-                    if create:
-                        os.makedirs(folder, exist_ok=True)
-                    elif not os.path.isdir(folder):
-                        raise KeyError("this user has no documents")
-                    index = _Index(chromadb.PersistentClient(path=folder, settings=Settings(anonymized_telemetry=False)), lock)
-                except BaseException:
-                    lock.release()
-                    raise
-                _open[owner], lock = index, None
-            if index is not None:
-                _open.move_to_end(owner)
-                index.users += 1
-                break
-        lock = work_locks.Lock("index", owner, shared=True)         # waited for without holding up other users
-        if not lock.take(20):
-            raise database.DatabaseUnavailable("an index was locked by another process for too long")
-    if lock is not None:
-        lock.release()              # another thread opened it meanwhile
-    try:
-        yield index
-    finally:
-        with _open_lock:
-            index.users -= 1
-            _close_idle(MAX_OPEN_INDEXES)
-            _open_lock.notify_all()
-
-
-def close_indexes() -> None:
-    """Closes every index nobody is using: at shutdown, and before a folder is removed (Windows locks open files)."""
-    with _open_lock:
-        _close_idle(0)
-
-
-@contextlib.contextmanager
-def closed_index(owner: str, seconds: float):
-    """This user's index closed for the length of the block, once nobody is using it, in any process. Yields False when that
-    took longer than `seconds`: then the folder must be left alone."""
-    end = time.monotonic() + seconds
-    with _open_lock:
-        free = _open_lock.wait_for(lambda: owner not in _closed and (owner not in _open or _open[owner].users == 0), seconds)
-        if free:
-            _closed.add(owner)
-            if owner in _open:
-                _close(owner)
-    try:
-        if not free:
-            yield False
-            return
-        work_locks.send(do="close index", owner=owner)
-        with work_locks.exclusive("index", owner, max(end - time.monotonic(), 0)) as alone:
-            yield alone is not None
-    finally:
-        if free:
-            with _open_lock:
-                _closed.discard(owner)
-                _open_lock.notify_all()
-
-
-def remove_folder(path: str) -> None:
-    """Removes a folder with everything in it. Windows gives files free a moment after they were closed."""
-    for attempt in range(20):
-        shutil.rmtree(path, ignore_errors=True)
-        if not os.path.lexists(path):
-            return
-        time.sleep(0.1)
-    raise OSError("a folder could not be removed yet")
-
-
-def rebuild_index(owner: str, keep: Callable[[], set], seconds: float = 20) -> bool:
-    """Makes this user's index folder new, with the documents of `keep()` and nothing else: Chroma keeps the text of a deleted
-    document in its files, so only removing them erases it. Nothing is embedded again. False when the index was in use for too long.
-
-    The new folder is complete before it takes the place of the old one. After a stop at any point, running this again finishes it."""
-    folder = index_dir(owner)
-    new, old = folder + ".new", folder + ".old"
-    with closed_index(owner, seconds) as free:
-        if not free:
-            return False
-        if not os.path.isdir(folder) and os.path.isdir(new):
-            os.rename(new, folder)              # stopped between the two renames below: the new one was complete
-        for left in (new, old):
-            remove_folder(left)
-        wanted = keep()
-        if not os.path.isdir(folder):
-            return True
-        if wanted:
-            _copy_index(folder, new, wanted)
-        _rename(folder, old)
-        if os.path.isdir(new):
-            _rename(new, folder)
-        remove_folder(old)
-    return True
-
-
-def _rename(a: str, b: str) -> None:
-    for attempt in range(20):
-        try:
-            return os.rename(a, b)
-        except PermissionError:
-            time.sleep(0.1)
-    os.rename(a, b)
-
-
-def _copy_index(source: str, target: str, wanted: set) -> None:
-    settings = lambda: Settings(anonymized_telemetry=False)
-    a = chromadb.PersistentClient(path=source, settings=settings())
-    try:
-        os.makedirs(target)
-        b = chromadb.PersistentClient(path=target, settings=settings())
-        try:
-            for name in sorted({c if isinstance(c, str) else c.name for c in a.list_collections()} & wanted):
-                try:
-                    have = a.get_collection(name=name)
-                    made = b.create_collection(name=name, metadata=have.metadata or {"hnsw:space": "cosine"})
-                    for start in range(0, have.count(), 256):
-                        part = have.get(limit=256, offset=start, include=["documents", "embeddings", "metadatas"])
-                        made.add(ids=part["ids"], documents=part["documents"], embeddings=part["embeddings"], metadatas=part["metadatas"])
-                    if made.count() != have.count():
-                        raise RuntimeError("not every passage was copied")
-                except Exception as e:
-                    # A damaged index must not keep the deleted text alive. Its document stays and offers to be indexed again.
-                    print(f"[rag] one index could not be kept while another was deleted: {type(e).__name__}", flush=True)
-                    with contextlib.suppress(Exception):
-                        b.delete_collection(name=name)
-        finally:
-            b.close()
-    finally:
-        a.close()
-
-
-def build_collection(doc_id: str, chunks: list[dict], embeddings: list[list[float]], owner: str) -> None:
-    """Create (or recreate) this document's collection in its owner's index."""
-    with user_index(owner, create=True) as index:
-        # Delete existing collection with same name to avoid stale data
-        _forget_collection(index, doc_id)
-        collection = index.client.create_collection(
-            name=doc_id,
-            metadata={"hnsw:space": "cosine"},
-        )
-
-        # Batched for the same reason embed_chunks() is: a single add() with
-        # thousands of rows (a large PDF's worth of chunks) is one big
-        # memory spike, and Chroma's own client enforces a max batch size
-        # per add() call — a large-enough document could exceed that limit
-        # outright, not just be slow.
-        add_batch_size = 256
-        ids = [c["id"] for c in chunks]
-        docs = [c["text"] for c in chunks]
-        metas = [{"index": c["index"]} for c in chunks]
-        for start in range(0, len(chunks), add_batch_size):
-            end = start + add_batch_size
-            collection.add(
-                ids        = ids[start:end],
-                documents  = docs[start:end],
-                embeddings = embeddings[start:end],
-                metadatas  = metas[start:end],
-            )
-        index.collections[doc_id] = collection
-
-
-def _forget_collection(index: _Index, doc_id: str) -> None:
-    index.collections.pop(doc_id, None)
-    try:
-        index.client.delete_collection(name=doc_id)
-    except Exception:
-        pass            # it was not there
-
-
-@contextlib.contextmanager
-def open_collection(doc_id: str, owner: str):
-    """The document's collection in this user's index, opened from disk when it is not open yet and kept open for the
-    length of the block. KeyError when this user has no such document."""
-    with user_index(owner) as index:
-        collection = index.collections.get(doc_id)
-        if collection is None:
-            try:
-                collection = index.collections[doc_id] = index.client.get_collection(name=doc_id)
-            except Exception:
-                raise KeyError(f"No collection found for doc_id={doc_id}. Re-index the document.") from None
-        yield collection
+def open_index(doc_id: str, owner: str) -> index_files.Index:
+    """KeyError when this user has no such index."""
+    return index_files.read(doc_id, owner)
 
 
 def has_index(doc_id: str, owner: str) -> bool:
-    """Whether this user's folder holds this document's index."""
-    try:
-        with open_collection(doc_id, owner):
-            return True
-    except KeyError:
-        return False
+    """Whether this user's folder holds this index."""
+    return index_files.exists(doc_id, owner)
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -633,16 +374,8 @@ Rules:
 def retrieve_with_scores(doc_id: str, query: str, top_k: int = 5, *, owner: str) -> list[tuple[str, float]]:
     """retrieve(), but keeping each chunk's vector distance so the UI can
     show the user which passages an answer was built from."""
-    with open_collection(doc_id, owner) as collection:
-        query_vec = get_embed_model().encode([query], show_progress_bar=False, convert_to_numpy=True).tolist()
-        results   = collection.query(
-            query_embeddings = query_vec,
-            n_results        = min(top_k, collection.count()),
-            include          = ["documents", "distances"],
-        )
-    docs  = results["documents"][0]
-    dists = (results.get("distances") or [[None] * len(docs)])[0]
-    return list(zip(docs, dists))
+    index = open_index(doc_id, owner)
+    return index.nearest(get_embed_model().encode([query], show_progress_bar=False, convert_to_numpy=True)[0], top_k)
 
 
 def rag_answer(doc_id: str, query: str, doc_name: str,
@@ -700,8 +433,7 @@ def extract_insights_with_sources(doc_id: str, doc_name: str, temperature: float
     the prompt copy, so the user can open what a bullet cites. One model call, the same passages as before."""
     from security.pii_redaction import redact_pii_logged
     # Sample spread of chunks across the document for overview
-    with open_collection(doc_id, owner) as collection:
-        all_chunks = collection.get(include=["documents"])["documents"]
+    all_chunks = open_index(doc_id, owner).passages
     # Take every Nth chunk for a spread, up to 8
     step   = max(1, len(all_chunks) // 8)
     sample = all_chunks[::step][:8]
@@ -732,17 +464,14 @@ def _index_key(file_bytes: bytes, filename: str, namespace: str) -> tuple[str, s
 
 
 def _reuse_index(key: tuple[str, str, str], filename: str) -> Optional[dict]:
-    """The stored result for this exact file for this user, when its collection is still there."""
+    """The stored result for this exact file for this user, when its index is still there."""
     with _index_lock:
         known = _indexed.get(key)
         if known is None:
             return None
         _indexed.move_to_end(key)
         known = copy.deepcopy(known["result"])
-    try:
-        with open_collection(known["doc_id"], key[0]):
-            pass
-    except Exception:
+    if not has_index(known["doc_id"], key[0]):
         with _index_lock:
             _indexed.pop(key, None)
         return None
@@ -771,14 +500,8 @@ def _drop_older_versions(key: tuple[str, str, str], filename: str) -> None:
             _indexed[other]["names"].discard(filename)
             if not _indexed[other]["names"]:
                 stale.append(_indexed.pop(other)["result"]["doc_id"])
-    if not stale:
-        return
-    try:
-        with user_index(key[0]) as index:
-            for doc_id in stale:
-                _forget_collection(index, doc_id)
-    except Exception as e:
-        print(f"[rag] could not delete an older index: {type(e).__name__}", flush=True)
+    for doc_id in stale:
+        index_files.remove(doc_id, key[0])
 
 
 def index_document(file_bytes: bytes, filename: str, namespace: str, doc_id: Optional[str] = None) -> dict:
@@ -792,8 +515,8 @@ def index_document(file_bytes: bytes, filename: str, namespace: str, doc_id: Opt
     It is folded into doc_id too, so two users' copies of one file have
     different ids.
 
-    `doc_id` given: the name of the index, chosen by the caller, who also decides whether the file is indexed at all (the
-    API keeps documents in the accounts database, storage/documents.py). It is built, whatever was kept here.
+    `doc_id` given: the name of a new index (index_files.new_name), chosen by the caller, who also decides whether the file is
+    indexed at all (the API keeps documents in the accounts database, storage/documents.py). It is built, whatever was kept here.
     """
     # The same bytes indexed before in this namespace: hand back that result, its personal-data report included.
     key = _index_key(file_bytes, filename, namespace)
@@ -821,10 +544,22 @@ def index_document(file_bytes: bytes, filename: str, namespace: str, doc_id: Opt
     stop_if_abandoned()
 
     # Store — hash of namespace + content, so a changed file gets an id of its own and another user's copy a different one
-    doc_id = doc_id or hashlib.md5(":".join(key).encode()).hexdigest()[:16]
+    doc_id = doc_id or index_files.new_name(hashlib.md5(":".join(key).encode()).hexdigest()[:16])
     report_stage("saving")
-    build_collection(doc_id, chunks, embeddings, namespace)
-    report_stage("checking")
+    build_index(doc_id, chunks, embeddings, namespace)
+    try:
+        report_stage("checking")
+        result = _described(file_bytes, filename, raw_text, chunks, doc_id)
+    except BaseException:               # given up after its files were written: nothing will ever name them
+        index_files.remove(doc_id, namespace)
+        raise
+    if result["piiReport"] is not None and not chosen:
+        _remember_index(key, filename, result)        # without its report the next upload must run the scan again
+    return result
+
+
+def _described(file_bytes: bytes, filename: str, raw_text: str, chunks: list[dict], doc_id: str) -> dict:
+    """What indexing answers with: the counts, the tables found and the personal-data report."""
 
     # Structured-data detection — PDF only, best-effort. A table
     # extraction failure here should never break document indexing
@@ -847,7 +582,7 @@ def index_document(file_bytes: bytes, filename: str, namespace: str, doc_id: Opt
         print(f"[rag] PII scan failed (continuing without it): {type(e).__name__}", flush=True)
         pii_report = None
 
-    result = {
+    return {
         "doc_id":      doc_id,
         "filename":    filename,
         "piiReport":   pii_report,
@@ -869,6 +604,3 @@ def index_document(file_bytes: bytes, filename: str, namespace: str, doc_id: Opt
             for t in tables
         ],
     }
-    if pii_report is not None and not chosen:
-        _remember_index(key, filename, result)        # without its report the next upload must run the scan again
-    return result

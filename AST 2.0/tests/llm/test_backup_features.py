@@ -88,12 +88,8 @@ def model_reply(prompt: str) -> str:
     return "No defects found."
 
 
-class FakeCollection:
-    def count(self):
-        return 1
-
-    def get(self, include=None):
-        return {"documents": ["The notice period is 30 days."]}
+class FakeIndex:
+    passages = ["The notice period is 30 days."]
 
 
 CASES = [
@@ -150,7 +146,7 @@ def main():
     os.environ.update(GEMINI_API_KEY="test-key", GEMINI_BASE_URL=srv.url, GEMINI_MODEL="gemini-test")
     signed.files(api, FILES.get)
     rag_engine.retrieve_with_scores = lambda *a, **k: [("The notice period is 30 days.", 0.1)]
-    rag_engine.open_collection = lambda doc_id, owner: contextlib.nullcontext(FakeCollection())
+    rag_engine.open_index = lambda doc_id, owner: FakeIndex()
 
     groq = {"calls": 0, "ok": False}
 

@@ -8,12 +8,12 @@ Ask plain-English questions about a spreadsheet and get numbers you can check. T
   <img alt="FastAPI" src="https://img.shields.io/badge/FastAPI-Python-009688">
   <img alt="DuckDB" src="https://img.shields.io/badge/DuckDB-SQL-FFF000">
   <img alt="PostgreSQL" src="https://img.shields.io/badge/PostgreSQL-accounts%20and%20saved%20data-336791">
-  <img alt="ChromaDB" src="https://img.shields.io/badge/ChromaDB-RAG-purple">
+  <img alt="Document search" src="https://img.shields.io/badge/document_search-RAG-purple">
 </p>
 
 | | |
 |---|---|
-| Automated test modules | **146**, all offline (no network, no API key) |
+| Automated test modules | **149**, all offline (no network, no API key) |
 | Eval gate | **56** hand-checked questions over 4 datasets: 56 correct, **0 wrong answers shown as verified** |
 | Adversarial suite | **92** attack checks: query-plan, sandbox, prompt injection, hijacked model, cross-session, resource |
 | Double computation | **10 of 10** injected engine faults caught; no false alarms over **2,500** random plans |
@@ -148,7 +148,7 @@ Every calculated spreadsheet answer has a **"How this was computed"** panel with
 - **Tamper-evident audit log** in Postgres: entries chained with SHA-256 under one database lock, so several processes can write. It stores no request bodies, prompts or data values, and names a user only by a random id. File names and error texts are kept apart from the chain and can be erased without breaking it. `python -m audit.verify` checks the chain. Each user sees their own entries in plain words under *My activity*.
 - **Rate limits** per user (and per address for requests without one), upload size caps, and a daily model-call budget.
 - **Sign-in with Google or GitHub** (required). The same verified email on both is one account; an unverified one is refused. The cookie is encrypted and holds two random ids. A session ends after 7 days without use, after 30 days in any case, or at sign-out, in the database and not only in the browser. Every request that can change something must come from the app's own pages. The web app signs a token that names the user for every single backend call; the backend checks it on every route.
-- **Each user's data apart**: uploads, imports and join results go to `AST 2.0/data/users/<user id>/uploads/` and document indexes to `.../chroma/`. Nothing expires; it stays until its owner deletes it. Two people with the same file have two copies.
+- **Each user's data apart**: uploads, imports and join results go to `AST 2.0/data/users/<user id>/uploads/` and document indexes to `.../index/`, two files for each document. Nothing expires; it stays until its owner deletes it. Two people with the same file have two copies.
 - **My datasets**: every uploaded or imported table is listed with its source, rows, versions and date, and opens again without an upload. Each change that cleaning makes (the Data Quality Agent, a fill, a divide by 1000, removed repeats) is saved as a new version, never changed, and deleted only by its owner. Questions, Auto-Analyze, joins, the profile and the audit trail all use the current version, also after a restart. Every spreadsheet answer names the version it was computed from.
 - **History**: answers, follow-ups, answers about documents, Auto-Analyze reports and join results are saved as they were shown, with the dataset version or the document's index they were computed from, and open again without a model call. A saved answer keeps its status: cross-checked only if it was, BETA for joins and documents. When the data has changed or the document was indexed again since, the page says so and offers to ask again. Keys, tokens and passwords are taken out before saving. If saving fails, the answer is still shown, with a note.
 - **Deleting**: every dataset, document, saved answer, report and join result has a Delete button. The confirmation first lists what goes with it and what stays. Files go too: an upload once nothing else uses it, and a document's text, by building the user's index folder again from the documents that are left. *Delete my data* on the Account page removes the account with everything in it. If the app is stopped halfway, the next start finishes the deletion. What was done stays in the audit log without names, file names or contents, and its chain still verifies.
@@ -165,7 +165,7 @@ flowchart LR
     API --> ING[ingestion<br/>readers, connectors, PDF tables]
     API --> CLN[data_cleaning<br/>rules, agent, checks, audit trail]
     API --> ANA[analysis<br/>shortcuts, query plan, verify, auto-analyze, joins]
-    API --> RAG[rag<br/>ChromaDB retrieval, cited answers]
+    API --> RAG[rag<br/>passage search in files, cited answers]
     ANA --> EXE[execution<br/>sandbox, limits, codec]
     CLN --> EXE
     ANA --> LLM[llm<br/>Groq, Gemini fallback, breaker, deadline]
@@ -268,6 +268,9 @@ GRANT CONNECT ON DATABASE analyst_assistant TO ast_app;
 Use letters and digits in the `ast_app` password, or percent-encode other characters where it goes into a URL.
 
 ### 3. Run the migrations
+
+*If you used the app when it still kept document indexes in Chroma:* stop the app and make a copy of `AST 2.0\data` first. After migration `0009`, the next start copies each index into files of its own, without computing it again. It compares passages and vectors, and only then removes the old `chroma` folder of that user. Documents can be used meanwhile. If one cannot be copied, the folder stays, the backend log says `[index] document <id>: ...`, and the page offers to index that document again. When the log says *Chroma is not needed any more* (or no `chroma` folder is left under `data\users`), `chromadb` can be taken out of `requirements.txt` and uninstalled. An earlier version of the app cannot read the new files.
+
 
 From the `AST 2.0` folder. It asks for the `ast_owner` password, which is not stored. Run it again after every update of the app.
 
@@ -385,7 +388,7 @@ To remove what is listed, add `--delete` and type `DELETE` when asked. It cannot
 .\astfs\Scripts\python.exe -m storage.clean_old_data --old-database <old database name> --delete
 ```
 
-It never touches `AST 2.0\data` or the accounts database, and no option can point it at another folder. If you had set `LOCAL_UPLOAD_DIR` to a folder of your own, remove that folder yourself.
+It never touches `AST 2.0\data` or the accounts database, and no option can point it at another folder. It only counts the document indexes in there: the files in use, and old Chroma folders the app has not copied yet. If you had set `LOCAL_UPLOAD_DIR` to a folder of your own, remove that folder yourself.
 
 The old audit files in `logs\` are **kept**: the first entry of the new audit chain records their SHA-256. `--include-audit-logs` lists them and, with `--delete`, removes them. `audit.verify` then still passes and says of each file that it is *not there any more*; the recorded hash stays, but there is nothing left to compare it with.
 
@@ -442,7 +445,7 @@ From the `AST 2.0` folder, in PowerShell (the whole suite takes several minutes)
 .\astfs\Scripts\python.exe run_tests.py
 ```
 
-That runs all 146 test modules, offline. Words after it run only the modules whose name contains them:
+That runs all 149 test modules, offline. Words after it run only the modules whose name contains them:
 
 ```powershell
 .\astfs\Scripts\python.exe run_tests.py storage llm
@@ -561,7 +564,7 @@ All routes are `POST` unless noted, take JSON, and require the `X-Service-Secret
 - **The sandbox is a hardened process, not a container or VM.**
 - **`SANDBOX_LOCAL_FAST_MODE` is a developer setting that turns off sandbox isolation**; the headings still say "sandbox" when it is on.
 - **Prompt injection is reduced, not solved**; a model that obeys injected text still cannot get past the validator or the sandbox.
-- **One backend process is assumed.** The daily AI calls, the request limits and the redos of a chart are counted in the database, for all processes together. Deleting stops running work in every process and empties their caches. The document index, the progress of indexing and the breaker state are still per process, so run only one.
+- **One backend process is assumed.** The daily AI calls, the request limits and the redos of a chart are counted in the database, for all processes together. Deleting stops running work in every process and empties their caches. The document index is in files that several processes can read. The progress of indexing and the breaker state are still per process, so run only one.
 - **A database administrator can still change history**: versions are fixed for the app and for the owner of the tables, but whoever administers PostgreSQL can drop the triggers.
 - **The second provider is a different model**; the eval gate measured the primary model only.
 - **Scanned PDFs** need OCR, which isn't implemented.

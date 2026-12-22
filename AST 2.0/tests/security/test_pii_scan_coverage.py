@@ -94,7 +94,7 @@ from rag import rag_engine
 calls = {}
 rag_engine.parse_document = lambda b, f: doc
 rag_engine.embed_chunks = lambda ch: [[0.0]] * len(ch)
-rag_engine.build_collection = lambda doc_id, ch, emb, owner: calls.setdefault("stored", len(ch))
+rag_engine.build_index = lambda doc_id, ch, emb, owner: calls.setdefault("stored", len(ch))
 meta = rag_engine.index_document(b"ignored", "policy.txt", namespace="s1")
 check("rag index: piiReport attached", meta.get("piiReport", {}).get("kind") == "document"
       and meta["piiReport"]["risk"] == "high", meta.get("piiReport"))

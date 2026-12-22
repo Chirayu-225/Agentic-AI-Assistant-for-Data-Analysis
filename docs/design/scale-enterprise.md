@@ -95,6 +95,8 @@ Each document gets its own files, written once and never changed: `index/<docume
 - Existing indexes are copied over once, without computing them again, and compared before the old folder goes.
 - It searches exactly, where Chroma's index is approximate. Answers can differ slightly, so the document tests and `evaluation.eval_rag` run before and after. `eval_rag` calls the real model: you decide when.
 
+As built in S3 (migration 0009, `rag/index_files.py` and `rag/old_chroma.py`): `documents.index_id` names the current files. A document that is indexed again keeps answering from its earlier index when that is interrupted or fails. Old folders are copied at start in the background, or when a document is asked about first. *Measured*: some damaged Chroma folders end the process that opens them without an error, so they are read in a process of their own. If a document is deleted while the user's old folder is still there because another index in it could not be copied, the folder is removed all the same: it holds the deleted text. On 384 questions with stand-in vectors the passages were the same as Chroma's, apart from ties. On 5,000 random vectors Chroma missed about a quarter of the nearest passages and the files none. Chroma can go from the requirements once no `chroma` folder is left under `data/users`.
+
 ### 3.6 Load test with Locust
 
 - Locust is free. It is installed from a separate `requirements-load.txt`, so the app does not depend on it.
@@ -272,7 +274,7 @@ Each step is one commit and leaves the app working. Every step also runs the ful
 |---|---|---|---|
 | **S1** (built) | Shared counters: AI calls of all users, requests a minute, redone charts | 2 processes, 200 calls against a cap of 50: exactly 50. Midnight. Database down: no uncounted call | M, 500 |
 | **S2** (built) | Work locks, stop and forget signals, one finisher | Delete in A while B works, uploads or indexes; B killed; the signal connection cut; nothing of the marker text left | M, 700 |
-| **S3** | Document index in files instead of Chroma, existing ones copied over | The same passages as before on the test documents; stop at each point of the copy; delete leaves no text; 2 processes read and write | L, 900 |
+| **S3** (built) | Document index in files instead of Chroma, existing ones copied over | The same passages as before on the test documents; stop at each point of the copy; delete leaves no text; 2 processes read and write | L, 900 |
 | **S4** | Job table and worker, for indexing | Each job once with 3 workers; killed worker; late worker cannot save; fair order; A cannot see B's job; cancel | L, 900 |
 | **S5** | Auto-Analyze and the cleaning agent as jobs | Same results as today; closed page; a crash spends no call twice; limits count for the right person | M, 600 |
 | **S6** | Several backends: start command, start-up that leaves others' work alone | The restart, isolation and deletion tests again with 2 backends and a worker; clean in A, ask in B: the new version is used | M, 400 |

@@ -9,6 +9,7 @@ Checked:
 Run: python -m tests.rag.test_rag_answer_format       (no model, no embedding model: both are stubs)
 """
 import contextlib
+import types
 import inspect
 import io
 import os
@@ -23,17 +24,6 @@ def check(label, cond, detail=""):
     print(f"[{'OK' if cond else 'FAIL'}] {label}" + (f" - {detail}" if detail and not cond else ""))
     if not cond:
         FAIL.append(label)
-
-
-class _Collection:
-    def __init__(self, docs):
-        self.docs = docs
-
-    def count(self):
-        return len(self.docs)
-
-    def get(self, include=None):
-        return {"documents": list(self.docs)}
 
 
 def main():
@@ -64,7 +54,7 @@ def main():
           and "[Passage 6]" not in prompts[0])
 
     docs = [f"Section {i}. Contact person{i}@example.com about the budget." for i in range(40)]
-    engine.open_collection = lambda doc_id, owner: contextlib.nullcontext(_Collection(docs))
+    engine.open_index = lambda doc_id, owner: types.SimpleNamespace(passages=docs)
     prompts.clear()
     with contextlib.redirect_stdout(io.StringIO()):
         r = get_insights("d", "a.txt", "u")

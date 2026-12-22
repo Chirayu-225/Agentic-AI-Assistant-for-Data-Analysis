@@ -218,7 +218,7 @@ def main():
     stored = []
     engine.parse_document = lambda data, name: "some text"
     engine.embed_chunks = lambda chunks: time.sleep(1.0) or [[0.0]] * len(chunks)
-    engine.build_collection = lambda *a: stored.append(1)
+    engine.build_index = lambda *a: stored.append(1)
     with contextlib.redirect_stdout(io.StringIO()):
         out = idl.run_with_index_deadline(lambda: engine.index_document(b"x", "a.txt", signed.user_id()), 0.3)
         time.sleep(1.5)

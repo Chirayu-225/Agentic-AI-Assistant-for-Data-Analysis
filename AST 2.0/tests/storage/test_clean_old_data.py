@@ -90,6 +90,10 @@ def machine():
         write(os.path.join(backend, "logs", "llm_usage.json"), b"{}")
         write(os.path.join(backend, "logs", "chart_redos.json"), b"{}")
         write(os.path.join(data, "users", "u", "uploads", "keep.bin"), b"new app")
+        user = os.path.join(data, "users", "00000000-0000-4000-8000-000000000001")
+        write(os.path.join(user, "index", "d" * 32, "e" * 32 + ".npy"), b"new vectors")
+        write(os.path.join(user, "index", "d" * 32, "e" * 32 + ".json"), b"new passages")
+        write(os.path.join(user, "chroma", "chroma.sqlite3"), b"not copied yet")
         write(os.path.join(other, "precious.txt"), b"precious")
         before = os.environ.get("AST_DATA_DIR")
         os.environ["AST_DATA_DIR"] = data
@@ -123,6 +127,8 @@ def folders():
         code, out, asked = command([], backend, temp)
         check("the list changes nothing and asks nothing", code == 0 and not asked and snapshot(tmp) == before, out)
         check("it gives counts and sizes", "2 file(s), 10 bytes" in out and "2 other item(s)" in out and "already gone" not in out, out)
+        check("the indexes in the data folder are counted as kept, the new files and the old folders", "document indexes of 1 account(s): 2 file(s), 23 bytes" in out
+              and "not copied yet of 1 account(s): 1 file(s), 14 bytes" in out and out.count("KEPT") == 2, out)
         check("the old audit files are not listed", "audit.jsonl" not in out, out)
         for answer in ("", "delete", "yes", "DELETE it"):
             code, out, asked = command(["--delete"], backend, temp, answer)

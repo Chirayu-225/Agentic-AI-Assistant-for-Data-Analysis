@@ -53,7 +53,6 @@ def main():
     rows = lambda sql, *p: db.connect("ast_owner").execute(sql, p).fetchall()
     actor = rows("SELECT audit_actor FROM users WHERE id = %s", asha.user_id)[0][0]
     folder = local_store.user_dir(asha.user_id)
-    rag_engine.close_indexes()
     before = one.belongs_to(db, ben.user_id)
 
     print("== before it is confirmed ==")
@@ -105,7 +104,7 @@ def main():
     check("... the last ones say that the account was deleted", "account_deleted" in {json.loads(b)["event"] for b, _, _ in kept})
     check("the chain verifies", one.chain_holds())
     keys = [str(k) for c in (cache_layer.frame_cache, cache_layer.result_cache) for k in c._data] + [str(k) for c in (session_cache._cache, result_store._items, audit_ledger._store, profiler._PROFILE_CACHE,
-            llm_provider._cache, rag_engine._open, rag_engine._indexed) for k in c] + [str(j.session_id) for j in index_jobs._jobs.values()]
+            llm_provider._cache, rag_engine._indexed) for k in c] + [str(j.session_id) for j in index_jobs._jobs.values()]
     check("nothing in memory is hers", not [k for k in keys if asha.user_id in k] and [k for k in keys if ben.user_id in k], [k for k in keys if asha.user_id in k])
     check("his rows and files are the same, to the byte", {k: v for k, v in one.belongs_to(db, ben.user_id).items() if k != "audit"} == {k: v for k, v in before.items() if k != "audit"})
     check("... and his audit entries kept their details", one.belongs_to(db, ben.user_id)["audit"][1] >= before["audit"][1])
@@ -116,7 +115,6 @@ def main():
     print("\n== a file that is still open in another program ==")
     carl = asha.another("carl")
     fill(carl, "MARKCARL", answers=False)
-    rag_engine.close_indexes()
     at = os.path.join(local_store.upload_dir(carl.user_id), sorted(os.listdir(local_store.upload_dir(carl.user_id)))[0])
     with open(at, "rb"):
         out = send(carl, "/me/delete", {"confirm": "DELETE"}).json()

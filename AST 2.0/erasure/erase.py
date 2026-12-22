@@ -10,7 +10,7 @@ THE ORDER, for one item
     2. each noted file is removed, and its note is cleared
 and for an account
     1. the account is marked as being erased: requests and sign-ins are refused from here on
-    2. running work is stopped, the memory is cleared, the document index is closed
+    2. running work is stopped, the memory is cleared
     3. one transaction deletes the account with every row and notes its folder
     4. the folder is removed, and the note is cleared
 A stop before the transaction of an account leaves the mark, a later one leaves the note. resume() looks for both.
@@ -36,14 +36,14 @@ from analysis import profiler
 from audit import audit_ledger, audit_log
 from auth import accounts
 from llm import llm_provider
-from rag import index_jobs, rag_engine
+from rag import index_files, index_jobs, old_chroma
 from security import rate_limiter
 from storage import cache_layer, database, datasets, documents, in_use, local_store, result_store, saved, session_cache, work_locks
 
 WAIT_S = 20.0            # how long a deletion waits for running work to end
 RETRY_S = (1, 2, 5, 10, 30, 60)
 _USER = r"users/([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})"
-_NOTE = re.compile(_USER + r"(?:/(chroma|(?:uploads|versions|results)/[0-9a-f-]{32,36}\.(?:bin|parquet)))?")
+_NOTE = re.compile(_USER + r"(?:/(chroma|index/[0-9a-f]{32}|(?:uploads|versions|results)/[0-9a-f-]{32,36}\.(?:bin|parquet)))?")
 
 
 class Busy(RuntimeError):
@@ -277,11 +277,14 @@ def _is_noted(note: str) -> bool:
 
 
 def _remove(owner: str, what: str | None, idle: bool | None = None) -> bool:
-    """Removes a user's folder (what: None), makes the document index new, or removes one file."""
+    """Removes a user's folder (what: None), the index of a document, what an old index folder holds of it, or one file."""
     if what is None:
         return _remove_folder(owner, idle)
     if what == "chroma":
-        return _rebuild_index(owner)
+        return old_chroma.without_deleted(owner, WAIT_S)
+    if what.startswith("index/"):
+        index_files.remove_document(what[len("index/"):], owner)
+        return True
     path = os.path.join(local_store.user_dir(owner), *what.split("/"))
     with local_store.lock(owner):
         if what.startswith("uploads/") and datasets.uses_upload(owner, os.path.basename(path)[:-len(".bin")]):
@@ -296,13 +299,6 @@ def _cross_off(note: str) -> None:
         conn.execute("DELETE FROM erasures WHERE path = %s", (note,))
 
 
-def _rebuild_index(owner: str) -> bool:
-    folder = os.path.join(local_store.user_dir(owner), "chroma")
-    if not any(os.path.isdir(folder + e) for e in ("", ".new", ".old")):
-        return True
-    return rag_engine.rebuild_index(owner, lambda: {d.collection for d in documents.list_all(owner, limit=None)[0]}, WAIT_S)
-
-
 def _remove_folder(owner: str, idle: bool | None = None) -> bool:
     """True only when no process was working for the deleted account any more: one that was may still leave a file, so the note
     stays and the folder is removed again."""
@@ -312,7 +308,8 @@ def _remove_folder(owner: str, idle: bool | None = None) -> bool:
             return False
     if idle is None:
         idle = _stop_work(owner, 0, 0)
-    with rag_engine.closed_index(owner, WAIT_S) as free:
+    with old_chroma.lock(owner, WAIT_S) as alone:         # nobody is reading an old index folder
+        free = alone is not None
         if free:
             _remove_tree(local_store.user_dir(owner))
     if free and idle:

@@ -1,7 +1,7 @@
 """
 test_user_isolation.py - Asha never reaches anything of Ben's, on any route that takes an id.
 
-Through the real API with two signed-in users, real files, a real ChromaDB and a throwaway PostgreSQL. Only the models are
+Through the real API with two signed-in users, real files, real index files and a throwaway PostgreSQL. Only the models are
 stand-ins.
   * on every such route Asha gets for Ben's id exactly the answer she gets for an id that never existed: status, body and
     headers; and no file in Ben's folder is opened to find that out. Ben's own request works, so the comparison means something
@@ -44,7 +44,7 @@ def main():
         import api
     from analysis import profiler, query_engine
     from audit import audit_ledger
-    from rag import rag_engine
+    from rag import index_files, rag_engine
     from storage import cache_layer, datasets, local_store, session_cache, working_table
     asha = signed.client(api)
     ben = asha.another("ben")
@@ -204,19 +204,16 @@ def main():
     for who in (asha, ben):
         ids[who] = send(who, "/rag/index", {"fileUrl": upload(who, SHARED_TEXT, "leaflet.txt"), "filename": "leaflet.txt"}).json()
     check("each has an index with an id of its own", ids[asha]["doc_id"] != ids[ben]["doc_id"] and "reused" not in ids[ben], ids)
-    check("... in a folder of their own", all(os.path.isdir(rag_engine.index_dir(u.user_id)) for u in (asha, ben)))
+    check("... in a folder of their own", all(os.path.isdir(index_files.index_dir(u.user_id)) for u in (asha, ben)))
     ask = lambda who, whose: send(who, "/rag/query", {"docId": ids[whose]["doc_id"], "filename": "leaflet.txt", "query": "when?"}).json()
     check("each asks their own", ask(asha, asha)["success"] and ask(ben, ben)["success"], ask(asha, asha))
     check("... and not the other's, although the text is the same", not ask(asha, ben)["success"] and not ask(ben, asha)["success"])
-    rag_engine.close_indexes()
     rag_engine._indexed.clear()
     check("after a restart each still has their own", ask(ben, ben)["success"] and not ask(asha, ben)["success"] and send(ben, "/rag/insights", {"docId": made["doc_id"], "filename": "c"}).json()["success"])
-    keep, rag_engine.MAX_OPEN_INDEXES = rag_engine.MAX_OPEN_INDEXES, 1
-    with rag_engine.user_index(asha.user_id) as index:
-        check("only a few indexes stay open", ask(ben, ben)["success"])
-        check("... and one in use is never closed", asha.user_id in rag_engine._open and index.client.list_collections() is not None, list(rag_engine._open))
-    check("... the oldest idle one is", len(rag_engine._open) == 1, list(rag_engine._open))
-    rag_engine.MAX_OPEN_INDEXES = keep
+    folder = index_files.index_dir(ben.user_id)
+    os.rename(folder, folder + ".moved")                    # Windows refuses this while a file in it is open
+    os.rename(folder + ".moved", folder)
+    check("nothing stays open after an answer", ask(ben, ben)["success"])
 
     print("\n== limits ==")
     signed.reset_limits()
@@ -245,7 +242,6 @@ def main():
 
     log = signed.audit_text()
     check("the audit log names nobody by user id or email", not [s for s in (asha.user_id, ben.user_id, "example.com") if s in log])
-    rag_engine.close_indexes()
     time.sleep(0.1)
     print("\n" + ("DONE - all passed" if not FAIL else f"DONE - {len(FAIL)} FAILURE(S): {FAIL}"))
     raise SystemExit(1 if FAIL else 0)

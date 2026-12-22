@@ -1,7 +1,7 @@
 """
 Functional proof for the per-user isolation fix (#4).
 
-I could NOT run this in my own sandbox — chromadb, sentence-transformers,
+I could NOT run this in my own sandbox — sentence-transformers
 and streamlit aren't installed there (no network access to install them).
 I verified the core doc_id-namespacing formula in isolation instead
 (plain hashlib, no dependencies). This script is the real end-to-end
@@ -10,7 +10,7 @@ dependencies are already installed.
 
 Confirms:
   1. Two different "users" (namespaces) uploading a file with the exact
-     same name get different doc_ids and different ChromaDB collections.
+     same name get different doc_ids and different indexes.
   2. User B genuinely cannot retrieve User A's document by (wrongly)
      using User A's doc_id — the isolation is real, not just cosmetic.
   3. The LLM code-gen cache is scoped by session_id — two different
@@ -38,7 +38,7 @@ def test_rag_isolation():
         return
 
     if not all_deps_ok():
-        print("\n[SKIPPED] chromadb / sentence-transformers not installed in this environment.")
+        print("\n[SKIPPED] sentence-transformers not installed in this environment.")
         print("          Run this on your machine where the project's requirements.txt is installed.")
         return
 

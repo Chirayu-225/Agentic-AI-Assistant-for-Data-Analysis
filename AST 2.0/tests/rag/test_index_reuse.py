@@ -2,7 +2,7 @@
 test_index_reuse.py - the same file uploaded again by a user reuses its index; a changed file does not; another
 user never reaches it.
 
-A real ChromaDB in a temporary folder; only the embedding model is a stand-in, which counts how often it is asked.
+Real index files in a temporary folder; only the embedding model is a stand-in, which counts how often it is asked.
 Run from the "AST 2.0" folder:   python -m tests.rag.test_index_reuse     (no model calls, no network)
 """
 import hashlib
@@ -22,7 +22,7 @@ V2 = b"Contact asha@example.com. The notice period is 60 days."
 
 
 def main():
-    from rag import rag_engine as engine
+    from rag import index_files, rag_engine as engine
     work = {"embedded": 0}
 
     def embed(chunks):
@@ -31,8 +31,7 @@ def main():
     engine.embed_chunks = embed
 
     def text_of(meta, user=USER_A):
-        with engine.open_collection(meta["doc_id"], user) as collection:
-            return collection.get(include=["documents"])["documents"][0]
+        return engine.open_index(meta["doc_id"], user).passages[0]
 
     print("== the same file again ==")
     first = engine.index_document(V1, "policy.txt", USER_A)
@@ -70,8 +69,7 @@ def main():
     check("replacing it there leaves the first user's index alone", "30 days" in text_of(back))
 
     print("\n== when there is nothing safe to reuse ==")
-    with engine.user_index(USER_A) as index:
-        engine._forget_collection(index, back["doc_id"])
+    index_files.remove(back["doc_id"], USER_A)
     before = work["embedded"]
     rebuilt = engine.index_document(V1, "policy.txt", USER_A)
     check("an index deleted from disk is built again", work["embedded"] == before + 1 and "30 days" in text_of(rebuilt))

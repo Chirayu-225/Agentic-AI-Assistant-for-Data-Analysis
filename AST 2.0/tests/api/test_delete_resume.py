@@ -2,7 +2,8 @@
 test_delete_resume.py - a deletion that was stopped at any point is finished by the next start.
 
 Other processes play the backend: each ends itself at another point of a deletion, as if it was killed, and one more plays the
-next start. Five points for an account, five for a document (its index is built again), one for a dataset.
+next start. Five points for an account, five for a document (two of them while its
+index is still in an old folder), one for a dataset.
   * what was being deleted is gone from every file and table, and the other document still answers without being indexed again
   * the user next door: not one row or file is different
 
@@ -17,20 +18,20 @@ from concurrent.futures import ThreadPoolExecutor
 
 from tests.api import test_deleting as one
 from tests.api.test_delete_everything import fill
-from tests.support import signed
+from tests.support import old_index, signed
 
 FAIL = one.FAIL
 check, send, everywhere = one.check, one.send, one.everywhere
 STOPPED = 9
 # where a process ends itself: (what is deleted, stage)
 STAGES = [("account", s) for s in ("marked", "work stopped", "rows deleted", "half of the folder removed", "folder removed")] \
-    + [("document", s) for s in ("rows deleted", "new index half built", "new index built", "old index moved away", "new index in place")] + [("dataset", "rows deleted")]
+    + [("document", s) for s in ("rows deleted", "half of the index removed", "index removed", "rows deleted, old index folder", "others copied, old index folder")] + [("dataset", "rows deleted")]
 
 
 def stop_at(stage: str) -> None:
     """Makes this process end, as if it was killed, when a deletion reaches the stage."""
     from erasure import erase
-    from rag import rag_engine
+    from rag import index_files, old_chroma
     end = lambda *a, **k: os._exit(STOPPED)
     what, at = stage.split(": ")
 
@@ -39,24 +40,21 @@ def stop_at(stage: str) -> None:
         shutil.rmtree(os.path.join(path, "uploads"))
         end()
 
-    def half_built(source, target, wanted):
-        os.makedirs(target)
-        with open(os.path.join(target, "chroma.sqlite3"), "wb") as f:
-            f.write(b"not complete")
+    def half_of_it(document, owner):
+        folder = os.path.join(index_files.index_dir(owner), document)
+        os.remove(os.path.join(folder, sorted(os.listdir(folder))[0]))
         end()
-    rename, remove = rag_engine._rename, rag_engine.remove_folder
+    remove = index_files.remove_document
 
-    def second_rename(a, b):
-        end() if a.endswith(".new") else rename(a, b)
-
-    def before_the_old_goes(path):
-        end() if path.endswith(".old") and os.path.isdir(path) else remove(path)
+    def all_of_it(document, owner):
+        remove(document, owner)
+        end()
     where, name, instead = {
         "account: marked": (erase, "_stop_work", end), "account: work stopped": (erase, "_erase_account", end), "account: rows deleted": (erase, "_remove_folder", end),
         "account: half of the folder removed": (erase, "_remove_tree", half_removed), "account: folder removed": (erase, "_cross_off", end),
-        "document: rows deleted": (erase, "_rebuild_index", end), "document: new index half built": (rag_engine, "_copy_index", half_built),
-        "document: new index built": (rag_engine, "_rename", end), "document: old index moved away": (rag_engine, "_rename", second_rename),
-        "document: new index in place": (rag_engine, "remove_folder", before_the_old_goes), "dataset: rows deleted": (erase, "_remove", end)}[stage]
+        "document: rows deleted": (erase, "_remove", end), "document: half of the index removed": (index_files, "remove_document", half_of_it),
+        "document: index removed": (index_files, "remove_document", all_of_it), "document: rows deleted, old index folder": (old_chroma, "without_deleted", end),
+        "document: others copied, old index folder": (old_chroma, "_remove", end), "dataset: rows deleted": (erase, "_remove", end)}[stage]
     setattr(where, name, instead)
 
 
@@ -111,20 +109,19 @@ def main():
     api = one.start()
     from audit import audit_store
     from erasure import erase
-    from rag import rag_engine
     from storage import database, local_store
     asha = signed.client(api)
     ben = asha.another("ben")
     fill(ben, "MARKBEN")
     rows = lambda sql, *p: db.connect("ast_owner").execute(sql, p).fetchall()
-    rag_engine.close_indexes()
     before = one.belongs_to(db, ben.user_id)
 
     print("== stopped halfway ==")
     users = {}
     for n, (what, stage) in enumerate(STAGES):
         users[f"{what}: {stage}"] = fill(asha.another(f"stop{n}"), f"MARKSTOP{n}x", answers=False)
-    rag_engine.close_indexes()
+        if "old index folder" in stage:
+            old_index.make_old(db, users[f"{what}: {stage}"]["who"][0])
     assert audit_store.verify()["ok"]
     database.close()
     with ThreadPoolExecutor(5) as pool:
@@ -148,7 +145,7 @@ def main():
         elif stage.startswith("document"):
             got = after[stage]
             check(f"{stage}: its text is gone, and the other document still answers without being indexed again", got["documents"] == ["keep.txt"] and got["answer"].get("success") and "gardens" in str(got["answer"].get("sources"))
-                  and got["embedded"] == 0 and left == [] and not [d for d in os.listdir(home) if d.startswith("chroma.")], (got, left, os.listdir(home)))
+                  and got["embedded"] == 0 and left == [] and not [d for d in os.listdir(home) if d.startswith("chroma")] and len(os.listdir(os.path.join(home, "index"))) == 1, (got, left, os.listdir(home)))
         else:
             check(f"{stage}: its files are gone, the documents stay", after[stage]["datasets"] == [] and len(after[stage]["documents"]) == 2 and os.listdir(os.path.join(home, "versions")) == [] and left == [], (after[stage], left))
     check("the chain verifies after all of it", one.chain_holds())

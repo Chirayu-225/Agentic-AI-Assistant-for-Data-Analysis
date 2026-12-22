@@ -48,7 +48,7 @@ def main():
     ben = asha.another("ben")
     docs = {who.user_id: signed.document(name) for who, name in ((asha, "asha"), (ben, "ben"))}
     during = {"look": lambda: None}
-    rag_engine.open_collection = lambda doc_id, owner: contextlib.nullcontext(type("C", (), {"count": lambda self: 1, "get": lambda self, **k: {"documents": ["x"], "metadatas": [{}], "ids": ["1"]}})())
+    rag_engine.open_index = lambda doc_id, owner: type("I", (), {"passages": ["x"]})()
 
     def retrieve(*a, **k):
         during["look"]()

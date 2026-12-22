@@ -11,7 +11,7 @@ import time
 def _warm_up() -> None:
     started = time.perf_counter()
     try:
-        from rag import rag_engine      # torch, sentence-transformers, ChromaDB
+        from rag import rag_engine      # torch, sentence-transformers
 
         rag_engine.get_embed_model()
         print(f"[warmup] document search is ready ({time.perf_counter() - started:.1f} s)", flush=True)

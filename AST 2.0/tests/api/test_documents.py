@@ -2,7 +2,7 @@
 test_documents.py - indexed documents are kept per user: they survive a restart, an interrupted job says so, and answers
 about them are saved as they were shown.
 
-Through the real API with two users, a real Chroma folder per user and stand-ins for the embedding model and the chat model
+Through the real API with two users, real index files and stand-ins for the embedding model and the chat model
 that count their calls. Two more processes play the backend: one is killed while it indexes, a new one plays the restart.
   * a document is indexed once per user and file; the same file of another user is indexed again, in that user's folder
   * after a restart it is listed, opens with its kept personal-data report and tables, and answers without indexing again
@@ -189,7 +189,7 @@ def other_process(mode: str, given: dict, wait_for_line: bool = False):
 def main():
     db = signed.database()
     api = start()
-    from rag import rag_engine as engine
+    from rag import index_files, rag_engine as engine
     from storage import database, datasets, documents, saved
     asha = signed.client(api)
     ben = asha.another("ben")
@@ -214,10 +214,10 @@ def main():
     check("one row for it", rows == 1, rows)
     his = index(ben, upload(ben, CONTRACT, "contract.txt"), "contract.txt")["result"]
     check("Ben's copy of the same file: indexed again, as a document of his own", calls["embedded"] == embedded + 1 and his["documentId"] != doc and his["success"])
-    folders = [engine.index_dir(u) for u in (asha.user_id, ben.user_id)]
-    check("... in a Chroma folder of his own", folders[0] != folders[1] and all(map(os.path.isdir, folders))
-          and engine.has_index(uuid.UUID(his["documentId"]).hex, ben.user_id) and not engine.has_index(uuid.UUID(his["documentId"]).hex, asha.user_id)
-          and not engine.has_index(uuid.UUID(doc).hex, ben.user_id))
+    folders = [index_files.index_dir(u) for u in (asha.user_id, ben.user_id)]
+    hers_index, his_index = documents.get(asha.user_id, doc).index, documents.get(ben.user_id, his["documentId"]).index
+    check("... in a folder of his own", folders[0] != folders[1] and all(map(os.path.isdir, folders))
+          and engine.has_index(his_index, ben.user_id) and not engine.has_index(his_index, asha.user_id) and not engine.has_index(hers_index, ben.user_id))
 
     pdf = index(asha, upload(asha, REPORT_PDF, "report.pdf"), "report.pdf")["result"]
     tables = pdf.get("tables") or []

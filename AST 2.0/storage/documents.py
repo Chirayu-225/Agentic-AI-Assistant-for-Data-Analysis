@@ -1,10 +1,11 @@
 """
-documents.py - each user's indexed documents in the accounts database. The index itself is in the user's own Chroma folder
-(rag/rag_engine.py), the uploaded file stays in the user's uploads folder (local_store.py).
+documents.py - each user's indexed documents in the accounts database. The index itself is in files in the user's own folder
+(rag/index_files.py), the uploaded file stays in the user's uploads folder (local_store.py).
 
 One row per user, file SHA-256 and file type: indexing the same file again finds the row and uses its index. The row is
 also the record of its indexing job: 'indexing' with the time it started. A stop of the backend leaves such a row
-behind; the next start marks it 'interrupted' (mark_interrupted), and the page offers to index the file again.
+behind; the next start marks it 'interrupted' (mark_interrupted), and the page offers to index the file again. A document that
+was indexed before stays 'ready' then: index_id still names its earlier index, because it is only changed by finish().
 
 The personal-data report and the tables found in the document are kept with it, so opening it later scans nothing and
 asks no model.
@@ -43,6 +44,7 @@ class Document:
     started_at: Optional[datetime]
     indexed_at: Optional[datetime]    # when its current index was built; changes only when it is built again
     error: Optional[str]
+    index_id: Optional[uuid.UUID]     # of its current index; None: never indexed, or its old index was not brought over yet
 
     @property
     def url(self) -> str:
@@ -50,9 +52,9 @@ class Document:
         return local_store.SCHEME + local_store.content_id(self.file_sha256)
 
     @property
-    def collection(self) -> str:
-        """The name of its index in its owner's Chroma folder."""
-        return self.id.hex
+    def index(self) -> str:
+        """The name of its current index in its owner's folder (rag/index_files.py). Names nothing when there is none."""
+        return f"{self.id.hex}/{self.index_id.hex if self.index_id else ''}"
 
     @property
     def personal_data(self) -> Optional[str]:
@@ -71,7 +73,7 @@ def clean_name(name: str) -> str:
 
 
 _COLUMNS = ("id, name, file_sha256, file_type, status, chunk_count, word_count, char_count, pii_report, tables, created_at, "
-            "started_at, indexed_at, error")
+            "started_at, indexed_at, error, index_id")
 
 
 def _document(row) -> Document:
@@ -104,28 +106,42 @@ def claim(owner, sha256: str, name: str, again: bool, running: Callable[[str], b
         return doc, True
 
 
-def finish(owner, doc_id: uuid.UUID, result: dict, tables: list) -> Optional[Document]:
-    """Records a finished index. None when the row is no longer this job's (another run took it over)."""
+def finish(owner, doc_id: uuid.UUID, result: dict, tables: list, index_id: uuid.UUID) -> tuple[Optional[Document], Optional[str]]:
+    """Records a finished index and switches the document to it: (the document, the name of the index it had before).
+    (None, None) when the row is no longer this job's (another run took it over)."""
     with database.transaction(owner) as conn:
+        before = conn.execute(f"SELECT {_COLUMNS} FROM documents WHERE id = %s AND user_id = %s FOR UPDATE", (doc_id, str(owner))).fetchone()
         row = conn.execute(f"UPDATE documents SET status = 'ready', chunk_count = %s, word_count = %s, char_count = %s, pii_report = %s, tables = %s, "
-                           f"indexed_at = clock_timestamp(), error = NULL WHERE id = %s AND user_id = %s AND status = 'indexing' RETURNING {_COLUMNS}",
+                           f"indexed_at = clock_timestamp(), error = NULL, index_id = %s WHERE id = %s AND user_id = %s AND status = 'indexing' RETURNING {_COLUMNS}",
                            (result.get("chunk_count"), result.get("word_count"), result.get("char_count"),
                             json.dumps(result.get("piiReport")) if result.get("piiReport") is not None else None, json.dumps(tables),
-                            doc_id, str(owner))).fetchone()
-    return _document(row) if row else None
+                            index_id, doc_id, str(owner))).fetchone()
+    if not row:
+        return None, None
+    before = _document(before)
+    return _document(row), before.index if before.index_id else None
+
+
+def take_index(owner, doc_id: uuid.UUID, index_id: uuid.UUID, instead_of: Optional[uuid.UUID]) -> bool:
+    """Switches a ready document to a copy of the index it has. False when it was deleted or indexed again meanwhile."""
+    with database.transaction(owner) as conn:
+        return conn.execute("UPDATE documents SET index_id = %s WHERE id = %s AND user_id = %s AND status = 'ready' AND index_id IS NOT DISTINCT FROM %s",
+                            (index_id, doc_id, str(owner), instead_of)).rowcount == 1
 
 
 def fail(owner, doc_id: uuid.UUID, error: str) -> None:
+    """A document that had an index before goes on with it."""
     with database.transaction(owner) as conn:
-        conn.execute("UPDATE documents SET status = 'failed', error = %s WHERE id = %s AND user_id = %s AND status = 'indexing'",
+        conn.execute("UPDATE documents SET status = CASE WHEN index_id IS NULL THEN 'failed' ELSE 'ready' END, "
+                     "error = CASE WHEN index_id IS NULL THEN %s END WHERE id = %s AND user_id = %s AND status = 'indexing'",
                      (str(error or FAILED)[:500], doc_id, str(owner)))
 
 
 def mark_interrupted(owner, before: datetime) -> int:
     """Jobs that were running when the backend stopped: they will never finish. Only those started before `before`, this
-    process's start, so a job started meanwhile is left alone."""
+    process's start, so a job started meanwhile is left alone. A document that had an index before goes on with it."""
     with database.transaction(owner) as conn:
-        return conn.execute("UPDATE documents SET status = 'interrupted' WHERE user_id = %s AND status = 'indexing' AND started_at < %s",
+        return conn.execute("UPDATE documents SET status = CASE WHEN index_id IS NULL THEN 'interrupted' ELSE 'ready' END WHERE user_id = %s AND status = 'indexing' AND started_at < %s",
                             (str(owner), before)).rowcount
 
 

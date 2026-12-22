@@ -22,6 +22,7 @@ torch
 sentence-transformers>=2.7.0
 
 # ── RAG — vector store ────────────────────────────────────────────────────────
+# Only to copy document indexes of earlier versions (rag/old_chroma.py). Not needed when no data/users/*/chroma folder is left.
 chromadb>=0.5.0
 
 # ── RAG — document parsers ────────────────────────────────────────────────────

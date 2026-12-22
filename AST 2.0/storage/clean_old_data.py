@@ -16,7 +16,9 @@ It looks only in these places, and no option can point it anywhere else:
     logs/chart_redos.json                     an old count of redone charts, now on each saved report
     logs/audit.jsonl and .1 to .5             old audit files, only with --include-audit-logs
     answers, dataset_versions, datasets       the old tables, only in the database named with --old-database
-The data folder of the accounts app and the accounts database are never touched.
+The data folder of the accounts app and the accounts database are never touched. The document indexes in that folder are listed with
+their count and size, so nobody takes them for old data: those in files are in use, and an old Chroma folder there is removed by the
+app itself, once its indexes were copied (rag/old_chroma.py).
 """
 from __future__ import annotations
 
@@ -207,6 +209,19 @@ def size(n: int) -> str:
     return f"{n / 1024:,.1f} KB" if n < 1024 * 1024 else f"{n / 1024 / 1024:,.1f} MB"
 
 
+def _indexes_in_use() -> list[str]:
+    """What the data folder has of document indexes, in words. Only looked at."""
+    base, out = os.path.join(local_store.data_dir(), "users"), []
+    for name, what, why in (("index", "document indexes", "in use: the app removes them with their document or account"),
+                            ("chroma", "old document indexes not copied yet", "start the app: it copies them and then removes the folder")):
+        folders = [os.path.join(base, user, name) for user in local_store.users_on_disk()]
+        folders = [f for f in folders if os.path.isdir(f) and not _is_link(f)]
+        files = [os.path.join(at, f) for folder in folders for at, _, names in os.walk(folder) for f in names]
+        if folders:
+            out.append(f"  {what} of {len(folders)} account(s): {len(files)} file(s), {size(sum(map(os.path.getsize, files)))}\n      KEPT, {why}")
+    return out
+
+
 def _show(place: Place) -> str:
     head = f"  {place.what}: {place.path}\n      "
     stay = f"; {place.others} other item(s) in it are not ours and stay" if place.others else ""
@@ -244,6 +259,10 @@ def run(args, backend: str, temp: str, ask, ask_password, connect) -> int:
         print("\n".join([_show(p) for p in found] + [_show_table(t) for t in tables]))
         if not args.old_database:
             print("  old database tables: not looked at (give --old-database NAME)")
+        kept = _indexes_in_use()
+        if kept:
+            print("In the data folder of the accounts app, never touched by this command:")
+            print("\n".join(kept))
         if not args.include_audit_logs:
             print("The old audit files in logs/ are kept: the audit chain records their SHA-256. (--include-audit-logs lists them.)")
         elif any(p.what == "old audit file" and p.state == "found" for p in found):

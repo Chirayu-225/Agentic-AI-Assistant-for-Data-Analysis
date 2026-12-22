@@ -125,7 +125,7 @@ def rights(db, a):
             ("results", "title"), ("results", "response"), ("results", "redo_counts"), ("documents", "name"), ("documents", "status"),
             ("documents", "chunk_count"), ("documents", "pii_report"), ("documents", "tables"), ("usage_daily", "calls"),
             # 0005: an indexing job's start and end, and what the finished index holds
-            ("documents", "started_at"), ("documents", "indexed_at"), ("documents", "word_count"), ("documents", "char_count"), ("documents", "error"),
+            ("documents", "index_id"), ("documents", "started_at"), ("documents", "indexed_at"), ("documents", "word_count"), ("documents", "char_count"), ("documents", "error"),
             # 0008: the calls of all users together
             ("usage_all", "calls"), ("usage_all", "fallback_calls"), ("usage_all", "fallback_failures")},
               sorted(updatable))
@@ -206,6 +206,9 @@ def erasing(db, a, b, mine, theirs, want, actors):
     check("a single answer, result and document of the other user", erase(b, "ast_erase_history(%s)", theirs["question"])
           and erase(b, "ast_erase_result(%s)", theirs["result"]) and erase(b, "ast_erase_document(%s)", theirs["document"])
           and counts(b)["history"] == counts(b)["results"] == counts(b)["documents"] == 0 and counts(b)["datasets"] == 2, counts(b))
+    with database.transaction() as c:
+        paths = {r[0] for r in c.execute("SELECT path FROM erasures WHERE starts_with(path, %s)", (f"users/{b}/",))}
+    check("... the document's index folder is noted, and the old one of its user", {f"users/{b}/index/{str(theirs['document']).replace('-', '')}", f"users/{b}/chroma"} <= paths, paths)
     check("everything of one user", erase(a, "ast_erase_user()") is True and set(counts(a).values()) == {0})
     with db.connect("ast_owner") as c:
         gone = c.execute("SELECT (SELECT count(*) FROM users WHERE id = %s), (SELECT count(*) FROM erasures WHERE path = %s), "

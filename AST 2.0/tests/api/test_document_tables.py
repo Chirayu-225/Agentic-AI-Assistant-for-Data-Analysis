@@ -14,6 +14,7 @@ Through the real API with two users and stand-ins for the embedding model and th
 Run from the "AST 2.0" folder:   python -m tests.api.test_document_tables
 """
 import os
+import uuid
 import sys
 
 from tests.api.test_documents import index, send, start
@@ -67,7 +68,7 @@ def main():
     old_url = api.datasets.save(signed.user_id("asha"), b"x,y\n1,2\n", "Table 1 (page 1).csv", "document_table", (1, 2))
     api.documents.claim(signed.user_id("asha"), "c" * 64, "old report.pdf", True, lambda j: False)
     doc = next(d for d in documents.list_all(signed.user_id("asha"))[0] if d.name == "old report.pdf")
-    documents.finish(signed.user_id("asha"), doc.id, {"chunk_count": 1}, [{"title": "Table 1 (page 1)", "page": 1, "url": old_url}])
+    documents.finish(signed.user_id("asha"), doc.id, {"chunk_count": 1}, [{"title": "Table 1 (page 1)", "page": 1, "url": old_url}], uuid.uuid4())
     got = {g["documentName"]: [t["name"] for t in g["tables"]] for g in listing()["groups"]}
     check("an older table is still named as it was, and is listed under its document", got["old report.pdf"] == ["Table 1 (page 1).csv"], got)
 

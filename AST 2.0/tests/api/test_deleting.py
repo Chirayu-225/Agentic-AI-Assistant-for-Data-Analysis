@@ -1,7 +1,7 @@
 """
 test_deleting.py - deleting one dataset, document, saved answer, report or join result deletes it for good.
 
-Through the real API with two users, a real Chroma folder per user and stand-ins for the models. Texts that begin with MARK are
+Through the real API with two users, real index files and stand-ins for the models. Texts that begin with MARK are
 planted in files and file names; after each delete every file of the data folder and every column of every table is searched.
   * what the confirmation lists is what goes, and what it says stays is still there
   * an upload is removed only when nothing else uses it; a document's text leaves the index files too
@@ -147,7 +147,6 @@ def main():
           and {"table history", "table results"} <= set(everywhere(db, "MARKSALES")) and "table audit_entries" in everywhere(db, "MARKNAME"), everywhere(db, "MARKSALES"))
 
     print("\n== user A against user B ==")
-    rag_engine.close_indexes()
     before = belongs_to(db, ben.user_id)
     for kind, i in (("datasets", his["sales"]), ("documents", his_doc), ("history", his["answer"]), ("results", his["report"]), ("results", his["join"])):
         for what, ask in (("looking up", lookup), ("deleting", delete)):
@@ -217,7 +216,7 @@ def main():
     upload(asha, text, "words.csv")                                 # the same bytes as a dataset
     send(asha, "/rag/query", {"docId": new, "filename": "plan.txt", "query": "What of MARKDOC?"})
     folder = os.path.relpath(local_store.user_dir(asha.user_id), os.environ["AST_TEST_STATE"])
-    in_index = lambda word: [f for f in everywhere(db, word) if f.startswith(os.path.join(folder, "chroma"))]
+    in_index = lambda word: [f for f in everywhere(db, word) if f.startswith(os.path.join(folder, "index"))]
     check("(both contents are in the index files)", old != new and in_index("MARKOLD") and in_index("MARKDOC"))
     words = lookup("documents", new)
     check("the confirmation: index, report, answers, the older contents, and the file that is still used", "1 saved answer" in words["goes"][0] and "1 older document with the same name" in str(words["goes"])
