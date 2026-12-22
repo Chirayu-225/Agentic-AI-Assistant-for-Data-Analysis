@@ -1,5 +1,5 @@
 """
-rate_limiter.py — in-process sliding-window rate limiting for the API.
+rate_limiter.py — sliding-window rate limiting for the API.
 
 WHY THIS EXISTS
     Every LLM-backed endpoint costs real money and real seconds, and the
@@ -29,12 +29,13 @@ POLICY (requests per window; env var RATE_LIMIT_MULTIPLIER scales all)
     ip     — refused requests and sign-ins, per source address:  300 / minute
 
 DESIGN NOTES
-    - Sliding-window LOG (a deque of timestamps per key): exact, simple,
-      no burst-at-the-boundary problem of fixed windows. Memory per key is
-      bounded by the largest limit in force.
-    - In-memory and per-process, like session_cache.py: with several
-      uvicorn workers each worker counts separately, so the effective
-      limit is limits x workers. Use Redis if this is ever scaled out.
+    - The app counts in the database (set_store, storage/request_counts.py),
+      once for all its processes. That keeps the count of this window and
+      of the one before, and estimates between them.
+    - When the database cannot be asked, and in tools without one, the
+      class below counts in this process only: a sliding-window LOG (a
+      deque of timestamps per key), exact, its memory bounded by the
+      largest limit in force.
     - Idle keys are pruned and the table is capped at MAX_KEYS so a flood
       of unique session ids can't grow memory without bound.
     - Rejections are returned with a Retry-After header (seconds).
@@ -127,7 +128,16 @@ class SlidingWindowLimiter:
                 self._hits.pop(k, None)
                 self._max_window.pop(k, None)
 
+    def note(self, allowed: bool) -> None:
+        """A request that was counted elsewhere, for stats()."""
+        with self._lock:
+            if allowed:
+                self.allowed_total += 1
+            else:
+                self.rejected_total += 1
+
     def stats(self) -> dict:
+        """Of this process since it started."""
         with self._lock:
             return {
                 "trackedKeys": len(self._hits),
@@ -150,6 +160,14 @@ class SlidingWindowLimiter:
 
 
 limiter = SlidingWindowLimiter()
+_store = None
+
+
+def set_store(count) -> None:
+    """count(group, key, rules) counts one request where every process sees it: 0 when it is allowed, else the seconds to wait.
+    None from it means that it cannot count right now."""
+    global _store
+    _store = count
 
 
 def rules_for(group: str) -> list[tuple[int, float]]:
@@ -163,4 +181,9 @@ def check(group: str, key: str) -> tuple[bool, float]:
     Always allows when RATE_LIMIT_ENABLED=0."""
     if not enabled():
         return True, 0.0
-    return limiter.check(f"{group}:{key}", rules_for(group))
+    rules = rules_for(group)
+    wait = _store(group, key, rules) if _store else None
+    if wait is None:
+        return limiter.check(f"{group}:{key}", rules)
+    limiter.note(wait <= 0)
+    return wait <= 0, wait

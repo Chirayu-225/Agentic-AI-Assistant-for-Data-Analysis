@@ -75,7 +75,7 @@ def main():
         owner.execute("UPDATE users SET daily_call_limit = NULL")
         for name, n in limits.items():
             set_limit.set_limit(owner, f"{name}@example.com", n)
-        lp._usage.update(day=lp._today(), calls=used, fallbackCalls=0, fallbackFailures=0)
+        signed.calls_so_far(used)
         resilience.reset_breakers()
         model["calls"] = 0
 

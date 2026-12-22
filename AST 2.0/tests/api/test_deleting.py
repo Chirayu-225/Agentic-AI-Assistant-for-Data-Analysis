@@ -77,7 +77,8 @@ def everywhere(db, word: str) -> list[str]:
     from audit import audit_log
     assert audit_log.flush(20)
     found = []
-    for folder, _, names in os.walk(os.environ["AST_TEST_STATE"]):
+    for folder, inside, names in os.walk(os.environ["AST_TEST_STATE"]):
+        inside[:] = [d for d in inside if not d.startswith("ast_test_pg_")]     # run alone, the database server's own files are here too
         for name in names:
             path = os.path.join(folder, name)
             with open(path, "rb") as f:
@@ -284,7 +285,7 @@ def _of(db, table: str, user_id: str, word: str) -> bool:
     """Whether a row of this user in this table holds the word."""
     name = table.split()[1]
     own = {"audit_entries": "actor = (SELECT audit_actor FROM users WHERE id = %s)", "users": "id = %s"}.get(name, "user_id = %s")
-    if name in ("erasures", "schema_migrations"):
+    if name in ("erasures", "schema_migrations", "usage_all"):
         return True
     with db.connect("ast_owner") as c:
         return any(word.encode() in (_opened(bytes(v)) if isinstance(v, (bytes, memoryview)) else json.dumps(v, default=str, ensure_ascii=False).encode())

@@ -34,7 +34,7 @@ def main():
     check("the real folders are the protected ones", all(tests.is_protected(os.path.join(p, "x")) for p in real))
     check("a folder that only starts with the same letters is not", not tests.is_protected(os.path.join(ROOT, "logs_of_a_test")))
 
-    names = ["AUDIT_LOG_PATH", "LLM_USAGE_PATH", "CHART_REDO_PATH", "AST_DATA_DIR"]
+    names = ["AUDIT_LOG_PATH", "LLM_USAGE_PATH", "AST_DATA_DIR"]
     out = run("import os, tempfile\nfrom rag import rag_engine\nfrom audit import audit_log\nfrom llm import llm_provider\n"
               f"paths = [os.environ[n] for n in {names!r}] + [rag_engine.index_dir('0' * 32), audit_log.log_path(), llm_provider._usage_path]\n"
               "print(all(p.startswith(tests.STATE) and p.startswith(tests.REAL_TEMP) for p in paths))",

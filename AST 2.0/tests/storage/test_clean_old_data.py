@@ -88,6 +88,7 @@ def machine():
         write(os.path.join(backend, "logs", "audit.jsonl"), b'{"event":"x"}\n')
         write(os.path.join(backend, "logs", "audit.jsonl.1"), b'{"event":"y"}\n')
         write(os.path.join(backend, "logs", "llm_usage.json"), b"{}")
+        write(os.path.join(backend, "logs", "chart_redos.json"), b"{}")
         write(os.path.join(data, "users", "u", "uploads", "keep.bin"), b"new app")
         write(os.path.join(other, "precious.txt"), b"precious")
         before = os.environ.get("AST_DATA_DIR")
@@ -130,7 +131,7 @@ def folders():
         gone = sorted(os.path.relpath(p, tmp).replace("\\", "/") for p in set(before) - set(snapshot(tmp)))
         check("exactly the old files go", code == 0 and gone == sorted([
             "temp/ast_uploads/" + "a" * 32 + ".bin", "temp/ast_uploads/up_abc.part", "backend/chroma_data/chroma.sqlite3",
-            "backend/chroma_data/1234/data.bin", "backend/.cache/llm_cache.sqlite"]), gone)
+            "backend/chroma_data/1234/data.bin", "backend/.cache/llm_cache.sqlite", "backend/logs/chart_redos.json"]), gone)
         check("the emptied index folder goes too", not os.path.exists(os.path.join(backend, "chroma_data")))
         code, out, asked = command(["--delete"], backend, temp, "DELETE")
         check("a second run says already gone and asks nothing", code == 0 and not asked and "already gone" in out, out)

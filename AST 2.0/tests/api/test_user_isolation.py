@@ -45,7 +45,6 @@ def main():
     from analysis import profiler, query_engine
     from audit import audit_ledger
     from rag import rag_engine
-    from security import rate_limiter
     from storage import cache_layer, datasets, local_store, session_cache, working_table
     asha = signed.client(api)
     ben = asha.another("ben")
@@ -64,12 +63,12 @@ def main():
         setattr(api, name, ok)
 
     def send(who, path, body, **extra):
-        rate_limiter.limiter.reset()
+        signed.reset_limits()
         with contextlib.redirect_stdout(io.StringIO()):
             return who.post(path, json={**body, **extra}, headers=H)
 
     def upload(who, data, name):
-        rate_limiter.limiter.reset()
+        signed.reset_limits()
         return who.post("/upload", content=data, headers={**H, "x-filename": name}).json()["url"]
 
     print("== Ben's things ==")
@@ -134,7 +133,7 @@ def main():
     check("Ben has a list, without his document", set(ids) == {"orders.csv", "people.csv"}, ids)
     ids["answer"] = send(ben, "/analyze", {"fileUrl": orders, "filename": "orders.csv", "query": "what is the sum of amount?"}).json()["saved"]["id"]
     ids["result"] = joined["saved"]["id"]
-    ask = lambda who, method, path, body=None: (rate_limiter.limiter.reset(), who.request(method, path, headers=H, **({"json": body} if body is not None else {})))[1]
+    ask = lambda who, method, path, body=None: (signed.reset_limits(), who.request(method, path, headers=H, **({"json": body} if body is not None else {})))[1]
     named = {("GET", "/datasets/{dataset_id}"): None, ("PATCH", "/datasets/{dataset_id}"): {"name": "mine now.csv"}, ("POST", "/datasets/{dataset_id}/open"): {},
              ("GET", "/history/{item_id}"): None, ("GET", "/results/{item_id}"): None,
              ("GET", "/documents/{document_id}"): None, ("POST", "/documents/{document_id}/open"): {},
@@ -220,24 +219,21 @@ def main():
     rag_engine.MAX_OPEN_INDEXES = keep
 
     print("\n== limits ==")
-    clock = rate_limiter.limiter._clock
-    rate_limiter.limiter._clock = lambda: 1000.0
-    rate_limiter.limiter.reset()
+    signed.reset_limits()
     auto = lambda who: who.post("/auto-analyze", json=file(orders), headers=H).status_code
     codes = [auto(ben) for _ in range(6)]
     check("Ben uses up his minute", codes == [200] * 4 + [429] * 2, codes)
     check("Asha still has hers", auto(asha) == 200)
-    rate_limiter.limiter.reset()
+    signed.reset_limits()
     codes = [ben.get("/me", headers=H).status_code for _ in range(301)]
     check("the backstop of 300 a minute counts Ben alone", codes[299] == 200 and codes[300] == 429 and asha.get("/me", headers=H).status_code == 200, codes[298:])
     check("... and never stops him from signing out", ben.another("ben").post("/auth/sign-out", json={}, headers={**H, "x-user-assertion": signing.token("/auth/sign-out", sub=ben.user_id, sid="x" * 30)}).status_code == 401)
-    rate_limiter.limiter.reset()
+    signed.reset_limits()
     with contextlib.redirect_stdout(io.StringIO()):
         codes = [asha.get("/me", headers={**H, "x-user-assertion": "made up"}).status_code for _ in range(302)]
     check("made-up assertions are counted per address", codes[299] == 401 and codes[-1] == 429, codes[298:])
     check("... which does not slow a signed-in user down", asha.get("/me", headers=H).status_code == 200)
-    rate_limiter.limiter._clock = clock
-    rate_limiter.limiter.reset()
+    signed.reset_limits()
 
     print("\n== for administrators only ==")
     check("/admin/stats is closed to an ordinary user", asha.get("/admin/stats", headers=H).status_code == 403)

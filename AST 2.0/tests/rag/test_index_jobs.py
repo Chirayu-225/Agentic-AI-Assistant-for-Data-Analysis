@@ -75,7 +75,6 @@ def main():
     import api
     from tests.support import signed
     from rag import index_deadline, index_jobs, rag_engine as engine
-    from security import rate_limiter
     api.SERVICE_SECRET = "s3cret-for-tests"
     signed.files(api, lambda url: TEXT if url == "local://x" else TEXT + url.encode())     # another address, another file
     gate = threading.Event()
@@ -148,7 +147,7 @@ def main():
     text = json.dumps(log)
     check("the personal-data scan of the job is on record", any(e.get("event") == "pii_scan" for e in log) or "pii_scan" in text)
     check("asking for the status is not", "/rag/index/status" not in json.dumps([e for e in log if "request" == e.get("event")]))
-    rate_limiter.limiter._hits.clear()
+    signed.reset_limits()
     codes = [post("/rag/index/status", {"jobId": "x"}).status_code for _ in range(125)]
     check("a user may ask 120 times a minute, not more", codes.count(200) == 120 and codes[-1] == 429, codes.count(200))
 

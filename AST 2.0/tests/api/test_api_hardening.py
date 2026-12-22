@@ -21,7 +21,6 @@ from tests.support import signed
 import api
 from audit import audit_log
 from storage import cache_layer
-from security import rate_limiter
 
 # api.py loads the developer's real .env with override=True on import, which
 # would replace the test secret set above. Pin it back so the test always
@@ -59,7 +58,7 @@ def main():
     # Guarded: on Windows the sandbox uses "spawn", which re-imports this file in
     # each worker; without the guard the whole test would re-run inside the worker.
     try:
-        audit_log.reset_for_tests(); rate_limiter.limiter.reset(); cache_layer.clear_all()
+        audit_log.reset_for_tests(); signed.reset_limits(); cache_layer.clear_all()
         c = signed.client(api, admin=True)
 
         print("=" * 70); print("PART 1 — auth and request ids"); print("=" * 70)
@@ -101,7 +100,7 @@ def main():
         check("refusals are audited", any(x["event"] == "blocked_remote_url" for x in log_records()))
 
         print("\n" + "=" * 70); print("PART 3 — rate limiting (real 429s)"); print("=" * 70)
-        rate_limiter.limiter.reset()
+        signed.reset_limits()
         codes = [c.post("/clean", json={"fileUrl": "local://rl", "filename": "a.csv"}, headers=H).status_code for _ in range(32)]
         check("light policy: first 30/min pass, then 429", codes[:30].count(200) == 30 and 429 in codes[30:], str(codes))
         r = c.post("/clean", json={"fileUrl": "local://rl", "filename": "a.csv"}, headers=H)
@@ -111,29 +110,27 @@ def main():
         check("a different caller/file key is unaffected", r.status_code == 200)
         check("rate_limited events are audited", any(x["event"] == "rate_limited" for x in log_records()))
 
-        # The heavy endpoint is stubbed and the limiter's clock frozen: the real
-        # pipeline can take many seconds per request (especially where the
-        # sandbox starts workers with "spawn", as on Windows), which would let
-        # the 60-second window slide mid-test and make this check flaky.
-        rate_limiter.limiter.reset()
-        real_auto, real_clock = api.run_auto_analyze, rate_limiter.limiter._clock
+        # The heavy endpoint is stubbed: the real pipeline can take many seconds
+        # per request (especially where the sandbox starts workers with "spawn",
+        # as on Windows), which would let the minute end in the middle of this check.
+        signed.reset_limits()
+        real_auto = api.run_auto_analyze
         api.run_auto_analyze = lambda content, filename, session_id: {"success": True}
-        rate_limiter.limiter._clock = lambda: 1000.0
         try:
             codes = [c.post("/auto-analyze", json={"fileUrl": "local://h", "filename": "a.csv"},
                             headers=H).status_code for _ in range(6)]
         finally:
-            api.run_auto_analyze, rate_limiter.limiter._clock = real_auto, real_clock
+            api.run_auto_analyze = real_auto
         check("heavy endpoint: 429 after 4 per minute per user", codes[:4] == [200] * 4 and codes[4:] == [429, 429], str(codes))
 
-        rate_limiter.limiter.reset()
+        signed.reset_limits()
         codes = [c.get("/admin/stats", headers=H).status_code for _ in range(305)]
         check("the backstop per user trips at 300/min", codes[299] == 200 and codes[-1] == 429, f"{codes[298:302]}")
-        rate_limiter.limiter.reset()
+        signed.reset_limits()
         check("/health is exempt from the limit", all(c.get("/health").status_code == 200 for _ in range(310)))
 
         print("\n" + "=" * 70); print("PART 4 — /admin/stats and audit privacy"); print("=" * 70)
-        rate_limiter.limiter.reset()
+        signed.reset_limits()
         check("/admin/stats requires the secret", c.get("/admin/stats").status_code == 401)
         s = c.get("/admin/stats", headers=H).json()
         check("stats has cache / rateLimiter / audit sections", {"cache", "rateLimiter", "audit"} <= set(s))

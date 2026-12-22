@@ -36,7 +36,6 @@ import api
 from audit import audit_log
 from storage import cache_layer
 from analysis import query_engine
-from security import rate_limiter
 
 os.environ["PYTHON_SERVICE_SECRET"] = "s3cret-for-tests"   # api.py's .env load can override it on import
 api.SERVICE_SECRET = "s3cret-for-tests"
@@ -61,7 +60,7 @@ def leaks(text):
 
 
 def main():
-    audit_log.reset_for_tests(); rate_limiter.limiter.reset(); cache_layer.clear_all()
+    audit_log.reset_for_tests(); signed.reset_limits(); cache_layer.clear_all()
     client = signed.client(api, admin=True, raise_server_exceptions=False)
     signed.files(api, lambda url: CSV)
 

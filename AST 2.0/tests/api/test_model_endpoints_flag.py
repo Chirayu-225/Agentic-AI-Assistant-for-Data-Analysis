@@ -103,7 +103,7 @@ def main():
     check("/health: still lists the models", set(h.get("models", {})) == {"code", "chat"}, h)
     os.environ.pop("GEMINI_API_KEY")
 
-    lp._usage.update(day=lp._today(), calls=5, fallbackCalls=2, fallbackFailures=1)
+    signed.calls_so_far(5, backup=2, failed=1)
     s = c.get("/admin/stats", headers=H).json()["llmUsage"]
     check("/admin/stats: llmUsage has the backup counters", s.get("fallbackCalls") == 2 and s.get("fallbackFailures") == 1 and s.get("calls") == 5, s)
 

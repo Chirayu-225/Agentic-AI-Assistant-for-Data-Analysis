@@ -80,6 +80,8 @@ One table, no extra program. Several workers take jobs with [`FOR UPDATE SKIP LO
 - **Requests a minute:** one row for each user and kind of limit, changed by one statement. It keeps the count of this minute and of the last one, and estimates between them. That is slightly less exact than today's list of times.
 - **Redone charts** are counted on the saved report (`results.redo_counts` exists already).
 
+As built in S1 (migration 0008): a minute starts with a user's first request, and someone who used all 4 heavy requests at once waits up to 75 s instead of 60. When the database cannot be asked, requests are limited per process. A redo is counted before the chart is drawn and given back if it could not run. Only a chart whose report could not be saved is still counted in memory. Tools run by hand, such as `evaluation/`, keep counting in `logs/llm_usage.json`; the app reads that file once a day, before its first call.
+
 ### 3.5 Document index without Chroma
 
 Each document gets its own files, written once and never changed: `index/<document id>/<index id>.npy` (the vectors) and `.json` (the passages). A search compares the question with every passage of the one document that was asked.
@@ -266,7 +268,7 @@ Each step is one commit and leaves the app working. Every step also runs the ful
 
 | # | Step | Tests | Size |
 |---|---|---|---|
-| **S1** | Shared counters: AI calls of all users, requests a minute, redone charts | 2 processes, 200 calls against a cap of 50: exactly 50. Midnight. Database down: no uncounted call | M, 500 |
+| **S1** (built) | Shared counters: AI calls of all users, requests a minute, redone charts | 2 processes, 200 calls against a cap of 50: exactly 50. Midnight. Database down: no uncounted call | M, 500 |
 | **S2** | Work locks, stop and forget signals, one finisher | Delete in A while B works, uploads or indexes; B killed; the signal connection cut; nothing of the marker text left | M, 700 |
 | **S3** | Document index in files instead of Chroma, existing ones copied over | The same passages as before on the test documents; stop at each point of the copy; delete leaves no text; 2 processes read and write | L, 900 |
 | **S4** | Job table and worker, for indexing | Each job once with 3 workers; killed worker; late worker cannot save; fair order; A cannot see B's job; cancel | L, 900 |

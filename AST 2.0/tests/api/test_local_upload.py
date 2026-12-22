@@ -16,7 +16,6 @@ for k in ("RATE_LIMIT_ENABLED", "RATE_LIMIT_MULTIPLIER", "CACHE_ENABLED", "MAX_U
 from tests.support import signed
 import api
 from storage import cache_layer
-from security import rate_limiter
 from storage import local_store
 
 # api.py loads the developer's real .env with override=True on import, which
@@ -35,7 +34,7 @@ CSV = b"region,units,price\nNorth,10,2.5\nSouth,20,3.5\nEast,30,4.5\n"
 
 def main():
     try:
-        rate_limiter.limiter.reset(); cache_layer.clear_all()
+        signed.reset_limits(); cache_layer.clear_all()
         c = signed.client(api); me = c.user_id
 
         print("=" * 70); print("PART 1 — auth, basic round trip, content addressing"); print("=" * 70)

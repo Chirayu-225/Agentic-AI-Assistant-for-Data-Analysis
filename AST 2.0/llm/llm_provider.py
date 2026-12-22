@@ -34,13 +34,16 @@ _groq_request retries instead, and only while the request has time left.
 
 DAILY CAP: LLM_DAILY_CALL_LIMIT (default 400) caps real model calls per
 UTC day across ALL users, so a public demo can pause but can never drain
-the Groq quota. Cached answers don't count. The count is kept in
-logs/llm_usage.json so a restart doesn't reset it. Set the limit to 0 to
+the Groq quota. Cached answers don't count. Set the limit to 0 to
 disable the cap (not recommended for anything public).
 
 EACH USER'S OWN LIMIT comes before that cap. This package knows no users and
-no database, so api.py hands it in with set_user_budget(). A call that the
+no database, so api.py hands in a counter with set_counter(): it counts both
+in the database, for every process of the app together. A call that the
 backup answers after the main provider failed is one call, for both counts.
+Without a counter (tools run by hand, such as evaluation/) only the cap
+applies, counted in logs/llm_usage.json. The app reads that file once a day,
+before its first call, so calls made there earlier that day are included.
 
 No Streamlit dependency: this module used to import streamlit for
 st.cache_data and st.error, which made a UI library load-bearing inside
@@ -338,14 +341,18 @@ _usage_path = os.environ.get(
 _usage = {"day": "", "calls": 0, "fallbackCalls": 0, "fallbackFailures": 0}
 
 
-_user_budget = None
+CAP_REACHED = "The daily AI usage limit for this demo has been reached. It resets at 00:00 UTC (05:30 IST)."
+_counter = None
 
 
-def set_user_budget(take) -> None:
-    """take(day) counts one call for the user of this request and returns a function that gives it back. It raises
-    DailyLimitReached or CannotCount to refuse the call. None (offline tools): only the cap for everybody applies."""
-    global _user_budget
-    _user_budget = take
+def set_counter(counter) -> None:
+    """Where the app counts its calls (api.py). None: tools run by hand, which count in a file.
+        take(day, cap, before)   counts one call and returns a function that gives it back. Raises DailyLimitReached or
+                                 CannotCount to refuse it. before() is what the file says was counted that day.
+        note_backup(day, answered)      the backup provider was asked
+        read(day)                {"calls", "fallbackCalls", "fallbackFailures"} of all users"""
+    global _counter
+    _counter = counter
 
 
 def _daily_limit() -> int:
@@ -359,16 +366,21 @@ def _today() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%d")
 
 
-def _load_usage() -> None:
+def _read_file() -> dict:
+    """What the file says, or {} when it is missing or unreadable: then counting starts from zero."""
     try:
         with open(_usage_path, encoding="utf-8") as f:
             data = json.load(f)
         if isinstance(data, dict) and isinstance(data.get("calls"), int):
-            _usage.update(day=str(data.get("day", "")), calls=data["calls"],
-                          fallbackCalls=int(data.get("fallbackCalls") or 0),
-                          fallbackFailures=int(data.get("fallbackFailures") or 0))
+            return {"day": str(data.get("day", "")),
+                    **{k: max(int(data.get(k) or 0), 0) for k in ("calls", "fallbackCalls", "fallbackFailures")}}
     except (OSError, ValueError, TypeError):
-        pass  # missing or unreadable file = start counting from zero
+        pass
+    return {}
+
+
+def _load_usage() -> None:
+    _usage.update(_read_file())
 
 
 def _save_usage() -> None:
@@ -383,7 +395,7 @@ def _save_usage() -> None:
 
 
 class _Place:
-    """One counted call: its day, and how to give it back to the user."""
+    """One counted call: its day, and how to give it back (None: it is counted in the file)."""
 
     def __init__(self, day: str, give_back):
         self.day, self.give_back = day, give_back
@@ -391,25 +403,18 @@ class _Place:
 
 def _reserve_call() -> _Place:
     """Counts one model call: against the user's own limit first, then against the cap for everybody. Or refuses it."""
+    if _counter is None:
+        return _Place(_reserve_in_file(), None)
     day = _today()
-    give_back = _user_budget(day) if _user_budget else None
-    try:
-        return _Place(_reserve_shared(), give_back)
-    except DailyLimitReached:
-        _give_back_to_user(give_back)
-        raise
+
+    def before() -> dict:
+        found = _read_file()
+        return found if found.get("day") == day else {}
+    return _Place(day, _counter.take(day, _daily_limit(), before))
 
 
-def _give_back_to_user(give_back) -> None:
-    if give_back:
-        try:
-            give_back()
-        except Exception as e:  # noqa: BLE001 - the user loses one call of today; the request goes on
-            print(f"[llm] a call could not be given back to its user: {type(e).__name__}", flush=True)
-
-
-def _reserve_shared() -> str:
-    """The cap for all users together. Returns the day the call is counted on."""
+def _reserve_in_file() -> str:
+    """The cap alone, for tools run by hand. Returns the day the call is counted on."""
     limit = _daily_limit()
     with _usage_lock:
         if not _usage["day"]:
@@ -418,10 +423,7 @@ def _reserve_shared() -> str:
         if _usage["day"] != today:
             _usage.update(day=today, calls=0, fallbackCalls=0, fallbackFailures=0)
         if limit and _usage["calls"] >= limit:
-            raise DailyLimitReached(
-                "The daily AI usage limit for this demo has been reached. "
-                "It resets at 00:00 UTC (05:30 IST)."
-            )
+            raise DailyLimitReached(CAP_REACHED)
         _usage["calls"] += 1
         _save_usage()
         return today
@@ -431,15 +433,26 @@ def _refund_call(place: _Place) -> None:
     """Gives back a reservation when the provider rejected the call outright
     (nothing was spent, so it must not eat the daily budget). A call counted
     before midnight is never taken off the new day's count."""
+    if place.give_back:
+        try:
+            place.give_back()
+        except Exception as e:  # noqa: BLE001 - one call of today is lost; the request goes on
+            print(f"[llm] a call could not be given back: {type(e).__name__}", flush=True)
+        return
     with _usage_lock:
         if _usage["day"] == place.day and _usage["calls"] > 0:
             _usage["calls"] -= 1
             _save_usage()
-    _give_back_to_user(place.give_back)
 
 
 def _count_fallback(answered: bool) -> None:
     """Counts one backup-provider call for /admin/stats: answered, or failed."""
+    if _counter is not None:
+        try:
+            _counter.note_backup(_today(), answered)
+        except Exception as e:  # noqa: BLE001 - a figure for the administrator must not cost the user the answer
+            print(f"[llm] a call of the backup could not be noted: {type(e).__name__}", flush=True)
+        return
     with _usage_lock:
         if _usage["day"] == _today():
             key = "fallbackCalls" if answered else "fallbackFailures"
@@ -450,13 +463,14 @@ def _count_fallback(answered: bool) -> None:
 def usage_stats() -> dict:
     """For /admin/stats. `calls` is every counted call (both providers); `fallbackCalls` is how many of
     them the backup provider answered, `fallbackFailures` how many times it was tried and failed."""
-    with _usage_lock:
-        if not _usage["day"]:
-            _load_usage()
-        today = _usage["day"] == _today()
-        calls = _usage["calls"] if today else 0
-        fb = _usage.get("fallbackCalls", 0) if today else 0
-        fb_failed = _usage.get("fallbackFailures", 0) if today else 0
+    if _counter is not None:
+        now = _counter.read(_today())
+    else:
+        with _usage_lock:
+            if not _usage["day"]:
+                _load_usage()
+            now = dict(_usage) if _usage["day"] == _today() else {}
+    calls, fb, fb_failed = (now.get(k, 0) for k in ("calls", "fallbackCalls", "fallbackFailures"))
     limit = _daily_limit()
     return {"day": _today(), "calls": calls, "limit": limit or None,
             "remaining": (limit - calls) if limit else None,

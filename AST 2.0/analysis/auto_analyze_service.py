@@ -271,55 +271,46 @@ def _failed_chart(base: dict, plan: dict, detail: str, code: str) -> dict:
 
 MAX_CHART_REDOS = 2
 _REDO_MEMORY = 2000
-_REDO_PATH = os.environ.get("CHART_REDO_PATH", os.path.join(
-    os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "logs", "chart_redos.json"))
 _redo_lock = threading.Lock()
+_redo_counts: "OrderedDict[str, int]" = OrderedDict()       # only charts of a report that could not be saved; this process only
 
 
-def _load_redo_counts() -> "OrderedDict[str, int]":
-    """The counts from before a restart. A missing or unreadable file means none."""
-    try:
-        with open(_REDO_PATH, encoding="utf-8") as f:
-            return OrderedDict((str(k), int(v)) for k, v in json.load(f).items())
-    except (OSError, ValueError, TypeError, AttributeError):
-        return OrderedDict()
-
-
-_redo_counts = _load_redo_counts()
-
-
-def _count_redo(key: str, used: int) -> None:
+def _count_redo(key: str, by: int) -> int:
+    """How many redos there are with this one. One over the limit is not counted."""
     with _redo_lock:
-        _redo_counts[key] = used
-        _redo_counts.move_to_end(key)
+        now = _redo_counts.get(key, 0) + by
+        if now <= MAX_CHART_REDOS:
+            _redo_counts[key] = max(now, 0)
+            _redo_counts.move_to_end(key)
         while len(_redo_counts) > _REDO_MEMORY:
             _redo_counts.popitem(last=False)
-        try:
-            os.makedirs(os.path.dirname(_REDO_PATH), exist_ok=True)
-            with open(_REDO_PATH + ".tmp", "w", encoding="utf-8") as f:
-                json.dump(_redo_counts, f)
-            os.replace(_REDO_PATH + ".tmp", _REDO_PATH)
-        except OSError:
-            pass        # still counted in memory
+        return now
 
 
 def redo_chart(csv_bytes: bytes, filename: str, session_id: str, title: str, spec: str, why: str = "",
-               file_key: str = "", table: pd.DataFrame | None = None) -> dict:
+               file_key: str = "", table: pd.DataFrame | None = None, used: int | None = None) -> dict:
     """Draw ONE chart again (the "Redo analysis" button). The other charts and the insights are not touched.
     At most MAX_CHART_REDOS redos per chart; each one makes model calls, so it counts against the daily cap and runs
-    inside the request deadline like any other request (the caller wraps it). A refused redo makes no model call."""
-    # hashed: the file on disk holds no session id, file name or title
+    inside the request deadline like any other request (the caller wraps it). A refused redo makes no model call.
+    `used`: how many redos there are with this one, counted on the saved report. None: the chart is in no saved report, so it
+    is counted here."""
+    count_here = used is None
     key = hashlib.sha256("\0".join((session_id, file_key or filename, title.strip().lower())).encode()).hexdigest()[:32]
-    used = _redo_counts.get(key, 0)
-    if used >= MAX_CHART_REDOS:
+    if count_here:
+        used = _count_redo(key, 1)
+    if used > MAX_CHART_REDOS:
         return {"success": True, "redosLeft": 0, "chart": {"title": title, "why": why, "resultType": "error",
                                                           "resultData": None, "error": None, "failed": True,
                                                           "spec": spec, "limitReached": True}}
-    df = _cleaned(_read_csv(csv_bytes, filename), csv_bytes, table)
-    chart = _run_one_chart({"title": title, "supports": why, "spec": spec}, ", ".join(map(str, df.columns)), df,
-                           session_id)
-    _count_redo(key, used + 1)            # only a redo that ran is counted (a spent cap raises before this line)
-    left = MAX_CHART_REDOS - used - 1
+    try:
+        df = _cleaned(_read_csv(csv_bytes, filename), csv_bytes, table)
+        chart = _run_one_chart({"title": title, "supports": why, "spec": spec}, ", ".join(map(str, df.columns)), df,
+                               session_id)
+    except BaseException:
+        if count_here:
+            _count_redo(key, -1)          # only a redo that ran is counted; the last AI call of the day may be gone
+        raise
+    left = MAX_CHART_REDOS - used
     if chart.get("failed") and left <= 0:
         chart["limitReached"] = True
     return {"success": True, "redosLeft": left, "chart": chart}

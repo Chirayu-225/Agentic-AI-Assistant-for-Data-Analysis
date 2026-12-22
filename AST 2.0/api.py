@@ -84,6 +84,7 @@ from storage import datasets
 from storage import documents
 from storage import in_use
 from storage import owner
+from storage import request_counts
 from storage import result_store
 from storage import saved
 from auth import assertion as auth_assertion
@@ -141,23 +142,44 @@ async def _lifespan(_app):
     database.close()
 
 
-def _count_for_user(day: str):
-    """One model call of the signed-in user, on their own daily limit (auth/usage.py). Without a user or without the
-    database nothing can be counted, so no model is called."""
-    user_id = owner.current()
-    if not user_id:
-        print("[api] refused a model call: no user is set for it", flush=True)
-        raise llm_provider.CannotCount("This could not be done, because it is not clear who asked. Reload the page and try again.")
+class _Calls:
+    """Counts the model calls of the app in the database (auth/usage.py), for every process together: on the daily limit of the
+    signed-in user and on the cap for everybody. Without a user or without the database nothing can be counted, so no model is
+    called."""
+
+    @staticmethod
+    def take(day: str, cap: int, before):
+        user_id = owner.current()
+        if not user_id:
+            print("[api] refused a model call: no user is set for it", flush=True)
+            raise llm_provider.CannotCount("This could not be done, because it is not clear who asked. Reload the page and try again.")
+        try:
+            refusal = usage.take(user_id, day, cap, before)
+        except usage.AllUsed:
+            raise llm_provider.DailyLimitReached(llm_provider.CAP_REACHED) from None
+        except database.DatabaseUnavailable as e:
+            raise llm_provider.CannotCount(str(e)) from None
+        if refusal:
+            raise llm_provider.DailyLimitReached(refusal)
+        return lambda: usage.give_back(user_id, day)
+
+    note_backup = staticmethod(usage.note_backup)
+    read = staticmethod(usage.all_today)
+
+
+llm_provider.set_counter(_Calls)
+
+
+def _count_request(group: str, key: str, rules) -> float | None:
+    """One request on a limit that all processes share. The key starts with the user's id wherever there is a user."""
     try:
-        refusal = usage.take(user_id, day)
-    except database.DatabaseUnavailable as e:
-        raise llm_provider.CannotCount(str(e)) from None
-    if refusal:
-        raise llm_provider.DailyLimitReached(refusal)
-    return lambda: usage.give_back(user_id, day)
+        user = uuid.UUID(key.split(":")[0])
+    except ValueError:
+        user = None
+    return request_counts.count(user, f"{group}:{key}", rules)
 
 
-llm_provider.set_user_budget(_count_for_user)
+rate_limiter.set_store(_count_request)
 
 
 def close_indexes() -> None:
@@ -472,19 +494,19 @@ async def current_user(request: Request, x_service_secret: str = Header(default=
 
     It is async so that the owner set here is still set when the route runs: a plain dependency runs on another thread,
     with its own copy of the context."""
-    _check_secret(request, x_service_secret)
+    await run_in_threadpool(_check_secret, request, x_service_secret)
     path = request.url.path
     try:
         user = await run_in_threadpool(_auth_errors, lambda: auth_service.current_user(x_user_assertion, path))
     except HTTPException as e:
         if e.status_code == 401:
-            _limit("ip", _client_ip(request))
+            await run_in_threadpool(_limit, "ip", _client_ip(request))
         raise
     if not in_use.begin(user.id):           # the account is being deleted since a moment ago
         raise HTTPException(status_code=401, detail=auth_service.SIGNED_OUT)
     request.state.working_for = user.id
     if path not in _NOT_COUNTED:
-        _limit("user", str(user.id))
+        await run_in_threadpool(_limit, "user", str(user.id))
     owner.set_owner(user.id)
     return user
 
@@ -668,19 +690,59 @@ def _keep_followup(this: _Open, req: FollowUpRequest, out: dict) -> dict:
     return _keep(this.owner, out, work)
 
 
+def _failed_at(body: dict, title: str, spec: str) -> int | None:
+    """Which chart of a saved report could not be drawn and has this title and description."""
+    return next((i for i, ch in enumerate(body.get("charts", [])) if ch.get("failed") and ch.get("title") == title and ch.get("spec") == spec), None)
+
+
+def _count_redo(this: _Open, req: ChartRedoRequest, by: int) -> int | None:
+    """Counts one redo of a chart on its saved report (by=1), or takes it back (by=-1). The report's row is locked meanwhile, so
+    two processes cannot both take the last one. Returns how many there are with this one, or None when the chart is in no saved
+    report: then auto_analyze_service.py counts."""
+    title, spec = (_plain(t, 2000) for t in (req.title, req.spec))
+    now = None
+
+    def count(body, redos):
+        nonlocal now
+        at = _failed_at(body, title, spec)
+        if at is None:
+            return None
+        now = int(redos.get(str(at), 0)) + by
+        if not 0 <= now <= saved.MAX_REDOS:
+            return None                 # none left: nothing is changed
+        redos[str(at)] = now
+        return _text(body)
+    if req.reportId:
+        saved.change_report(this.owner, req.reportId, saved.source_of(this.dataset), count)
+    return now
+
+
+def _redo_counted(this: _Open, req: ChartRedoRequest, draw) -> dict:
+    """Counts first, then draws. A redo that did not run, such as after the last AI call of the day, is given back."""
+    used, out = _count_redo(this, req, 1), {}
+    try:
+        out = draw(used)
+        return out
+    finally:
+        if used is not None and used <= saved.MAX_REDOS and not out.get("success"):
+            try:
+                _count_redo(this, req, -1)
+            except database.DatabaseUnavailable as e:
+                print(f"[api] a redo could not be given back: {type(e).__name__}", flush=True)
+
+
 def _keep_chart(this: _Open, req: ChartRedoRequest, out: dict) -> dict:
-    """A redrawn chart takes the place of the failed one in the saved report, with how often it was redone."""
+    """A redrawn chart takes the place of the failed one in the saved report. It was counted there before it was drawn."""
     if not req.reportId or not out.get("success") or not out.get("chart"):
         return out
 
     def work():
         title, spec = (_plain(t, 2000) for t in (req.title, req.spec))
 
-        def replace(body, redos):
-            at = next((i for i, ch in enumerate(body.get("charts", [])) if ch.get("failed") and ch.get("title") == title and ch.get("spec") == spec), None)
+        def replace(body, _redos):
+            at = _failed_at(body, title, spec)
             if at is None:
                 return None
-            redos[str(at)] = saved.MAX_REDOS - int(out.get("redosLeft") or 0)
             charts = list(body["charts"])
             charts[at] = {"spec": spec, **_report_chart(out["chart"])}
             return _text({**body, "charts": charts})
@@ -742,7 +804,7 @@ async def upload(request: Request, user: SignedIn, x_filename: str = Header(defa
     dependency), streams it into the user's folder, records it as a dataset
     and returns {"url": "local://<id>"}. X-Filename is URL-encoded."""
     name = datasets.clean_name(unquote(x_filename))
-    _limit("light", f"{user.id}:upload", name)
+    await run_in_threadpool(_limit, "light", f"{user.id}:upload", name)
 
     declared = request.headers.get("content-length")
     if declared and declared.isdigit() and int(declared) > local_store.max_upload_bytes():
@@ -868,8 +930,8 @@ MAX_SIGN_IN_BYTES = 64 * 1024
 async def auth_sign_in(request: Request, x_service_secret: str = Header(default=""),
                        x_user_assertion: str = Header(default="")):
     """The web app reports what Google or GitHub said. Answers with a new session, or with why there is none."""
-    _check_secret(request, x_service_secret)
-    _limit("ip", _client_ip(request))
+    await run_in_threadpool(_check_secret, request, x_service_secret)
+    await run_in_threadpool(_limit, "ip", _client_ip(request))
     body = b""
     async for chunk in request.stream():
         body += chunk
@@ -1391,8 +1453,8 @@ def auto_analyze_chart(req: ChartRedoRequest, user: SignedIn):
 
     try:
         this = _Open(req, user)
-        return _keep_chart(this, req, scrub_result(_model_request(lambda: redo_chart(
-            content, req.filename, str(user.id), req.title, req.spec, req.why, file_key=this.key, **this.with_table()))))
+        return _keep_chart(this, req, _redo_counted(this, req, lambda used: scrub_result(_model_request(lambda: redo_chart(
+            content, req.filename, str(user.id), req.title, req.spec, req.why, file_key=this.key, used=used, **this.with_table())))))
     except Exception as e:
         return _server_error(e)
 

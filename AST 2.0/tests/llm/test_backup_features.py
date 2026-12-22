@@ -170,7 +170,7 @@ def main():
         lp.cached_llm_call.clear()
         groq.update(calls=0, ok=False)
         os.environ["LLM_DAILY_CALL_LIMIT"] = limit
-        lp._usage.update(day=lp._today(), calls=0, fallbackCalls=0, fallbackFailures=0)
+        signed.calls_so_far(0)
         srv.reset()
         srv.responder = None
 

@@ -1,25 +1,32 @@
 """
 usage.py - how many model calls each user made today, and the limit on them (table usage_daily).
 
-    refusal = usage.take(user_id, day)     counts one call, or returns the sentence that says why not
-    usage.give_back(user_id, day)          the call was not answered, so it does not count
-    usage.today(conn, user_id)             (calls, limit) for the Account page
+    refusal = usage.take(user_id, day, cap)  counts one call, or returns the sentence that says why not; raises AllUsed when
+                                             the calls of all users together have reached the cap
+    usage.give_back(user_id, day)            the call was not answered, so it does not count
+    usage.today(conn, user_id)               (calls, limit) for the Account page
 
 Counting and checking the limit are one statement. PostgreSQL locks the user's row for it, so calls that arrive together
 wait for each other and none of them can pass the limit, however many processes the app runs in.
 
 The limit is users.daily_call_limit (python -m auth.set_limit), or LLM_USER_DAILY_LIMIT when that is empty.
-A day is a UTC day. The cap for all users together is separate: llm/llm_provider.py.
+A day is a UTC day. The calls of all users together are one row for each day (usage_all), changed in the same transaction:
+first the user's row, then that one, always in this order, so two calls never wait for each other for ever. The transaction has
+ended before a model is asked. How high the cap is, and its sentence: llm/llm_provider.py.
 """
 from __future__ import annotations
 
 import os
 from datetime import date, datetime, timezone
-from typing import Optional
+from typing import Callable, Optional
 
 from storage import database
 
 DEFAULT = 100
+
+
+class AllUsed(Exception):
+    """All users together have made as many calls today as are allowed. Nothing was counted."""
 
 
 def default_limit() -> Optional[int]:
@@ -43,8 +50,9 @@ def limit_reached(limit: int) -> str:
     return f"You have used today's {limit} AI calls. They reset at 00:00 UTC (05:30 IST)."
 
 
-def take(user_id, day) -> Optional[str]:
-    """Counts one call. A sentence instead when the user has none left; then nothing was counted."""
+def take(user_id, day, cap: int = 0, before: Callable[[], dict] = dict) -> Optional[str]:
+    """Counts one call, for the user and for everybody. A sentence instead when the user has none left; then nothing was counted.
+    `cap` 0: no cap for everybody. `before()` is what was counted today outside the database, asked for once a day."""
     default = default_limit()
     with database.transaction(user_id) as conn:
         counted = conn.execute("""
@@ -54,15 +62,45 @@ def take(user_id, day) -> Optional[str]:
                 WHERE used.calls < coalesce((SELECT daily_call_limit FROM users WHERE id = %(user)s), %(default)s::int, 2147483647)
             RETURNING calls""", {"user": user_id, "day": day, "default": default}).fetchone()
         if counted:
+            _take_for_all(conn, day, cap, before)       # raises AllUsed, which also takes the user's own count back
             return None
         row = conn.execute("SELECT coalesce(daily_call_limit, %s::int) FROM users WHERE id = %s", (default, user_id)).fetchone()
     return limit_reached(row[0] if row and row[0] is not None else 0)
+
+
+def _take_for_all(conn, day, cap: int, before) -> None:
+    def one_more():
+        return conn.execute("UPDATE usage_all SET calls = calls + 1 WHERE day = %s AND (%s = 0 OR calls < %s) RETURNING calls", (day, cap, cap)).fetchone()
+    if one_more():
+        return
+    if not conn.execute("SELECT 1 FROM usage_all WHERE day = %s", (day,)).fetchone():
+        start = before()
+        conn.execute("INSERT INTO usage_all (day, calls, fallback_calls, fallback_failures) VALUES (%s, %s, %s, %s) ON CONFLICT DO NOTHING",
+                     (day, start.get("calls", 0), start.get("fallbackCalls", 0), start.get("fallbackFailures", 0)))
+        if one_more():
+            return
+    raise AllUsed
 
 
 def give_back(user_id, day) -> None:
     """For the day the call was counted on, which may be yesterday by now."""
     with database.transaction(user_id) as conn:
         conn.execute("UPDATE usage_daily SET calls = calls - 1 WHERE user_id = %s AND day = %s AND calls > 0", (user_id, day))
+        conn.execute("UPDATE usage_all SET calls = calls - 1 WHERE day = %s AND calls > 0", (day,))
+
+
+def note_backup(day, answered: bool) -> None:
+    """The backup provider was asked: it answered, or it failed."""
+    column = "fallback_calls" if answered else "fallback_failures"
+    with database.transaction() as conn:
+        conn.execute(f"UPDATE usage_all SET {column} = {column} + 1 WHERE day = %s", (day,))
+
+
+def all_today(day) -> dict:
+    """Of all users together, for the administrator."""
+    with database.transaction() as conn:
+        row = conn.execute("SELECT calls, fallback_calls, fallback_failures FROM usage_all WHERE day = %s", (day,)).fetchone()
+    return dict(zip(("calls", "fallbackCalls", "fallbackFailures"), row or (0, 0, 0)))
 
 
 def today(conn, user_id) -> tuple[int, Optional[int]]:

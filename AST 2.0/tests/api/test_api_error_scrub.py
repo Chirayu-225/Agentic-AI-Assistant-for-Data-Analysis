@@ -26,7 +26,6 @@ from tests.support import signed
 import api
 from audit import audit_log
 from storage import cache_layer
-from security import rate_limiter
 
 os.environ["PYTHON_SERVICE_SECRET"] = "s3cret-for-tests"   # api.py's .env load can override it on import
 api.SERVICE_SECRET = "s3cret-for-tests"
@@ -61,12 +60,12 @@ def leaks(text):
 
 
 def post(client, path, body, key):
-    rate_limiter.limiter.reset(); cache_layer.clear_all()
+    signed.reset_limits(); cache_layer.clear_all()
     return client.post(path, headers=H, json=body)
 
 
 def main():
-    audit_log.reset_for_tests(); rate_limiter.limiter.reset(); cache_layer.clear_all()
+    audit_log.reset_for_tests(); signed.reset_limits(); cache_layer.clear_all()
     client = signed.client(api, raise_server_exceptions=False)
     signed.files(api, lambda url: CSV)
 
@@ -140,7 +139,7 @@ def main():
         def abort(self): pass
     real_writer = api.local_store.UploadWriter
     api.local_store.UploadWriter = BrokenWriter
-    rate_limiter.limiter.reset()
+    signed.reset_limits()
     r = client.post("/upload", headers={**H, "x-filename": "t.csv"}, content=b"abc")
     api.local_store.UploadWriter = real_writer
     j = r.json()
@@ -149,10 +148,10 @@ def main():
     check("upload: same status code as before (500)", r.status_code == 500, str(r.status_code))
     check("upload: no path, no .py, no Errno text in the response", not leaks(r.text) and "Errno" not in r.text and "secret" not in r.text, r.text)
 
-    rate_limiter.limiter.reset()
+    signed.reset_limits()
     r = client.post("/upload", headers={**H, "x-filename": "empty.csv"}, content=b"")
     check("upload: the 400 message is still our own wording", r.status_code == 400 and r.json().get("error") == "The uploaded file is empty.", r.text)
-    rate_limiter.limiter.reset()
+    signed.reset_limits()
     old_max = api.local_store.max_upload_bytes
     api.local_store.max_upload_bytes = lambda: 2
     r = client.post("/upload", headers={**H, "x-filename": "big.csv"}, content=b"abcdef")

@@ -84,8 +84,14 @@ Short sections for the project report, one for each feature. "Tested" means an a
 
 **What it does.** An email address, phone number, card or identity number, or a name from the data that a person types in a question is not sent to the AI. The answer is still about the right person.
 **How it works.** Before the question leaves this computer, each such value is replaced by a name such as `MASKED_EMAIL_1`. The rules are the ones already used for the data. The AI writes its plan or code with that name, and the app puts the real value back just before the calculation runs here. The same is done for earlier questions and answers in a follow-up, for error messages in a second attempt, and for document questions. A question that names a person no longer uses the rule-based shortcuts, because they answer for the whole table.
-**How it was tested.** `test_question_mask.py` checks the rules and that the value comes back correctly in code and SQL. `test_typed_question_privacy.py` puts marker values in questions and data, uses every AI feature with a stand-in for each of the two providers, and checks that no text for the AI, kept reply or audit entry holds a marker and that the answers are right. No real model was used, so how well a real model handles the names is not shown.
+**How it was tested.** `test_question_mask.py` checks the rules and that the value comes back correctly in code and SQL. `test_typed_question_privacy.py` puts marker values in questions and data, uses every AI feature with a stand-in for each of the two providers, and checks that no text for the AI, kept reply or audit entry holds a marker and that the answers are right. No real model was used, so how well a real model handles the names is not shown. 14 safeguards were broken one at a time in copies, and each break was caught.
 **Limits.** A name that is not in the table, or one typed in small letters without a word such as "for" before it, can stay in the question. In a question about a document only values with a known shape are masked, not names.
+
+## Counters shared by several processes
+
+**What it does.** The daily limit of AI calls for all users, the limit on requests a minute and the two redos of a chart hold for all backend processes together. This is the first step towards running more than one.
+**How it works.** The counts are in the database instead of in one process or a file. Checking a limit and adding one happen in one step with the row locked, so two processes cannot both take the last place. An AI call is counted for the user and for everybody in one transaction, before the model is asked. If the database is down, no AI call is made.
+**How it was tested.** `test_shared_counters.py` starts two real processes at the same moment: of 200 calls against a cap of 50, exactly 50 were made. It also checks midnight, the end of a minute, a deleted account and a database that is down. No real model was used. Running the whole app with several backends is not supported yet.
 
 ## Clean-up of old data
 

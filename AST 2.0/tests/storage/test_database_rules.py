@@ -111,11 +111,12 @@ def rights(db, a):
             return c.execute("SELECT has_table_privilege('ast_app', %s, %s)", (table, what)).fetchone()[0]
         tables = [r[0] for r in c.execute("SELECT tablename FROM pg_tables WHERE schemaname = 'public' ORDER BY 1")]
         check("no table of the design is missing", set(tables) == {*OWNED, "users", "identities", "sessions", "audit_entries", "erasures",
-                                                                  "schema_migrations"}, tables)
+                                                                  "schema_migrations", "usage_all", "request_counts"}, tables)
         check("DELETE only on the list of files still to remove", [t for t in tables if right(t, "DELETE")] == ["erasures"])
         check("TRUNCATE, REFERENCES and TRIGGER nowhere", not [t for t in tables for w in ("TRUNCATE", "REFERENCES", "TRIGGER") if right(t, w)])
         check("whole-row UPDATE nowhere: only named columns", not [t for t in tables if right(t, "UPDATE")])
-        check("nothing at all on audit entries yet", not any(right("audit_entries", w) for w in ("SELECT", "INSERT", "UPDATE", "DELETE")))
+        check("nothing at all on audit entries and on counted requests: only through functions", not any(
+            right(t, w) for t in ("audit_entries", "request_counts") for w in ("SELECT", "INSERT", "UPDATE", "DELETE")))
         updatable = {(r[0], r[1]) for r in c.execute("SELECT table_name, column_name FROM information_schema.column_privileges "
                                                      "WHERE grantee = 'ast_app' AND privilege_type = 'UPDATE'")}
         check("the columns the app may change are the intended ones", updatable == {
@@ -124,7 +125,9 @@ def rights(db, a):
             ("results", "title"), ("results", "response"), ("results", "redo_counts"), ("documents", "name"), ("documents", "status"),
             ("documents", "chunk_count"), ("documents", "pii_report"), ("documents", "tables"), ("usage_daily", "calls"),
             # 0005: an indexing job's start and end, and what the finished index holds
-            ("documents", "started_at"), ("documents", "indexed_at"), ("documents", "word_count"), ("documents", "char_count"), ("documents", "error")},
+            ("documents", "started_at"), ("documents", "indexed_at"), ("documents", "word_count"), ("documents", "char_count"), ("documents", "error"),
+            # 0008: the calls of all users together
+            ("usage_all", "calls"), ("usage_all", "fallback_calls"), ("usage_all", "fallback_failures")},
               sorted(updatable))
         check("USAGE on the schema, no CREATE", c.execute("SELECT has_schema_privilege('ast_app', 'public', 'USAGE'), "
                                                           "has_schema_privilege('ast_app', 'public', 'CREATE')").fetchone() == (True, False))
@@ -136,7 +139,7 @@ def rights(db, a):
         check("no function is open to everyone", not loose, loose)
         unruled = [r[0] for r in c.execute("SELECT relname FROM pg_class WHERE relkind = 'r' AND relnamespace = 'public'::regnamespace "
                                            "AND NOT relrowsecurity ORDER BY 1")]
-        check("every table with a user's data has row rules", unruled == ["erasures", "identities", "schema_migrations", "sessions", "users"], unruled)
+        check("every table with a user's data has row rules", unruled == ["erasures", "identities", "schema_migrations", "sessions", "usage_all", "users"], unruled)
 
     def app(sql):
         def go():

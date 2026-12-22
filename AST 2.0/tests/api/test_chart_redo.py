@@ -5,7 +5,7 @@ Checked:
   * a failed chart carries no error text and no code (the detail goes to the server log only)
   * POST /auto-analyze/chart redraws one chart; a success replaces the card with a normal chart
   * at most 2 redos per chart; after that the card says so and no model call is made
-  * the count survives a backend restart, and the file it is kept in holds no file name, title or user id
+  * (a chart of a saved report is counted there, for every process: test_shared_counters.py)
   * each redo makes real model calls through the daily cap: a spent cap returns the plain cap message and does
     not use up a redo; every redo runs inside the normal request deadline
 
@@ -21,7 +21,6 @@ import types
 
 os.environ["AUDIT_LOG_PATH"] = os.path.join(tempfile.mkdtemp(prefix="chart_redo_"), "audit.jsonl")
 os.environ["LLM_USAGE_PATH"] = os.path.join(tempfile.mkdtemp(prefix="chart_redo_"), "llm_usage.json")
-os.environ["CHART_REDO_PATH"] = os.path.join(tempfile.mkdtemp(prefix="chart_redo_"), "chart_redos.json")
 os.environ["PYTHON_SERVICE_SECRET"] = "s3cret-for-tests"
 os.environ["RATE_LIMIT_ENABLED"] = "0"
 os.environ.pop("CACHE_ENABLED", None)
@@ -115,20 +114,6 @@ def main():
         r = client.post("/auto-analyze/chart", json=BODY, headers=H).json()
     check("third redo: refused, limit reached", r.get("success") and r["chart"].get("limitReached"), str(r)[:200])
     check("third redo: no model call was made", state["calls"] == 0, str(state["calls"]))
-
-    # 3b. a restart does not hand out new redos
-    with open(os.environ["CHART_REDO_PATH"], encoding="utf-8") as f:
-        stored = f.read()
-    check("restart: the counts are on disk, without names or titles",
-          json.loads(stored) and not any(x in stored.lower() for x in ("orders", "price", client.user_id)), stored)
-    aa._redo_counts.clear()
-    aa._redo_counts.update(aa._load_redo_counts())          # what a fresh process starts with
-    with contextlib.redirect_stdout(io.StringIO()):
-        r = client.post("/auto-analyze/chart", json=BODY, headers=H).json()
-    check("restart: the used-up chart is still refused", r["chart"].get("limitReached") and state["calls"] == 0, str(r)[:200])
-    with open(os.environ["CHART_REDO_PATH"], "w", encoding="utf-8") as f:
-        f.write("not json")
-    check("restart: a damaged file just starts from zero", len(aa._load_redo_counts()) == 0)
 
     # 4. the daily cap: the plain cap message, and the redo is not used up
     other = dict(BODY, title="Revenue by Region")

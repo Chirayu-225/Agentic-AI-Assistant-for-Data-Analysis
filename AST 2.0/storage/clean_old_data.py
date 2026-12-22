@@ -13,6 +13,7 @@ It looks only in these places, and no option can point it anywhere else:
     <system temp>/ast_uploads                 uploads of the old app
     chroma_data/                              the old document index
     .cache/llm_cache.sqlite                   an old cache of AI replies
+    logs/chart_redos.json                     an old count of redone charts, now on each saved report
     logs/audit.jsonl and .1 to .5             old audit files, only with --include-audit-logs
     answers, dataset_versions, datasets       the old tables, only in the database named with --old-database
 The data folder of the accounts app and the accounts database are never touched.
@@ -61,7 +62,8 @@ class Place:
 def places(backend: str, temp: str, audit_logs: bool) -> list[Place]:
     out = [Place("uploads of the old app", os.path.join(temp, "ast_uploads"), temp, True, names=r"[0-9a-f]{32}\.bin|up_[^\\/]*\.part"),
            Place("old document index", os.path.join(backend, "chroma_data"), backend, True),
-           Place("old cache of AI replies", os.path.join(backend, ".cache", "llm_cache.sqlite"), backend, False)]
+           Place("old cache of AI replies", os.path.join(backend, ".cache", "llm_cache.sqlite"), backend, False),
+           Place("old count of redone charts", os.path.join(backend, "logs", "chart_redos.json"), backend, False)]
     if audit_logs:
         log = os.path.join(backend, "logs", "audit.jsonl")
         out += [Place("old audit file", p, backend, False) for p in [log] + [f"{log}.{n}" for n in range(1, 6)]]

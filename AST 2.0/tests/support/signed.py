@@ -8,6 +8,8 @@ sent as it is, so the tests of those refusals still test them. The product has n
     client = signed.client(api)                  a FastAPI TestClient for one signed-in user
     other = client.another("ben")                the same app, somebody else
     signed.files(api, lambda url: CSV)           every user has the files the function knows
+    signed.reset_limits()                        nobody has asked anything in the last hour
+    signed.calls_so_far(calls=5)                 what all users together have used of today's AI calls
     signed.document("asha", "n.txt")             the id of an indexed document of hers (recorded only: no index is built)
 """
 from __future__ import annotations
@@ -97,6 +99,20 @@ class SignedClient(TestClient):
 def client(api, name: str = "asha", admin: bool = False, **options) -> SignedClient:
     api.SERVICE_SECRET = signing.SERVICE_SECRET
     return SignedClient(api.app, account(name, admin), **options)
+
+
+def reset_limits() -> None:
+    from security import rate_limiter
+    rate_limiter.limiter.reset()
+    with database().connect("ast_owner") as conn:
+        conn.execute("DELETE FROM request_counts")
+
+
+def calls_so_far(calls: int = 0, backup: int = 0, failed: int = 0) -> None:
+    from llm import llm_provider
+    with database().connect("ast_owner") as conn:
+        conn.execute("DELETE FROM usage_all")
+        conn.execute("INSERT INTO usage_all VALUES (%s, %s, %s, %s)", (llm_provider._today(), calls, backup, failed))
 
 
 def files(api, content_of) -> None:
