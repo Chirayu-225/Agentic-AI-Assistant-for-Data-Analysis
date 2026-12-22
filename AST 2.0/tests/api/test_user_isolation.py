@@ -244,8 +244,7 @@ def main():
     r = asha.get("/admin/stats", headers=H)
     check("... who then sees totals, and nobody's data", r.status_code == 200 and not [s for s in (*secrets, asha.user_id, "example.com", "orders.csv") if s in r.text], r.text)
 
-    with open(os.environ["AUDIT_LOG_PATH"], encoding="utf-8") as f:
-        log = f.read()
+    log = signed.audit_text()
     check("the audit log names nobody by user id or email", not [s for s in (asha.user_id, ben.user_id, "example.com") if s in log])
     rag_engine.close_indexes()
     time.sleep(0.1)

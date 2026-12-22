@@ -163,6 +163,8 @@ Entries move from the file to `audit_entries`, because the file drops old entrie
 - One database lock orders the writes, so parallel processes cannot break the chain. The app writes entries and reads its own user's entries through functions; it cannot edit any.
 - **Old entries** are not rewritten. The old files are kept as they are, and the new chain's first entry records their SHA-256 and that the old chain was already broken at line 891.
 - If writing fails, the app says so once in its log and keeps working, as now. Tests keep using a temporary file.
+- **As built** (step 5, migration 0006): the database makes the number, the salt and the hash. A background thread writes, so no answer waits for an entry; when writing works again after a failure, an entry says how many are missing. A field goes to the body only when it is on a short list and looks like a code or a number, so anything unexpected can be erased. The hash of the caller's address is in the detail, because an address can be guessed from it. Without a database and without `AUDIT_LOG_PATH` nothing is recorded, so the old file never changes again. `python -m audit.verify` checks the chain and the old files. A chain cannot show that its newest entries were cut off, so the command prints the last hash to compare next time.
+- An entry about a document has no `dataset_id`, so step 10 must erase its file name by name.
 
 ## 7. Existing local data
 

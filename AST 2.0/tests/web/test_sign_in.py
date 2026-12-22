@@ -82,7 +82,7 @@ def main():
 
         print("== before signing in ==")
         guest = site.browser()
-        for path in ("/", "/datasets", "/history", "/account"):
+        for path in ("/", "/datasets", "/history", "/account", "/activity"):
             r = guest.get(path)
             check(f"{path} leads to the sign-in page", r.status_code == 307 and urlsplit(r.headers["location"]).path == "/signin"
                   and parse_qs(urlsplit(r.headers["location"]).query)["callbackUrl"] == [path], r.headers)
@@ -101,7 +101,7 @@ def main():
         r = asha.sign_in("google", "/account")
         text = words(r)
         check("the whole way ends on the page asked for, signed in", r.status_code == 200 and urlsplit(r.url).path == "/account" and "Signed in as asha@example.com" in text, (r.url, text[:300]))
-        check("the account page shows the linked provider and its date", re.search(r"Google linked \d{1,2} [A-Z][a-z]{2} \d{4}", text) and "Sign out everywhere" in text, text)
+        check("the account page shows the linked provider and its date", re.search(r"Google linked \d{1,2} [A-Z][a-z]{2} \d{4}", text) and "Sign out everywhere" in text and 'href="/activity"' in r.text, text)
         q = stand.asked[-1]
         check("asked with state, PKCE (S256) and a nonce", q["code_challenge_method"] == "S256" and min(len(q[k]) for k in ("state", "code_challenge", "nonce")) >= 20, q)
         check("asked only for identity, email and profile", q["scope"] == "openid email profile", q["scope"])
@@ -113,7 +113,7 @@ def main():
         check("no provider cookie is left over", not [c.name for c in asha.http.cookies if any(x in c.name for x in ("pkce", "state", "nonce"))], [c.name for c in asha.http.cookies])
         shown = asha.get("/api/auth/session").json()
         check("a script on the page learns only that there is a session", set(shown) == {"expires"}, shown)
-        for path, title in (("/", "Spreadsheet Analysis"), ("/datasets", "SEARCH BY NAME"), ("/history", "SEARCH QUESTIONS AND DATASETS")):
+        for path, title in (("/", "Spreadsheet Analysis"), ("/datasets", "SEARCH BY NAME"), ("/history", "SEARCH QUESTIONS AND DATASETS"), ("/activity", "SEARCH YOUR ACTIVITY")):
             r = asha.get(path)
             check(f"{path} opens, with the account in the header", r.status_code == 200 and title in r.text and "asha@example.com" in r.text, r.status_code)
         check("signed in already: the sign-in page leads on", asha.get("/signin?callbackUrl=/history").headers.get("location", "").endswith("/history"))
@@ -334,6 +334,18 @@ def main():
         check("an address made to lead elsewhere finds nothing", b.get("/api/datasets/..%2Fme").json().get("success") is False)
 
         check("... its page opens too", b.get(f"/history/answer/{asked['saved']['id']}").status_code == 200 and b.get("/history/other/x").status_code == 404)
+        def activity(who, query="", until=lambda d: d["total"]):        # an entry is written a moment after the answer
+            for _ in range(50):
+                d = who.get("/api/my-activity" + query).json()
+                if until(d):
+                    break
+                time.sleep(0.1)
+            return d
+        hers = activity(b)
+        check("My activity, through the web app: her own entries, also those from before the restart", hers["success"] and any(i["text"].startswith("Signed in with") for i in hers["items"])
+              and activity(b, "?search=added+a+file")["total"] > 0, hers)
+        his = activity(ben, "?search=added+a+file", until=lambda d: True)      # Ben asked about her file, which is in his list, but never added one
+        check("... and none of them for somebody else", his["success"] and his["total"] == 0 and activity(ben)["total"] > 0, his)
         check("its tabs and search, through the web app", b.get("/api/history?kind=joins").json()["total"] == 0 and b.get("/api/history?search=ABOUT&page=x").json()["total"] == 2
               and b.get("/api/results").json()["total"] == 0)
         for path in (saved, saved.replace("history", "results")):

@@ -11,7 +11,8 @@ It fails when
   3. a cycle appears between packages, other than the one accepted cycle named below.
 
 Layers, lowest first (a package may use the ones above it in this list, never below):
-  audit, llm, storage            leaf packages: import no other package
+  llm, storage                   leaf packages: import no other package
+  audit                          uses storage only: its entries are in the accounts database
   security, execution            use audit only
   auth                           accounts and sessions; uses audit and storage. The only package whose SQL may name the
                                  account tables, which have no row rules of their own
@@ -35,7 +36,7 @@ PACKAGES = ["analysis", "audit", "auth", "data_cleaning", "evaluation", "executi
             "ingestion", "llm", "rag", "security", "storage"]
 
 ALLOWED = {
-    "audit": set(),
+    "audit": {"storage"},
     "llm": set(),
     "storage": set(),
     "auth": {"audit", "storage"},

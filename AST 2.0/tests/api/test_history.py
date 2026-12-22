@@ -350,8 +350,7 @@ def main():
             c.execute(f"ALTER TABLE {t} DISABLE ROW LEVEL SECURITY")
     check("with those rules switched off: the app's own queries name the owner", seen_by_ben() == wanted, seen_by_ben())
 
-    with open(os.environ["AUDIT_LOG_PATH"], encoding="utf-8") as f:
-        log = f.read()
+    log = signed.audit_text()
     check("the audit log has no question, id of an answer or user id", not [x for x in ("largest first", q1["saved"]["id"], report["saved"]["id"], asha.user_id, KEY) if x in log])
     print("\n" + ("DONE - all passed" if not FAIL else f"DONE - {len(FAIL)} FAILURE(S): {FAIL}"))
     raise SystemExit(1 if FAIL else 0)

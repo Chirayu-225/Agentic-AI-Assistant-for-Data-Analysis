@@ -123,8 +123,7 @@ def main():
     check("an unknown kind is refused", post("/multi-table/result", {"resultId": rid, "kind": "exe"}).json()["success"] is False)
     result_store._clock = lambda: 10 ** 9
     check("results expire", result_store.get(me, rid) is None)
-    with open(os.environ["AUDIT_LOG_PATH"], encoding="utf-8") as f:
-        log = f.read()
+    log = signed.audit_text()
     check("the audit log records the export, and no value from it", "join_result_export" in log and "asha" not in log and "India" not in log)
     json.dumps(full)
 

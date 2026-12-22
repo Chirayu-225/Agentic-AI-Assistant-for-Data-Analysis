@@ -103,3 +103,19 @@ def files(api, content_of) -> None:
     """Uploaded files without uploading: content_of(url) is the file's bytes, or None when there is no such file."""
     api.local_store.load = lambda url, owner: content_of(url)
     api.local_store.exists = lambda url, owner: content_of(url) is not None
+
+
+def audit_entries(db=None) -> list[dict]:
+    """Every audit entry so far, as the owner of the tables reads it: body and detail in one dict, the oldest first."""
+    import json
+    from audit import audit_log
+    assert audit_log.flush(20), "the audit entries were not written"
+    with (db or database()).connect("ast_owner") as conn:
+        rows = conn.execute("SELECT seq, body, detail FROM audit_entries ORDER BY seq").fetchall()
+    return [{"seq": seq, **json.loads(body), **(json.loads(detail) if detail else {})} for seq, body, detail in rows]
+
+
+def audit_text(db=None) -> str:
+    """The same as text, one entry on a line, to look for what must not be in it."""
+    import json
+    return "\n".join(json.dumps(e, ensure_ascii=False) for e in audit_entries(db))

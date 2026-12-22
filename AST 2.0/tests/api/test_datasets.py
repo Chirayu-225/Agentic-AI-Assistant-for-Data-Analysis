@@ -216,9 +216,11 @@ def main():
         f.write(b"????")
     check("the older, altered version is not repaired by guessing", datasets.get(asha.user_id, d["id"]).version.id != current.id)
 
-    with open(os.environ["AUDIT_LOG_PATH"], encoding="utf-8") as f:
-        log = f.read()
-    check("the audit log has the opening and the new name, and no value, user id or dataset id", all(e in log for e in ("dataset_opened", "dataset_renamed")) and not [x for x in (asha.user_id, d["id"], "Land1", "Orders 2025") if x in log])
+    log = signed.audit_text()
+    check("the audit log has the opening and the renaming, and no value or user id", all(e in log for e in ("dataset_opened", "dataset_renamed")) and not [x for x in (asha.user_id, "Land1") if x in log])
+    with signed.database().connect("ast_owner") as c:
+        bodies = " ".join(r[0] for r in c.execute("SELECT body FROM audit_entries"))
+    check("a dataset's id is in the lasting part of an entry, its name only in the part that can be erased", d["id"] in bodies and "Orders 2025" in log and "Orders 2025" not in bodies)
 
     print("\n" + ("DONE - all passed" if not FAIL else f"DONE - {len(FAIL)} FAILURE(S): {FAIL}"))
     raise SystemExit(1 if FAIL else 0)

@@ -189,7 +189,7 @@ dc.import_postgres = lambda params, owner: orig(params, owner=owner, connect=con
 r = c.post("/connect/postgres", json={**P}, headers=H).json()
 dc.import_postgres = orig
 check("endpoint: success returns a local:// dataset", r.get("success") and r["url"].startswith("local://") and r["rows"] == 2, r)
-log = open(os.environ["AUDIT_LOG_PATH"], encoding="utf-8").read() if os.path.exists(os.environ["AUDIT_LOG_PATH"]) else ""
+log = signed.audit_text()
 check("audit log has postgres events but no password/host",
       '"postgres"' in log and "connect_import" in log and "hunter2" not in log and "localhost" not in log)
 

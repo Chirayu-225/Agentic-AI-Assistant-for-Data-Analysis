@@ -1106,6 +1106,23 @@ export interface HistoryListResponse {
   error?: string;
 }
 
+/** One line of My activity: the user's own audit entry in plain words. */
+export interface ActivityItem {
+  at: string;
+  text: string;
+  file: string; // "" when the entry is not about a file, or its details were deleted
+  erased: boolean;
+}
+
+export interface ActivityResponse {
+  success: boolean;
+  items?: ActivityItem[];
+  total?: number;
+  page?: number;
+  pages?: number;
+  error?: string;
+}
+
 /** A dataset a saved answer was computed from, then and now. */
 export interface SavedSource {
   id: string;
@@ -1155,6 +1172,10 @@ export async function listHistory(who: SignedIn, query: string): Promise<History
 
 export async function listResults(who: SignedIn, query: string): Promise<HistoryListResponse> {
   return (await send(who, "GET", `/results?${query}`, null, FETCH_TIMEOUT_MS)).json();
+}
+
+export async function listActivity(who: SignedIn, query: string): Promise<ActivityResponse> {
+  return (await send(who, "GET", `/my-activity?${query}`, null, FETCH_TIMEOUT_MS)).json();
 }
 
 export async function getAnswer(who: SignedIn, id: string): Promise<SavedItemResponse> {

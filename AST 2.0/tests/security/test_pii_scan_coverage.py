@@ -147,13 +147,13 @@ api.index_document = lambda content, filename, sid, **k: {"success": True, "doc_
 r = c.post("/rag/index", json={"fileUrl": url, "filename": "policy.txt"}, headers=H).json()
 check("rag endpoint passes the document report through", r.get("piiReport", {}).get("kind") == "document", r)
 import json
-events = [json.loads(line) for line in open(os.environ["AUDIT_LOG_PATH"], encoding="utf-8") if line.strip()]
+events = signed.audit_entries()
 scans = [e for e in events if e.get("event") == "pii_scan"]
 check("audit: pii_scan for join, spreadsheet and document",
       {e.get("source") for e in scans} >= {"join", "spreadsheet", "document"}, scans)
 check("audit: document event has a count, table events a column count",
       all(("found" in e) if e["source"] == "document" else ("flagged" in e) for e in scans), scans)
-log = open(os.environ["AUDIT_LOG_PATH"], encoding="utf-8").read()
+log = signed.audit_text()
 check("audit: pii_scan recorded without values",
       all(v not in log for v in (EMAIL, "priya@", MOBILE, CARD, PAN, AADHAAR)))
 

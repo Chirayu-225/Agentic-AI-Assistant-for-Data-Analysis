@@ -92,14 +92,17 @@ def open_at_startup() -> None:
     if not configured():
         return
     import psycopg
+    from storage import migrate
     try:
         with psycopg.connect(url(), connect_timeout=TIMEOUT_S) as conn:
             check_role(conn)
             ready = conn.execute(f"SELECT {_table('schema_migrations')} IS NOT NULL").fetchone()[0]
+            behind = ready and conn.execute("SELECT count(*) FROM schema_migrations").fetchone()[0] < len(migrate.files())
     except psycopg.OperationalError as e:
         print(f"[database] not reachable at start-up ({type(e).__name__}); requests that need it will say so", flush=True)
         return
-    print("[database] ready" if ready else "[database] has no tables yet: run python -m storage.migrate", flush=True)
+    print("[database] has no tables yet: run python -m storage.migrate" if not ready else
+          "[database] needs an update: run python -m storage.migrate" if behind else "[database] ready", flush=True)
 
 
 def close() -> None:
@@ -123,5 +126,5 @@ def transaction(user_id: Optional[uuid.UUID] = None) -> Iterator:
             yield conn
     except PoolTimeout:
         raise DatabaseUnavailable("no connection within the time limit") from None
-    except (psycopg.OperationalError, psycopg.errors.UndefinedTable) as e:
+    except (psycopg.OperationalError, psycopg.errors.UndefinedTable, psycopg.errors.UndefinedFunction) as e:
         raise DatabaseUnavailable(type(e).__name__) from None

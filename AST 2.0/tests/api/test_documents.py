@@ -347,8 +347,7 @@ def main():
     new = send(asha, "/rag/query", {"docId": doc, "filename": "contract.txt", "query": "and now?"}).json()
     check("a new answer is on the current index", send(asha, f"/history/{new['saved']['id']}").json()["document"]["changed"] is False)
 
-    with open(os.environ["AUDIT_LOG_PATH"], encoding="utf-8") as f:
-        log = f.read()
+    log = signed.audit_text()
     check("the audit log has no question, no document id and no user id", not [x for x in ("notice period", doc, asha.user_id, KEY) if x in log])
     print("\n" + ("DONE - all passed" if not FAIL else f"DONE - {len(FAIL)} FAILURE(S): {FAIL}"))
     raise SystemExit(1 if FAIL else 0)

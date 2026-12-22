@@ -22,26 +22,27 @@ WHAT IS LOGGED, AND WHAT IS NOT
     short hashes. Set AUDIT_LOG_CODE=1 to also store the executed code
     (truncated) — off by default because generated code can quote data.
 
-FORMAT
-    One JSON object per line (JSONL), written through a rotating file
-    handler (10 MB x 5 files). If the log directory isn't writable
-    (read-only filesystems on some hosts), events go to stdout instead,
-    which hosts like Render capture.
+WHERE IT GOES
+    With an accounts database (AST_DATABASE_URL): to the table audit_entries
+    in Postgres, through audit_store.py, which also explains the chain, what
+    can be erased later and what happens when writing fails.
+    Without one: to the file named by AUDIT_LOG_PATH, if that is set (tests).
+    With neither, nothing is recorded, and this is said once. In particular
+    the old logs/audit.jsonl is never written to again: the first entry in
+    Postgres recorded its SHA-256.
 
-TAMPER EVIDENCE
-    Each record carries `seq`, `prev` and `hash` where
+THE FILE FORMAT
+    One JSON object per line (JSONL), written through a rotating file
+    handler (10 MB x 5 files). If the log directory isn't writable, events
+    go to stdout instead. Each record carries `seq`, `prev` and `hash` where
     hash = SHA-256(prev + canonical-JSON-of-the-record-without-hash).
     Editing, deleting or reordering a line breaks every later link, and
     verify_chain() reports the first bad line. A new process starts a new
-    chain segment (prev = "GENESIS"), so restarts and log rotation don't
-    produce false alarms. This detects accidental or casual tampering.
-    An attacker with write access to the log AND the ability to recompute
-    every later hash could still rewrite history — ship the log to
-    external storage (or anchor the latest hash somewhere) if that
-    threat matters.
+    chain segment (prev = "GENESIS"). Several processes writing one file
+    break its chain, which is why the app moved to Postgres.
 
 CONFIG (environment variables)
-    AUDIT_LOG_PATH   default logs/audit.jsonl
+    AUDIT_LOG_PATH   the file to write when there is no database; the old files (default logs/audit.jsonl)
     AUDIT_LOG_CODE   "1" to include truncated executed code
     AUDIT_LOG_STDOUT "1" to ALSO echo every record to stdout
     AUDIT_LOG_DISABLED "1" to turn the whole thing off (tests)
@@ -59,6 +60,9 @@ import threading
 import time
 import uuid
 from typing import Any, Optional
+
+from audit import audit_store
+from storage import database
 
 GENESIS = "GENESIS"
 
@@ -85,6 +89,15 @@ def sha_short(value: Any, n: int = 12) -> str:
 
 def log_path() -> str:
     return os.environ.get("AUDIT_LOG_PATH", os.path.join("logs", "audit.jsonl"))
+
+
+def _destination() -> str:
+    return "database" if database.configured() else "file" if os.environ.get("AUDIT_LOG_PATH") else ""
+
+
+def flush(seconds: float = 5) -> bool:
+    """Waits until the entries on their way to the database are written."""
+    return audit_store.flush(seconds)
 
 
 def _disabled() -> bool:
@@ -138,6 +151,7 @@ def _get_logger() -> logging.Logger:
 def reset_for_tests() -> None:
     """Closes handlers and restarts the chain. Tests only."""
     global _logger, _logger_path, _prev_hash, _seq
+    audit_store.reset_for_tests()
     with _lock:
         if _logger is not None:
             for h in list(_logger.handlers):
@@ -189,13 +203,16 @@ def record(event: str, **fields) -> Optional[dict]:
     if _disabled():
         return None
     try:
+        rec = {"ts": round(time.time(), 3), "event": event, **current_context(), **fields}
+        where = _destination()
+        if where == "database":
+            audit_store.put(rec)
+            if os.environ.get("AUDIT_LOG_STDOUT") == "1":
+                print(_canonical(rec), flush=True)
+            return rec
+        if not where:
+            raise RuntimeError("there is no accounts database and no AUDIT_LOG_PATH")
         with _lock:
-            rec = {
-                "ts": round(time.time(), 3),
-                "event": event,
-                **{k: v for k, v in current_context().items()},
-                **fields,
-            }
             _seq += 1
             rec["seq"] = _seq
             rec["prev"] = _prev_hash
@@ -248,8 +265,17 @@ def record_sandbox(kind: str, code: str, success: bool, error: str, elapsed_ms: 
 # reading / verifying
 # ─────────────────────────────────────────────────────────────────────────────
 
+def status() -> dict:
+    """For /admin/stats: whether the chain in use is intact, and how many events of each kind it has. Totals only."""
+    if _destination() == "database":
+        v = audit_store.verify()
+        return {"store": "database", "chain": {"ok": v["ok"], "records": v["entries"], "erasedDetails": v["erased"], "firstBadEntry": v["first_bad"],
+                                               "reason": v["reason"]}, "eventCounts": audit_store.counts()}
+    return {"store": "file", "chain": verify_chain(), "eventCounts": summarize()}
+
+
 def verify_chain(path: Optional[str] = None) -> dict:
-    """Walks the log and re-computes every hash.
+    """The chain of a log file. Walks the log and re-computes every hash.
     Returns {ok, records, segments, first_bad_line, reason}. A record with
     prev == GENESIS starts a new segment (process restart); the first line
     of a rotated file may start mid-chain and is accepted as a segment start."""
@@ -258,7 +284,7 @@ def verify_chain(path: Optional[str] = None) -> dict:
         return {"ok": True, "records": 0, "segments": 0, "first_bad_line": None, "reason": "no log file yet"}
     prev: Optional[str] = None
     records = segments = 0
-    with open(path, "r", encoding="utf-8") as f:
+    with open(path, "r", encoding="utf-8", errors="replace") as f:
         for lineno, line in enumerate(f, start=1):
             line = line.strip()
             if not line:
@@ -286,8 +312,7 @@ def verify_chain(path: Optional[str] = None) -> dict:
 
 
 def summarize(path: Optional[str] = None, max_lines: int = 50000) -> dict:
-    """Counts events by type over the most recent `max_lines` records.
-    Used by the admin stats endpoint."""
+    """Counts events by type over the most recent `max_lines` records of a log file."""
     path = path or log_path()
     counts: dict[str, int] = {}
     if not os.path.exists(path):

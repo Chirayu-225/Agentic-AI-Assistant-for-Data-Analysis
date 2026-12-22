@@ -1,0 +1,97 @@
+"""
+activity.py - "My activity": the signed-in user's own audit entries, each as one plain sentence.
+
+Only entries with a sentence here are listed. The rest (the web app asking who is signed in, lists being loaded) is recorded all
+the same. Error texts and code excerpts are never shown, only the file name, and only while it has not been erased. The search
+looks at exactly what the page shows, in the latest SEARCHED entries.
+"""
+from __future__ import annotations
+
+import math
+
+from audit import audit_store
+
+PAGE = 25
+SEARCHED = 20_000
+_SOURCES = {"google_drive": "Google Drive", "mysql": "MySQL", "postgres": "PostgreSQL"}
+_PROVIDERS = {"google": "Google", "github": "GitHub"}
+
+
+def _n(count, one: str, many: str = "") -> str:
+    count = int(count or 0)
+    return f"{count:,} {one if count == 1 else many or one + 's'}"
+
+
+def _size(count) -> str:
+    count = int(count or 0)
+    return _n(count, "byte") if count < 1024 else f"{count / 1024:,.0f} KB" if count < 1024 ** 2 else f"{count / 1024 ** 2:,.1f} MB"
+
+
+def _calculation(b: dict) -> str:
+    return {"ok": "Ran a calculation", "timeout": "A calculation took too long and was stopped",
+            "memory": "A calculation needed too much memory and was stopped"}.get(b.get("outcome"), "A calculation did not work")
+
+
+def _imported(b: dict) -> str:
+    what = _n(b["rows"], "row") if "rows" in b else _n(b.get("files") or 1, "file")
+    return f"Imported {what} from {_SOURCES.get(b.get('source'), 'another place')}"
+
+
+SENTENCES = {
+    "sign_in": lambda b: f"Signed in with {_PROVIDERS.get(b.get('provider'), 'your account')}",
+    "sign_out": lambda b: "Signed out on every device" if b.get("everywhere") else "Signed out",
+    "upload": lambda b: f"Added a file, {_size(b.get('bytes'))}",
+    "upload_incomplete": lambda b: "A file did not arrive completely and was not kept",
+    "connect_import": _imported,
+    "connect_failed": lambda b: f"An import from {_SOURCES.get(b.get('source'), 'another place')} did not work",
+    "pii_scan": lambda b: f"Checked for personal data. Level: {b.get('risk') or 'unknown'}",
+    "pii_redacted": lambda b: f"Hid {_n(sum((b.get('counts') or {}).values()), 'piece')} of personal data before text went to the AI",
+    "injection_detected": lambda b: "Found text that looks like instructions to the AI, and treated it as data only",
+    "sandbox_run": _calculation,
+    "sandbox_blocked": lambda b: "A calculation was stopped by the safety rules",
+    "plan_verification_disagreement": lambda b: "Held back an answer because two calculations of it disagreed",
+    "rate_limited": lambda b: f"Too many requests. Asked to wait {_n(b.get('retry_after'), 'second')}",
+    "join_result_export": lambda b: "A join result could not be downloaded" if b.get("kind") == "refused" else "Saved a join result as a dataset" if b.get("kind") == "dataset" else "Downloaded a join result",
+    "dataset_renamed": lambda b: "Renamed a dataset",
+    "dataset_opened": lambda b: f"Opened a dataset, version {b.get('version') or 1}",
+    "document_opened": lambda b: "Opened a document",
+}
+REQUESTS = {
+    "/analyze": "Asked a question about a dataset",
+    "/auto-analyze": "Ran Auto-Analyze",
+    "/auto-analyze/follow-up": "Asked a follow-up question",
+    "/auto-analyze/chart": "Asked for another chart",
+    "/multi-table/query": "Asked a question across several datasets",
+    "/clean/agent": "Ran the Data Quality Agent",
+    "/clean/fill": "Filled missing values",
+    "/clean/scale": "Divided values by 1000",
+    "/clean/duplicates": "Removed repeated rows",
+    "/clean/audit/csv": "Downloaded the list of cleaning changes",
+    "/rag/index": "Indexed a document",
+    "/rag/index/start": "Started indexing a document",
+    "/rag/query": "Asked a question about a document",
+    "/rag/insights": "Asked for the key insights of a document",
+}
+KINDS = [*SENTENCES, *("request POST " + path for path in REQUESTS)]
+
+
+def sentence(body: dict) -> str:
+    if body["event"] != "request":
+        return SENTENCES[body["event"]](body)
+    return REQUESTS[body["path"]] + (". It was refused" if (body.get("status") or 200) >= 400 else "")
+
+
+def _item(at, body: dict, detail, erased: bool) -> dict:
+    return {"at": at.isoformat(timespec="seconds"), "text": sentence(body), "file": str((detail or {}).get("filename") or ""), "erased": erased}
+
+
+def page(owner, search: str = "", number: int = 1) -> dict:
+    wanted = " ".join(search.lower().split())
+    if wanted:
+        rows, _ = audit_store.mine(owner, KINDS, SEARCHED)
+        found = [i for i in (_item(*r) for r in rows) if wanted in f"{i['text']} {i['file']}".lower()]
+        items, total = found[(number - 1) * PAGE:number * PAGE], len(found)
+    else:
+        rows, total = audit_store.mine(owner, KINDS, PAGE, (number - 1) * PAGE)
+        items = [_item(*r) for r in rows]
+    return {"items": items, "total": total, "page": number, "pages": max(math.ceil(total / PAGE), 1)}

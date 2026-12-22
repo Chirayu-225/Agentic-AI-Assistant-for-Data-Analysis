@@ -13,7 +13,7 @@ Ask plain-English questions about a spreadsheet and get numbers you can check. T
 
 | | |
 |---|---|
-| Automated test modules | **132**, all offline (no network, no API key) |
+| Automated test modules | **134**, all offline (no network, no API key) |
 | Eval gate | **56** hand-checked questions over 4 datasets: 56 correct, **0 wrong answers shown as verified** |
 | Adversarial suite | **91** attack checks: query-plan, sandbox, prompt injection, hijacked model, cross-session, resource |
 | Double computation | **10 of 10** injected engine faults caught; no false alarms over **2,500** random plans |
@@ -145,7 +145,7 @@ Every calculated spreadsheet answer has a **"How this was computed"** panel with
 - **Sandbox** for model-written code: an AST check refuses `import`, dunder access and dangerous attributes (including names built at runtime); pandas, NumPy, Plotly and DuckDB objects are reached only through attribute-allowlist proxies; the worker runs with a reduced environment (no API keys), an OS-enforced memory cap (Windows Job Object, Unix `RLIMIT_AS`) and a timeout; results come back over a strict JSON/Parquet/NumPy codec, never pickle.
 - **Prompt-injection fence**: uploaded text sits between randomly tagged markers, and marker look-alikes in the data are removed, including Unicode disguises (zero-width spaces, full-width letters, soft hyphens).
 - **PII protection**: checksum-validated detection (cards, Aadhaar, PAN, UPI, SSN, email, phone); columns named like personal data are withheld from every prompt by default.
-- **Tamper-evident audit log**: JSONL chained with SHA-256; stores no request bodies, prompts or data values.
+- **Tamper-evident audit log** in Postgres: entries chained with SHA-256 under one database lock, so several processes can write. It stores no request bodies, prompts or data values, and names a user only by a random id. File names and error texts are kept apart from the chain and can be erased without breaking it. `python -m audit.verify` checks the chain. Each user sees their own entries in plain words under *My activity*.
 - **Rate limits** per user (and per address for requests without one), upload size caps, and a daily model-call budget.
 - **Sign-in with Google or GitHub** (required). The same verified email on both is one account; an unverified one is refused. The cookie is encrypted and holds two random ids. A session ends after 7 days without use, after 30 days in any case, or at sign-out, in the database and not only in the browser. Every request that can change something must come from the app's own pages. The web app signs a token that names the user for every single backend call; the backend checks it on every route.
 - **Each user's data apart**: uploads, imports and join results go to `AST 2.0/data/users/<user id>/uploads/` and document indexes to `.../chroma/`. Nothing expires. Two people with the same file have two copies.
@@ -191,7 +191,7 @@ flowchart LR
 | `evaluation/` | Eval harness, eval gate, cleaning benchmark — measures the rest, imported by nothing |
 | `tests/` | One folder per package, plus `tests/architecture/` |
 
-**Dependency rules are tested.** `tests/architecture/test_package_boundaries.py` reads every import (including ones inside functions) and fails on any package dependency not in its map, on any stale map entry, and on any new cycle. Leaf packages (`audit`, `llm`, `storage`) import nothing else; `security` and `execution` use only `audit`. One cycle is accepted and documented: `ingestion` ↔ `data_cleaning` (the file reader applies the cleaning package's missing-value rules).
+**Dependency rules are tested.** `tests/architecture/test_package_boundaries.py` reads every import (including ones inside functions) and fails on any package dependency not in its map, on any stale map entry, and on any new cycle. Leaf packages (`llm`, `storage`) import nothing else; `audit` uses only `storage`; `security` and `execution` use only `audit`. One cycle is accepted and documented: `ingestion` ↔ `data_cleaning` (the file reader applies the cleaning package's missing-value rules).
 
 ### Frontend (`AST NextJS/`)
 - `components/Workspace.tsx` — three tabs: Spreadsheet Analysis, Documents, Join Datasets. `app/(app)/` — the pages for a signed-in user. `app/signin/` — the signed-out landing page with the sign-in card (`components/landing/`, `components/SignInPanel.tsx`).
@@ -263,7 +263,7 @@ All settings are environment variables in `AST 2.0\.env` (see `.env.example`).
 | `CACHE_FRAME_MB` / `CACHE_RESULT_MB` | 96 / 16 | Cache memory budgets |
 | `PII_WITHHOLD_PERSONAL_COLUMNS` | 1 | `0` sends personal-named columns to the model (not recommended) |
 | `PII_USE_NER` | off | `1` enables the optional spaCy name detector |
-| `AUDIT_LOG_PATH` | `logs/audit.jsonl` | Audit log file |
+| `AUDIT_LOG_PATH` | not set | A file for audit entries when there is no accounts database (tests). The old `logs/audit.jsonl` is kept as it was |
 | `AUDIT_LOG_CODE` / `AUDIT_LOG_STDOUT` / `AUDIT_LOG_DISABLED` | off | Also log executed code / echo to stdout / turn off |
 | `GOOGLE_API_KEY` | unset | Lists Drive folders through the official API |
 | `DRIVE_FOLDER_MAX_FILES` / `DRIVE_IMPORT_BUDGET_S` | 12 / 90 | Drive folder import limits |
@@ -281,7 +281,7 @@ Web app (`AST NextJS\.env.local`): `PYTHON_SERVICE_URL`, `PYTHON_SERVICE_SECRET`
 From `AST 2.0` with the virtual environment active:
 
 ```bat
-python run_tests.py                          :: all 132 test modules, offline
+python run_tests.py                          :: all 134 test modules, offline
 python run_tests.py storage llm              :: only modules whose name contains these words
 python -m tests.security.test_adversarial_suite
 python -m evaluation.eval_gate               :: release gate (replays recorded model answers)
@@ -352,6 +352,7 @@ All routes are `POST` unless noted, take JSON, and require the `X-Service-Secret
 | `/rag/index`, `/rag/query`, `/rag/insights` | Document indexing in one request, cited Q&A, key insights |
 | `/auth/sign-in`, `/auth/sign-out`, `GET /me` | Accounts: sign-in report, sign-out, who is signed in. They also need a signed `X-User-Assertion` |
 | `GET /health` | Liveness |
+| `GET /my-activity` | The signed-in user's own audit entries in plain words, with search and pages |
 | `GET /admin/stats` | Cache hit rates, limiter counters, audit-chain status, circuit breakers, model calls today and how many the backup answered or failed |
 
 ---

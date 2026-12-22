@@ -176,7 +176,7 @@ r = c.post("/connect/google-drive", json={"link": "https://evil.com/x"}, headers
 check("endpoint: non-google link refused", r["success"] is False, r)
 r = c.post("/connect/mysql", json={**P, "port": {"x": 1}}, headers=H)
 check("endpoint: malformed body does not echo the password", "hunter2" not in r.text, r.text[:200])
-log = open(os.environ["AUDIT_LOG_PATH"], encoding="utf-8").read() if os.path.exists(os.environ["AUDIT_LOG_PATH"]) else ""
+log = signed.audit_text()
 check("audit log has the events but no password/host", "connect_failed" in log and "hunter2" not in log and "localhost" not in log)
 
 print("\n" + ("ALL CHECKS PASSED" if not FAIL else f"{len(FAIL)} FAILED: {FAIL}"))

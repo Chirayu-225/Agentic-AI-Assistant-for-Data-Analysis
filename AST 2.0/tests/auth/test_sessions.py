@@ -37,7 +37,7 @@ def check(label, cond, detail=""):
 
 def main():
     pg.skip_without_postgres()
-    from tests.support import signing
+    from tests.support import signed, signing
     os.environ["RATE_LIMIT_ENABLED"] = "0"
     os.environ["AUTH_ASSERTION_SECRET"] = signing.KEY
     output = io.StringIO()
@@ -192,8 +192,7 @@ def main():
         with db.connect("ast_owner") as c:
             rows = "".join(str(r) for t in ("users", "identities", "sessions") for r in c.execute(f"SELECT * FROM {t}"))
         check("session ids are not in the database", not [s for s in secrets_seen if s in rows])
-        with open(os.environ["AUDIT_LOG_PATH"], encoding="utf-8") as f:
-            log = f.read()
+        log = signed.audit_text(db)
         events = [json.loads(line) for line in log.splitlines() if line.strip()]
         names = {e["event"] for e in events}
         check("the audit log has the sign-ins, refusals and sign-outs", {"sign_in", "sign_in_refused", "auth_refused", "sign_out"} <= names, names)

@@ -74,7 +74,7 @@ from analysis.join_export import export_result
 from storage import versions
 from storage import working_table
 from security.error_scrub import scrub_result
-from audit import audit_ledger, audit_log
+from audit import activity, audit_ledger, audit_log
 from storage import cache_layer
 from security import rate_limiter
 from security.secret_text import without_secrets
@@ -128,6 +128,7 @@ async def _lifespan(_app):
     start_warmup()      # in the background: startup does not wait for it
     yield
     close_indexes()
+    audit_log.flush()
     database.close()
 
 
@@ -500,6 +501,8 @@ class _Open:
     def __init__(self, req, user: auth_service.User):
         self.owner, self.url, self.filename = str(user.id), req.fileUrl, req.filename
         self.dataset = datasets.find(user.id, req.fileUrl, req.filename)
+        if self.dataset is not None:        # so that this dataset's audit details can be erased with it
+            audit_log.bind(dataset_id=str(self.dataset.id))
         self.key = working_table.key(req.fileUrl, self.dataset.id if self.dataset else None)
         version = self.dataset.version if self.dataset else None
         self.version = version if version is not None and not version.is_original else None      # None: not cleaned yet
@@ -662,13 +665,13 @@ def _keep_join(opened: list[_Open], aliases: list[str], question: str, out: dict
 ROW_COUNT_MAX_BYTES = {".csv": 5 * 1024 * 1024, ".xlsx": 1024 * 1024, ".xls": 1024 * 1024}
 
 
-def _count_rows(user, url: str, name: str, size: int) -> None:
+def _count_rows(user, url: str, name: str, size: int, found: datasets.Dataset | None = None) -> None:
     """Version 1 of a small new dataset, with its rows and columns. Never fails an upload: a file that cannot be read stays
     uncounted and says so when it is opened."""
     try:
         if size > ROW_COUNT_MAX_BYTES.get(os.path.splitext(name)[1].lower(), 0):
             return
-        found = datasets.find(user.id, url, name)
+        found = found or datasets.find(user.id, url, name)
         if found is None or found.version is not None:
             return
         content = local_store.load(url, user.id)
@@ -720,7 +723,9 @@ async def upload(request: Request, user: SignedIn, x_filename: str = Header(defa
         url = writer.finish()
         source = "document_table" if x_source == "document_table" else "upload"
         await run_in_threadpool(datasets.record, user.id, writer.sha256, name, writer.size, source)
-        await run_in_threadpool(_count_rows, user, url, name, writer.size)
+        found = await run_in_threadpool(datasets.find, user.id, url, name)
+        audit_log.bind(dataset_id=str(found.id) if found else None)
+        await run_in_threadpool(_count_rows, user, url, name, writer.size, found)
     except local_store.UploadTooLarge as e:
         return JSONResponse({"success": False, "error": str(e)}, status_code=413)
     except database.DatabaseUnavailable as e:
@@ -740,7 +745,7 @@ async def upload(request: Request, user: SignedIn, x_filename: str = Header(defa
 def connect_google_drive(req: DriveImportRequest, user: SignedIn):
     """Fetch link-shared Drive files into local storage (see data_connectors.py): one file or Google Sheet link as before,
     or a folder link / several links, which import every CSV, Excel and Google Sheet they point to."""
-    _limit("light", str(user.id), "drive-import")
+    _limit("light", str(user.id))
     try:
         out = data_connectors.import_drive_many(req.link, owner=user.id)
     except data_connectors.ConnectorError as e:
@@ -758,7 +763,7 @@ def connect_google_drive(req: DriveImportRequest, user: SignedIn):
 def connect_mysql(req: MySqlImportRequest, user: SignedIn):
     """Read one table from a MySQL server into local storage. Credentials are used once and never
     stored or logged; only a short hash of the host goes to the audit log."""
-    _limit("light", str(user.id), "mysql-import")
+    _limit("light", str(user.id))
     params = req.model_dump()
     host_hash = data_connectors.short_hash(str(req.host).strip().lower())
     try:
@@ -777,7 +782,7 @@ def connect_mysql(req: MySqlImportRequest, user: SignedIn):
 def connect_postgres(req: PostgresImportRequest, user: SignedIn):
     """Read one table or view from PostgreSQL into local storage. Same rules as /connect/mysql:
     credentials used once, never stored or logged; only a short hash of the host is audited."""
-    _limit("light", str(user.id), "postgres-import")
+    _limit("light", str(user.id))
     params = req.model_dump(exclude={"schema_name"})
     params["schema"] = req.schema_name
     host_hash = data_connectors.short_hash(str(req.host).strip().lower())
@@ -1355,7 +1360,7 @@ def auto_analyze_followup(req: FollowUpRequest, user: SignedIn):
 
 @app.post("/multi-table/query")
 def multi_table_query(req: MultiTableQueryRequest, user: SignedIn):
-    _limit("medium", str(user.id), "multi-table")
+    _limit("medium", str(user.id))
 
     if len(req.datasets) < 2:
         return {"success": False, "error": "Add at least 2 datasets to ask a question across them."}
@@ -1387,7 +1392,7 @@ def multi_table_query(req: MultiTableQueryRequest, user: SignedIn):
 @app.post("/multi-table/result")
 def multi_table_result(req: JoinResultRequest, user: SignedIn):
     """A join result this user made, as a file or as a new dataset. No model is called and no query is run again."""
-    _limit("light", str(user.id), "join-result")
+    _limit("light", str(user.id))
     try:
         out = export_result(str(user.id), req.resultId, req.kind)
     except Exception as e:
@@ -1483,6 +1488,7 @@ def rename_dataset(dataset_id: str, req: RenameRequest, user: SignedIn):
             name = datasets.rename(user.id, d, req.name)
         except datasets.RenameRefused as e:
             return {"success": False, "error": str(e)}
+        audit_log.bind(dataset_id=str(d.id), filename=name[:80])
         audit_log.record("dataset_renamed")
         return {"success": True, "name": name}
     return _dataset_route(work)
@@ -1501,6 +1507,7 @@ def open_dataset(dataset_id: str, user: SignedIn):
         if local_store.load(d.url, user.id) is None:
             return {"success": False, "error": "The stored file of this dataset is missing or was changed outside the app. Upload it again."}
         working_table.get(str(user.id), working_table.key(d.url, d.id))
+        audit_log.bind(dataset_id=str(d.id), filename=d.name[:80])
         audit_log.record("dataset_opened", version=d.version.number if d.version else 1)
         return {"success": True, "url": d.url, "filename": d.name, "versionNo": d.version.number if d.version else 1}
     return _dataset_route(work)
@@ -1547,6 +1554,7 @@ def open_document(document_id: str, user: SignedIn):
         if not has_index(doc.collection, str(user.id)):
             return {"success": False, "status": "missing", "documentId": str(doc.id), "canIndexAgain": True, "fileUrl": doc.url, "filename": doc.name,
                     "error": "The index of this document is missing. Index it again to ask about it."}
+        audit_log.bind(filename=doc.name[:80])
         audit_log.record("document_opened")
         return {**_doc_result(doc, reused=True), "fileUrl": doc.url}
     return _dataset_route(work)
@@ -1608,6 +1616,12 @@ def one_result(item_id: str, user: SignedIn):
     return _dataset_route(lambda: _opened_item(saved.get_result(user.id, item_id)))
 
 
+@app.get("/my-activity")
+def my_activity(user: SignedIn, search: Annotated[str, Query(max_length=200)] = "", page: PageNumber = 1):
+    """The signed-in user's own audit entries in plain words, the newest first."""
+    return _dataset_route(lambda: {"success": True, **activity.page(user.id, search, page)})
+
+
 @app.get("/admin/stats")
 def admin_stats(user: SignedIn):
     """Operational view for an administrator: cache hit rates, rate-limiter
@@ -1619,10 +1633,7 @@ def admin_stats(user: SignedIn):
     return {
         "cache": cache_layer.stats(),
         "rateLimiter": {"enabled": rate_limiter.enabled(), **rate_limiter.limiter.stats()},
-        "audit": {
-            "chain": audit_log.verify_chain(),
-            "eventCounts": audit_log.summarize(),
-        },
+        "audit": audit_log.status(),
         "sandboxMemoryCap": _SANDBOX_HAS_MEMORY_CAP,
         "llmUsage": llm_usage_stats(),
         "circuitBreakers": _breaker_stats(),

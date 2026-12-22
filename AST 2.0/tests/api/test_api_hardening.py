@@ -53,8 +53,7 @@ api.requests.get = must_not_fetch
 
 H = {"x-service-secret": "s3cret-for-tests"}
 def log_records():
-    with open(LOG, encoding="utf-8") as f:
-        return [json.loads(l) for l in f if l.strip()]
+    return signed.audit_entries()
 
 def main():
     # Guarded: on Windows the sandbox uses "spawn", which re-imports this file in
@@ -74,7 +73,7 @@ def main():
         ev = [x["event"] for x in log_records()]
         check("auth failures are audited", ev.count("auth_failure") == 2, str(ev))
         check("the audit log never contains the secret or the wrong guess",
-              "s3cret-for-tests" not in open(LOG).read() and '"wrong"' not in open(LOG).read())
+              "s3cret-for-tests" not in signed.audit_text() and '"wrong"' not in signed.audit_text())
 
         print("\n" + "=" * 70); print("PART 2 — /profile: PII report, caching"); print("=" * 70)
         body = {"fileUrl": "local://file-1", "filename": "customers.csv"}
@@ -142,7 +141,7 @@ def main():
         check("audit chain verifies as intact after all of the above", s["audit"]["chain"]["ok"], str(s["audit"]["chain"]))
         check("event counts include request and rate_limited",
               s["audit"]["eventCounts"].get("request", 0) > 0 and s["audit"]["eventCounts"].get("rate_limited", 0) > 0)
-        raw = open(LOG, encoding="utf-8").read()
+        raw = signed.audit_text()
         for secret in ("asha.secret@example.com", "Asha Rao", "vikram@example.org", "local://file-1"):
             check(f"audit log never contains {secret!r}", secret not in raw)
         check("requests carry method/path/status/duration",

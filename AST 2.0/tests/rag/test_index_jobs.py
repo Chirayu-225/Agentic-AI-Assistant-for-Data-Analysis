@@ -144,8 +144,7 @@ def main():
     index_jobs._clock = time.monotonic
 
     print("\n== limits and records ==")
-    with open(os.environ["AUDIT_LOG_PATH"], encoding="utf-8") as f:
-        log = [json.loads(line) for line in f if line.strip()]
+    log = signed.audit_entries()
     text = json.dumps(log)
     check("the personal-data scan of the job is on record", any(e.get("event") == "pii_scan" for e in log) or "pii_scan" in text)
     check("asking for the status is not", "/rag/index/status" not in json.dumps([e for e in log if "request" == e.get("event")]))
