@@ -25,6 +25,7 @@ from tests.support import signed
 
 import api
 from audit import audit_log
+from jobs import indexing
 from storage import cache_layer
 
 os.environ["PYTHON_SERVICE_SECRET"] = "s3cret-for-tests"   # api.py's .env load can override it on import
@@ -88,12 +89,13 @@ def main():
                                                         {"alias": "b", "fileUrl": "local://2", "filename": "b.csv"}]}),
     ]
     for family, attr, path, body in cases:
-        original = getattr(api, attr)
-        setattr(api, attr, fail_result)
+        where = indexing if attr == "index_document" else api
+        original = getattr(where, attr)
+        setattr(where, attr, fail_result)
         try:
             r = post(client, path, body, family)
         finally:
-            setattr(api, attr, original)
+            setattr(where, attr, original)
         j = r.json() if r.status_code == 200 else {}
         check(f"{family}: HTTP 200 and success false", r.status_code == 200 and j.get("success") is False, f"{r.status_code} {r.text[:120]}")
         check(f"{family}: no Traceback, no .py, no C:\\, no frame lines", not leaks(r.text), f"{leaks(r.text)} {r.text[:200]}")

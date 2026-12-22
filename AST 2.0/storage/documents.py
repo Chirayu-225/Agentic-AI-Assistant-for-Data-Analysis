@@ -2,10 +2,10 @@
 documents.py - each user's indexed documents in the accounts database. The index itself is in files in the user's own folder
 (rag/index_files.py), the uploaded file stays in the user's uploads folder (local_store.py).
 
-One row per user, file SHA-256 and file type: indexing the same file again finds the row and uses its index. The row is
-also the record of its indexing job: 'indexing' with the time it started. A stop of the backend leaves such a row
-behind; the next start marks it 'interrupted' (mark_interrupted), and the page offers to index the file again. A document that
-was indexed before stays 'ready' then: index_id still names its earlier index, because it is only changed by finish().
+One row per user, file SHA-256 and file type: indexing the same file again finds the row and uses its index. While it is
+'indexing' there is a job for it that waits or runs (job_queue.py); both are changed in one transaction, the document's row
+first. A document that was indexed before can be asked about meanwhile, and is 'ready' again when the job fails: index_id still names
+its earlier index, because it is only changed by finish().
 
 The personal-data report and the tables found in the document are kept with it, so opening it later scans nothing and
 asks no model.
@@ -19,12 +19,13 @@ import os
 import uuid
 from dataclasses import dataclass, replace
 from datetime import datetime
-from typing import Callable, Optional
+from typing import Optional
 
-from storage import database, datasets, local_store
+from storage import database, datasets, job_queue, local_store
 
 LIST_LIMIT = 500
 INTERRUPTED = "Indexing was interrupted because the app was restarted. Index the document again to use it."
+CANCELLED = "Indexing was cancelled. Index the document again to use it."
 FAILED = "This document could not be indexed. Please try again."
 
 
@@ -87,37 +88,41 @@ def _uuid(text) -> Optional[uuid.UUID]:
         return None
 
 
-def claim(owner, sha256: str, name: str, again: bool, running: Callable[[str], bool]) -> tuple[Document, bool]:
-    """(the document, whether this caller must index it now). Not when its job is running in this process, nor when it is
-    ready and the user did not ask to index it again. A row left 'indexing' without a running job is indexed again."""
+def claim(owner, sha256: str, name: str, again: bool, here: bool = False) -> tuple[Document, Optional[job_queue.Job]]:
+    """(the document, the job that was made to index it now). No job when one is waiting or running already, nor when the
+    document is ready and the user did not ask to index it again. `here`: the caller does the job, not a worker. Raises
+    job_queue.TooMany, and then nothing was recorded."""
     with database.transaction(owner) as conn:
         conn.execute("INSERT INTO documents (user_id, name, file_sha256, file_type, status, started_at) VALUES (%s, %s, %s, %s, 'indexing', now()) "
                      "ON CONFLICT (user_id, file_sha256, file_type) DO NOTHING", (str(owner), clean_name(name), sha256, file_type(name)))
         doc = _document(conn.execute(f"SELECT {_COLUMNS} FROM documents WHERE user_id = %s AND file_sha256 = %s AND file_type = %s FOR UPDATE",
                                      (str(owner), sha256, file_type(name))).fetchone())
-        if doc.status == "indexing" and running(str(doc.id)):
-            return doc, False
+        if job_queue.is_open(conn, owner, doc.id):
+            return doc, None
         if doc.status == "ready" and not again:
             if doc.name != clean_name(name):
                 conn.execute("UPDATE documents SET name = %s WHERE id = %s AND user_id = %s", (clean_name(name), doc.id, str(owner)))
-            return doc, False
+            return doc, None
         conn.execute("UPDATE documents SET status = 'indexing', started_at = now(), error = NULL, name = %s WHERE id = %s AND user_id = %s",
                      (clean_name(name), doc.id, str(owner)))
-        return doc, True
+        job = job_queue.add(conn, owner, doc.id, here)
+    if not here:
+        job_queue.wake_workers()
+    return doc, job
 
 
-def finish(owner, doc_id: uuid.UUID, result: dict, tables: list, index_id: uuid.UUID) -> tuple[Optional[Document], Optional[str]]:
-    """Records a finished index and switches the document to it: (the document, the name of the index it had before).
-    (None, None) when the row is no longer this job's (another run took it over)."""
-    with database.transaction(owner) as conn:
-        before = conn.execute(f"SELECT {_COLUMNS} FROM documents WHERE id = %s AND user_id = %s FOR UPDATE", (doc_id, str(owner))).fetchone()
+def finish(job: job_queue.Job, result: dict, tables: list, index_id: uuid.UUID) -> tuple[Optional[Document], Optional[str]]:
+    """Ends the job, records its index and switches the document to it: (the document, the name of the index it had before).
+    (None, None) when the job is not this attempt's any more: cancelled, deleted, or another worker has it."""
+    with database.transaction(job.owner) as conn:
+        before = conn.execute(f"SELECT {_COLUMNS} FROM documents WHERE id = %s AND user_id = %s FOR UPDATE", (job.document_id, job.owner)).fetchone()
+        if before is None or not job_queue.end(conn, job, "done"):
+            return None, None
         row = conn.execute(f"UPDATE documents SET status = 'ready', chunk_count = %s, word_count = %s, char_count = %s, pii_report = %s, tables = %s, "
-                           f"indexed_at = clock_timestamp(), error = NULL, index_id = %s WHERE id = %s AND user_id = %s AND status = 'indexing' RETURNING {_COLUMNS}",
+                           f"indexed_at = clock_timestamp(), error = NULL, index_id = %s WHERE id = %s AND user_id = %s RETURNING {_COLUMNS}",
                            (result.get("chunk_count"), result.get("word_count"), result.get("char_count"),
                             json.dumps(result.get("piiReport")) if result.get("piiReport") is not None else None, json.dumps(tables),
-                            index_id, doc_id, str(owner))).fetchone()
-    if not row:
-        return None, None
+                            index_id, job.document_id, job.owner)).fetchone()
     before = _document(before)
     return _document(row), before.index if before.index_id else None
 
@@ -129,20 +134,28 @@ def take_index(owner, doc_id: uuid.UUID, index_id: uuid.UUID, instead_of: Option
                             (index_id, doc_id, str(owner), instead_of)).rowcount == 1
 
 
-def fail(owner, doc_id: uuid.UUID, error: str) -> None:
-    """A document that had an index before goes on with it."""
-    with database.transaction(owner) as conn:
-        conn.execute("UPDATE documents SET status = CASE WHEN index_id IS NULL THEN 'failed' ELSE 'ready' END, "
-                     "error = CASE WHEN index_id IS NULL THEN %s END WHERE id = %s AND user_id = %s AND status = 'indexing'",
-                     (str(error or FAILED)[:500], doc_id, str(owner)))
+_ENDED = "UPDATE documents SET status = CASE WHEN index_id IS NULL THEN %s ELSE 'ready' END, error = %s WHERE id = %s AND user_id = %s"
 
 
-def mark_interrupted(owner, before: datetime) -> int:
-    """Jobs that were running when the backend stopped: they will never finish. Only those started before `before`, this
-    process's start, so a job started meanwhile is left alone. A document that had an index before goes on with it."""
+def fail(job: job_queue.Job, error: str) -> bool:
+    """A document that had an index before goes on with it; why it could not be indexed again is kept too. False when the job is
+    not this attempt's any more."""
+    with database.transaction(job.owner) as conn:
+        conn.execute("SELECT 1 FROM documents WHERE id = %s AND user_id = %s FOR UPDATE", (job.document_id, job.owner))
+        if not job_queue.end(conn, job, "failed"):
+            return False
+        conn.execute(_ENDED, ("failed", str(error or FAILED)[:500], job.document_id, job.owner))
+    return True
+
+
+def cancel(owner, doc_id: uuid.UUID) -> bool:
+    """Its user does not want it indexed now. False when there is no waiting or running job: it has just ended, say."""
     with database.transaction(owner) as conn:
-        return conn.execute("UPDATE documents SET status = CASE WHEN index_id IS NULL THEN 'interrupted' ELSE 'ready' END WHERE user_id = %s AND status = 'indexing' AND started_at < %s",
-                            (str(owner), before)).rowcount
+        conn.execute("SELECT 1 FROM documents WHERE id = %s AND user_id = %s FOR UPDATE", (doc_id, str(owner)))
+        if not job_queue.cancel(conn, owner, doc_id):
+            return False
+        conn.execute(_ENDED, ("interrupted", CANCELLED, doc_id, str(owner)))
+    return True
 
 
 def get(owner, document_id) -> Optional[Document]:

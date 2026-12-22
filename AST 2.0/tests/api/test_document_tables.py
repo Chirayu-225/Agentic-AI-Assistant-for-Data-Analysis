@@ -66,9 +66,9 @@ def main():
 
     print("\n== tables that were there before keep their names ==")
     old_url = api.datasets.save(signed.user_id("asha"), b"x,y\n1,2\n", "Table 1 (page 1).csv", "document_table", (1, 2))
-    api.documents.claim(signed.user_id("asha"), "c" * 64, "old report.pdf", True, lambda j: False)
+    _, job = api.documents.claim(signed.user_id("asha"), "c" * 64, "old report.pdf", True, here=True)
     doc = next(d for d in documents.list_all(signed.user_id("asha"))[0] if d.name == "old report.pdf")
-    documents.finish(signed.user_id("asha"), doc.id, {"chunk_count": 1}, [{"title": "Table 1 (page 1)", "page": 1, "url": old_url}], uuid.uuid4())
+    documents.finish(job, {"chunk_count": 1}, [{"title": "Table 1 (page 1)", "page": 1, "url": old_url}], uuid.uuid4())
     got = {g["documentName"]: [t["name"] for t in g["tables"]] for g in listing()["groups"]}
     check("an older table is still named as it was, and is listed under its document", got["old report.pdf"] == ["Table 1 (page 1).csv"], got)
 

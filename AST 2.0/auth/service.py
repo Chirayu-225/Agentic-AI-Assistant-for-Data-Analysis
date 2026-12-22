@@ -61,6 +61,12 @@ def current_user(token: str, path: str) -> User:
     return user
 
 
+def audit_actor(user_id: str) -> str | None:
+    """The random id under which this user is named in the audit entries."""
+    with database.transaction() as conn:
+        return accounts.audit_actor(conn, user_id)
+
+
 def is_user(user_id: str) -> bool:
     with database.transaction() as conn:
         return accounts.exists(conn, user_id)

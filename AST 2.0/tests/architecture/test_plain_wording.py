@@ -23,7 +23,7 @@ import tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 WEB = os.path.normpath(os.path.join(ROOT, "..", "AST NextJS"))
-PACKAGES = ["analysis", "auth", "data_cleaning", "execution", "ingestion", "llm", "rag", "security", "storage"]
+PACKAGES = ["analysis", "auth", "data_cleaning", "execution", "ingestion", "jobs", "llm", "rag", "security", "storage"]
 
 RULES = [
     ("UPPER_SNAKE_CASE name", re.compile(r"\b[A-Z][A-Z0-9]*_[A-Z0-9_]*[A-Z0-9]\b")),

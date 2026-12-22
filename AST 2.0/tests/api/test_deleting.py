@@ -118,7 +118,7 @@ def chain_holds() -> bool:
 def main():
     db = signed.database()
     api = start()
-    from rag import index_jobs, rag_engine
+    from rag import rag_engine
     from storage import cache_layer, documents, local_store, result_store, session_cache
     asha = signed.client(api)
     ben = asha.another("ben")
@@ -267,7 +267,7 @@ def main():
     check("it is deleted, once the running step has ended", delete("documents", job) == {"success": True} and go_on.is_set())
     rag_engine.get_embed_model = fast
     time.sleep(0.5)
-    check("... and the job leaves nothing behind", documents.get(asha.user_id, job) is None and job not in index_jobs._jobs and everywhere(db, "MARKBUSY") == [], everywhere(db, "MARKBUSY"))
+    check("... and the job leaves nothing behind", documents.get(asha.user_id, job) is None and everywhere(db, "MARKBUSY") == [], everywhere(db, "MARKBUSY"))
     check("nothing is still noted for removal, and the chain verifies", noted() == [] and chain_holds(), noted())
 
     print("\n== the user next door ==")

@@ -16,7 +16,7 @@ import uuid
 from tests.support import postgres as pg
 
 FAIL = []
-OWNED = ["datasets", "dataset_versions", "documents", "history", "results", "result_sources", "usage_daily"]
+OWNED = ["datasets", "dataset_versions", "documents", "history", "results", "result_sources", "usage_daily", "jobs"]
 SHA = "a" * 64
 
 
@@ -59,6 +59,7 @@ def fill(u):
         c.execute("INSERT INTO datasets (id, user_id, name, file_sha256, bytes, source, origin_result_id) "
                   "VALUES (%s,%s,'join_result.csv',%s,5,'join',%s)", (i["derived"], u, SHA, i["result"]))
         c.execute("INSERT INTO usage_daily (user_id, day, calls) VALUES (%s, current_date, 3)", (u,))
+        c.execute("INSERT INTO jobs (user_id, kind, document_id) VALUES (%s, 'index_document', %s)", (u, i["document"]))
     return i
 
 
@@ -94,6 +95,11 @@ def row_rules(a, b, mine, theirs, want):
     check("a row cannot point at another user's dataset, with the same error as for one that does not exist",
           refused(lambda: link(theirs["dataset"])) == refused(lambda: link(uuid.uuid4())) == "ForeignKeyViolation")
 
+    def queue(document):
+        with database.transaction(a) as c:
+            c.execute("INSERT INTO jobs (user_id, kind, document_id) VALUES (%s, 'index_document', %s)", (a, document))
+    check("... nor a job at another user's document", refused(lambda: queue(theirs["document"])) == refused(lambda: queue(uuid.uuid4())), (refused(lambda: queue(theirs["document"])), refused(lambda: queue(uuid.uuid4()))))
+
     def path(p):
         with database.transaction(a) as c:
             c.execute("INSERT INTO results (user_id, kind, response, file_path) VALUES (%s,'join','x',%s)", (a, p))
@@ -127,7 +133,9 @@ def rights(db, a):
             # 0005: an indexing job's start and end, and what the finished index holds
             ("documents", "index_id"), ("documents", "started_at"), ("documents", "indexed_at"), ("documents", "word_count"), ("documents", "char_count"), ("documents", "error"),
             # 0008: the calls of all users together
-            ("usage_all", "calls"), ("usage_all", "fallback_calls"), ("usage_all", "fallback_failures")},
+            ("usage_all", "calls"), ("usage_all", "fallback_calls"), ("usage_all", "fallback_failures"),
+            # 0010: how far a job is and how it ended, never whose it is or which attempt
+            *(("jobs", x) for x in ("status", "not_before", "lease_until", "ended_at", "stage", "stage_done", "stage_total"))},
               sorted(updatable))
         check("USAGE on the schema, no CREATE", c.execute("SELECT has_schema_privilege('ast_app', 'public', 'USAGE'), "
                                                           "has_schema_privilege('ast_app', 'public', 'CREATE')").fetchone() == (True, False))
@@ -158,6 +166,8 @@ def rights(db, a):
         "changing the owner of a row": "UPDATE datasets SET user_id = gen_random_uuid()",
         "rewriting a version": "UPDATE dataset_versions SET note = 'x'",
         "rewriting an answer": "UPDATE history SET question = 'x'",
+        "reading the order of everybody's jobs": "SELECT * FROM ast_waiting_jobs()",
+        "giving a job another attempt number": "UPDATE jobs SET attempt = 9",
         "noting a file to remove by hand": "INSERT INTO erasures (path) VALUES ('users/x')",
     }.items():
         check(f"refused: {label}", app(sql) == "InsufficientPrivilege", app(sql))
@@ -194,7 +204,7 @@ def erasing(db, a, b, mine, theirs, want, actors):
     check("a dataset goes with its versions, its answers and the join made from it", erase(a, "ast_erase_dataset(%s)", mine["dataset"]) is True)
     got = counts(a)
     check("... while the document and the dataset made from the join stay", got == {
-        "datasets": 1, "dataset_versions": 0, "documents": 1, "history": 1, "results": 0, "result_sources": 0, "usage_daily": 1}, got)
+        "datasets": 1, "dataset_versions": 0, "documents": 1, "history": 1, "results": 0, "result_sources": 0, "usage_daily": 1, "jobs": 1}, got)
     with database.transaction() as c:
         paths = {r[0] for r in c.execute("SELECT path FROM erasures")}
     check("... and its files are noted for removal", paths == {
@@ -205,7 +215,7 @@ def erasing(db, a, b, mine, theirs, want, actors):
     check("... and the file name is gone from that dataset's audit entries only", left == [None, "orders.csv", "orders.csv"], left)
     check("a single answer, result and document of the other user", erase(b, "ast_erase_history(%s)", theirs["question"])
           and erase(b, "ast_erase_result(%s)", theirs["result"]) and erase(b, "ast_erase_document(%s)", theirs["document"])
-          and counts(b)["history"] == counts(b)["results"] == counts(b)["documents"] == 0 and counts(b)["datasets"] == 2, counts(b))
+          and counts(b)["history"] == counts(b)["results"] == counts(b)["documents"] == counts(b)["jobs"] == 0 and counts(b)["datasets"] == 2, counts(b))
     with database.transaction() as c:
         paths = {r[0] for r in c.execute("SELECT path FROM erasures WHERE starts_with(path, %s)", (f"users/{b}/",))}
     check("... the document's index folder is noted, and the old one of its user", {f"users/{b}/index/{str(theirs['document']).replace('-', '')}", f"users/{b}/chroma"} <= paths, paths)
@@ -229,7 +239,7 @@ def main():
             for u, mail in ((a, "a@example.com"), (b, "b@example.com")):
                 c.execute("INSERT INTO users (id, email) VALUES (%s, %s)", (u, mail))
         mine, theirs = fill(a), fill(b)
-        want = {"datasets": 2, "dataset_versions": 2, "documents": 1, "history": 2, "results": 1, "result_sources": 1, "usage_daily": 1}
+        want = {"datasets": 2, "dataset_versions": 2, "documents": 1, "history": 2, "results": 1, "result_sources": 1, "usage_daily": 1, "jobs": 1}
         row_rules(a, b, mine, theirs, want)
         rights(db, a)
         actors = never_changed(db, a, b, mine, theirs)

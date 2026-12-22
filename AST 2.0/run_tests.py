@@ -1,9 +1,11 @@
 """Run the test scripts under tests/ as modules.   python run_tests.py [name-fragment ...]"""
 import concurrent.futures as cf
+import contextlib
 import os
 import socket
 import subprocess
 import sys
+import threading
 import time
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
@@ -36,7 +38,16 @@ def child_env(base=None):
     return env
 
 
+USE_THE_PORTS = ("tests.jobs.test_start", "tests.web.test_sign_in")      # 8100 and 3100: one after the other
+_ports = threading.Lock()
+
+
 def run(module):
+    with _ports if module in USE_THE_PORTS else contextlib.nullcontext():
+        return run_now(module)
+
+
+def run_now(module):
     t0 = time.time()
     try:
         # Piped output on Windows defaults to cp1252, which cannot print the rupee sign or check

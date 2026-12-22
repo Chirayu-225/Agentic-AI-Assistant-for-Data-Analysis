@@ -67,6 +67,16 @@ One table, no extra program. Several workers take jobs with [`FOR UPDATE SKIP LO
 - A job holds ids and settings, never file contents or a question. An error is stored as the sentence shown to the user.
 - The page shows "2 jobs before yours", the stage and the time, and a Cancel button. Closing the page changes nothing.
 
+As built in S4 (migration 0010, `storage/job_queue.py`, `jobs/`), with these differences:
+- *Fair order*: "the oldest job of a user who has none running" would still let one person's ten documents go first when there is one worker. So users take turns: everybody's first job, then everybody's second; the user served longest ago comes first.
+- Taking a job is one database function with a lock, because the app's role may not see other users' jobs. It also looks after jobs whose worker is gone.
+- A job has no field for settings yet: indexing needs none. The error is kept with the document only.
+- Whether a worker runs is known by a shared lock that it holds. The page says when there is none.
+- A worker that is told to end puts its job back; that is not counted as a crash.
+- A document that is indexed again can be asked about meanwhile, with its earlier index.
+- `python -m start` starts one backend and one worker. Several backends come with S6.
+- *Measured*: the worker takes 0.55 GB before the model is loaded, 1.6 GB with it, and at most 1.9 GB while indexing 500 passages.
+
 ### 3.3 Locks and signals between processes
 
 - **Work lock.** Each process keeps one extra connection. Work on a user or document takes a *shared* PostgreSQL advisory lock for it there; a delete asks for the *exclusive* one and waits up to 20 s, as today. *Measured*: a delete is refused while another process works, and gets the lock 0.01 s after that process was killed. A lock does not stop the process that holds it itself, so the count in `in_use.py` stays for work inside one process.
@@ -275,7 +285,7 @@ Each step is one commit and leaves the app working. Every step also runs the ful
 | **S1** (built) | Shared counters: AI calls of all users, requests a minute, redone charts | 2 processes, 200 calls against a cap of 50: exactly 50. Midnight. Database down: no uncounted call | M, 500 |
 | **S2** (built) | Work locks, stop and forget signals, one finisher | Delete in A while B works, uploads or indexes; B killed; the signal connection cut; nothing of the marker text left | M, 700 |
 | **S3** (built) | Document index in files instead of Chroma, existing ones copied over | The same passages as before on the test documents; stop at each point of the copy; delete leaves no text; 2 processes read and write | L, 900 |
-| **S4** | Job table and worker, for indexing | Each job once with 3 workers; killed worker; late worker cannot save; fair order; A cannot see B's job; cancel | L, 900 |
+| **S4** (built) | Job table and worker, for indexing | Each job once with 3 workers; killed worker; late worker cannot save; fair order; A cannot see B's job; cancel | L, 900 |
 | **S5** | Auto-Analyze and the cleaning agent as jobs | Same results as today; closed page; a crash spends no call twice; limits count for the right person | M, 600 |
 | **S6** | Several backends: start command, start-up that leaves others' work alone | The restart, isolation and deletion tests again with 2 backends and a worker; clean in A, ask in B: the new version is used | M, 400 |
 | **S7** | Locust load test with the fake model | The rules of 3.6; a try to reach a real address fails | M, 500 |

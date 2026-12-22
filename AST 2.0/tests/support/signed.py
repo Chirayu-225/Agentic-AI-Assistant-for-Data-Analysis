@@ -10,6 +10,7 @@ sent as it is, so the tests of those refusals still test them. The product has n
     signed.files(api, lambda url: CSV)           every user has the files the function knows
     signed.reset_limits()                        nobody has asked anything in the last hour
     signed.calls_so_far(calls=5)                 what all users together have used of today's AI calls
+    signed.worker()                              indexing jobs are done, by a thread of this process, until .end()
     signed.document("asha", "n.txt")             the id of an indexed document of hers (recorded only: no index is built)
 """
 from __future__ import annotations
@@ -73,10 +74,24 @@ def document(name: str = "asha", file_name: str = "n.txt") -> str:
     from rag import index_files
     from storage import documents
     owner, index_id = user_id(name), uuid.uuid4()
-    doc, _ = documents.claim(owner, hashlib.sha256(f"{name}/{file_name}".encode()).hexdigest(), file_name, True, lambda job: False)
+    doc, job = documents.claim(owner, hashlib.sha256(f"{name}/{file_name}".encode()).hexdigest(), file_name, True, here=True)
     index_files.write(f"{doc.id.hex}/{index_id.hex}", ["x"], [[1.0]], owner)
-    documents.finish(owner, doc.id, {"chunk_count": 1, "word_count": 1, "char_count": 1}, [], index_id)
+    documents.finish(job, {"chunk_count": 1, "word_count": 1, "char_count": 1}, [], index_id)
     return str(doc.id)
+
+
+def worker():
+    """A worker inside this process, for tests that start an indexing job and follow it. Real ones in processes of their own:
+    tests/support/job_worker.py."""
+    import threading
+    from jobs import worker as app_worker
+    if not os.environ.get("AST_DATABASE_URL"):         # a program started by a test has its database already
+        database()
+    app_worker.LOOK_EVERY_S = 0.02
+    w = app_worker.Worker()
+    atexit.register(w.end)              # before the database goes
+    threading.Thread(target=w._loop, name="test-worker", daemon=True).start()
+    return w
 
 
 class SignedClient(TestClient):

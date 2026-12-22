@@ -37,6 +37,7 @@ ANSWER = "The notice period is 30 days [Passage 1]. A late fee of 45 euros appli
 INSIGHTS = "- The fee is 900 euros a month [Passage 1].\n- Notice takes 30 days [Passage 1]."
 KEY = "gsk_" + "a1B2c3D4" * 5
 TABLE = {"title": "Fees", "page": 1, "row_count": 2, "col_count": 2, "preview": [{"item": "base", "fee": 900}], "csv_bytes": b"item,fee\nbase,900\nlate,45\n"}
+WORKERS = []
 calls = {"model": 0, "embedded": 0, "figures": 0}
 
 
@@ -46,7 +47,7 @@ def check(label, cond, detail=""):
         FAIL.append(label)
 
 
-def start(model_allowed=True, block_embedding=False):
+def start(model_allowed=True, block_embedding=False, worker=True):
     """The API with stand-ins for both models. `block_embedding`: indexing stops at its embedding stage and never goes on."""
     import threading
     with contextlib.redirect_stdout(io.StringIO()):
@@ -85,6 +86,8 @@ def start(model_allowed=True, block_embedding=False):
         calls["figures"] += 1
         return real_figures(*a, **k)
     figure_check.check_figures = figures
+    if worker:
+        WORKERS.append(signed.worker())
     return api
 
 
@@ -98,8 +101,8 @@ def index(who, url, name, again=False, limit=30):
     job = send(who, "/rag/index/start", {"fileUrl": url, "filename": name, "again": again}).json()
     end = time.time() + limit
     while time.time() < end:
-        st = send(who, "/rag/index/status", {"jobId": job["jobId"]}).json()
-        if st.get("status") != "running":
+        st = {"status": "done", "result": job["result"]} if "result" in job else send(who, "/rag/index/status", {"jobId": job["jobId"]}).json()
+        if st.get("status") not in ("waiting", "running"):
             return {**st, "jobId": job["jobId"]}
         time.sleep(0.05)
     return st
@@ -136,18 +139,19 @@ def killed(given: dict) -> None:
 
 def restarted(given: dict) -> None:
     """The backend after the restart: the same database and data folder, nothing in memory."""
-    api = start()
+    api = start(worker=False)
     from storage import documents
     out, job = {}, given["job"]
-    # Asked before the start-up check has run (no lifespan yet): a job this process is not running is interrupted all the same.
+    # Asked before a worker has looked: the job of the process that was killed waits for one.
     early = signed.SignedClient(api.app, tuple(given["who"]["asha"]))
-    out["interrupted at once"] = send(early, "/rag/index/status", {"jobId": job}).json()
-    out["row before the start-up check"] = documents.get(early.user_id, job).status
+    out["asked at once"] = send(early, "/rag/index/status", {"jobId": job}).json()
+    out["row at once"] = documents.get(early.user_id, job).status
+    signed.worker()
     with signed.SignedClient(api.app, tuple(given["who"]["asha"])) as asha, signed.SignedClient(api.app, tuple(given["who"]["ben"])) as ben:
         end = time.time() + 20
         while time.time() < end and documents.get(asha.user_id, job).status == "indexing":
             time.sleep(0.1)
-        out["row after the start-up check"] = documents.get(asha.user_id, job).status
+        out["row after the worker looked"] = documents.get(asha.user_id, job).status
         out["interrupted"] = send(asha, "/rag/index/status", {"jobId": job}).json()
         out["listed"] = send(asha, "/documents").json()
         out["ben listed"] = send(ben, "/documents").json()
@@ -310,16 +314,22 @@ def main():
     print("\n== a stop while indexing, and a restart ==")
     manual = upload(asha, BIG, "manual.txt")
     given = {"who": {"asha": asha.who, "ben": ben.who}, "url": manual, "contract": doc, "out": os.path.join(os.environ["AST_TEST_STATE"], "restarted.json")}
+    mine = WORKERS.pop()            # the other process has one of its own
+    mine.end(), mine._alive.release()
+    time.sleep(0.2)
     process, job = other_process("--killed", given, wait_for_line=True)
     check("(the other backend was indexing)", documents.get(asha.user_id, job).status == "indexing")
     process.kill()
     process.wait(30)
+    with db.connect("ast_owner") as c:          # its lease has run out, and this was the second time
+        c.execute("UPDATE jobs SET lease_until = now() - interval '1 second', crashes = 1 WHERE document_id = %s", (job,))
     after = other_process("--restarted", {**given, "job": job})
     plain = documents.INTERRUPTED
-    check("right after the restart its status is interrupted, in one plain sentence, with a way to index it again",
-          after["interrupted at once"] == {"success": False, "status": "interrupted", "documentId": job, "canIndexAgain": True, "error": plain}, after["interrupted at once"])
-    check("(that was before the start-up check had run)", after["row before the start-up check"] == "indexing", after["row before the start-up check"])
-    check("the start-up check records it as interrupted: nothing stays indexing", after["row after the start-up check"] == "interrupted", after["row after the start-up check"])
+    check("right after the restart it waits, and the page is told that no worker runs", after["asked at once"]["status"] == "waiting" and after["asked at once"]["worker"] is False
+          and after["row at once"] == "indexing", after["asked at once"])
+    check("the worker records it as interrupted, because it was the second time: nothing stays indexing", after["row after the worker looked"] == "interrupted", after["row after the worker looked"])
+    check("... in one plain sentence, with a way to index it again",
+          after["interrupted"] == {"success": False, "status": "interrupted", "documentId": job, "canIndexAgain": True, "error": plain}, after["interrupted"])
     rows = {d["id"]: d for d in after["listed"]["documents"]}
     check("the list after the restart: every document, the interrupted one so marked", rows[job]["status"] == "interrupted" and rows[doc]["status"] == "ready"
           and rows[doc]["passages"] == result["chunk_count"] and len(rows) == 3, rows)
@@ -338,6 +348,7 @@ def main():
           and documents.get(asha.user_id, job).status == "ready", after["indexed again"])
 
     print("\n== indexed again since ==")
+    signed.worker()
     old = send(asha, f"/history/{asked['saved']['id']}").json()
     index(asha, contract, "contract.txt", again=True)
     now = send(asha, f"/history/{asked['saved']['id']}").json()

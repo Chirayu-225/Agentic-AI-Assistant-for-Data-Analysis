@@ -25,6 +25,7 @@ You need:
 | Upload both spreadsheets; ask "total" and "average by" questions about one | Numbers that match a count you make yourself; each answer says how it was computed |
 | Run Auto-Analyze and ask one follow-up | Findings and charts; a follow-up answer |
 | Ask one question across both files on Join Datasets | A result marked BETA |
+| Upload one PDF, close the page at once, and open the PDF from My datasets a little later | It was indexed meanwhile, or shows how far it is |
 | Upload both PDFs and ask two questions | Answers with passage numbers, marked BETA; the figure check names what it found |
 | In B's browser, paste the address of one of A's saved answers | "This saved answer is not available" |
 

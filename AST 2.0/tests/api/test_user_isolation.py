@@ -95,6 +95,7 @@ def main():
         "/multi-table/query": [{"query": "q", "datasets": [{"alias": "a", "fileUrl": own, "filename": "mine.csv"}, {"alias": "b", "fileUrl": u, "filename": "orders.csv"}]} for u in (orders, nobody)],
         "/multi-table/result": [{"resultId": i, "kind": "csv"} for i in (joined["resultId"], "0" * 32)],
         "/rag/index/status": [{"jobId": i} for i in (job, "0" * 32)],
+        "/rag/index/cancel": [{"jobId": i} for i in (job, "0" * 32)],
         "/rag/query": [{"docId": i, "filename": "contract.txt", "query": "the notice period?"} for i in (made["doc_id"], "0" * 16)],
         "/rag/insights": [{"docId": i, "filename": "contract.txt"} for i in (made["doc_id"], "0" * 16)],
     }

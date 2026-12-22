@@ -13,7 +13,7 @@ Ask plain-English questions about a spreadsheet and get numbers you can check. T
 
 | | |
 |---|---|
-| Automated test modules | **149**, all offline (no network, no API key) |
+| Automated test modules | **152**, all offline (no network, no API key) |
 | Eval gate | **56** hand-checked questions over 4 datasets: 56 correct, **0 wrong answers shown as verified** |
 | Adversarial suite | **92** attack checks: query-plan, sandbox, prompt injection, hijacked model, cross-session, resource |
 | Double computation | **10 of 10** injected engine faults caught; no false alarms over **2,500** random plans |
@@ -166,6 +166,8 @@ flowchart LR
     API --> CLN[data_cleaning<br/>rules, agent, checks, audit trail]
     API --> ANA[analysis<br/>shortcuts, query plan, verify, auto-analyze, joins]
     API --> RAG[rag<br/>passage search in files, cited answers]
+    PG -->|waiting jobs| WRK[jobs.worker<br/>indexes documents]
+    WRK --> RAG
     ANA --> EXE[execution<br/>sandbox, limits, codec]
     CLN --> EXE
     ANA --> LLM[llm<br/>Groq, Gemini fallback, breaker, deadline]
@@ -190,6 +192,8 @@ flowchart LR
 | `storage/` | Each user's files, datasets and their versions, caches per user, accounts database |
 | `audit/` | Hash-chained audit log and the change ledger |
 | `auth/` | Accounts, linked sign-ins, sessions and the signed user token |
+| `jobs/` | The worker, a second program that indexes documents from the queue |
+| `start.py` | Starts the backend and one worker together |
 | `erasure/` | Deleting one item or a whole account, what goes with it in words, and finishing after a stop |
 | `evaluation/` | Eval harness, eval gate, cleaning benchmark — measures the rest, imported by nothing |
 | `tests/` | One folder per package, plus `tests/architecture/` |
@@ -269,6 +273,8 @@ Use letters and digits in the `ast_app` password, or percent-encode other charac
 
 ### 3. Run the migrations
 
+*When you update an app that is in use:* stop it first. After migration `0010`, documents that were being indexed or were interrupted are put into the queue, and are indexed when the worker first runs.
+
 *If you used the app when it still kept document indexes in Chroma:* stop the app and make a copy of `AST 2.0\data` first. After migration `0009`, the next start copies each index into files of its own, without computing it again. It compares passages and vectors, and only then removes the old `chroma` folder of that user. Documents can be used meanwhile. If one cannot be copied, the folder stays, the backend log says `[index] document <id>: ...`, and the page offers to index that document again. When the log says *Chroma is not needed any more* (or no `chroma` folder is left under `data\users`), `chromadb` can be taken out of `requirements.txt` and uninstalled. An earlier version of the app cannot read the new files.
 
 
@@ -326,11 +332,28 @@ GITHUB_CLIENT_SECRET=<from GitHub>
 
 ### 6. Start both
 
-Backend, in a PowerShell window in `AST 2.0`:
+Backend and worker together, in a PowerShell window in `AST 2.0`:
 
 ```powershell
-.\astfs\Scripts\python.exe -m uvicorn api:app --reload --port 8000
+.\astfs\Scripts\python.exe -m start
 ```
+
+This starts two programs: the backend on port 8000, and the **worker**, which indexes documents. Ctrl+C ends both. If the worker stops by itself, it is started again. While you change the backend's code, add `--reload`; the worker does not reload, so restart after a change to indexing:
+
+```powershell
+.\astfs\Scripts\python.exe -m start --reload
+```
+
+To run them apart, use one window for each. Without a worker everything works except indexing: documents wait in the queue, and the page says that the program is not running.
+
+```powershell
+.\astfs\Scripts\python.exe -m uvicorn api:app --port 8000
+```
+```powershell
+.\astfs\Scripts\python.exe -m jobs.worker
+```
+
+**Memory.** The worker takes about 0.6 GB at first, 1.6 GB once the model for document search is loaded, and up to 1.9 GB while it indexes (measured with 500 passages; a large PDF may need more). The backend takes about as much, because it needs the same model for questions.
 
 Web app, in a second window in `AST NextJS`:
 
@@ -445,7 +468,7 @@ From the `AST 2.0` folder, in PowerShell (the whole suite takes several minutes)
 .\astfs\Scripts\python.exe run_tests.py
 ```
 
-That runs all 149 test modules, offline. Words after it run only the modules whose name contains them:
+That runs all 152 test modules, offline. Words after it run only the modules whose name contains them:
 
 ```powershell
 .\astfs\Scripts\python.exe run_tests.py storage llm
@@ -480,7 +503,7 @@ npm.cmd run build
 - **Golden test.** `tests/data_cleaning/test_na_policy_golden.py` freezes the cleaned output of every eval file; its hashes are for pandas 3.0.5 (it skips on other versions).
 - **Old data.** `tests/storage/test_clean_old_data.py` runs the clean-up command on a pretend computer and a throwaway database.
 - **Saved answers.** `tests/api/test_history.py` saves every kind of answer, reopens them in a second process whose model must not be asked, makes saving fail, and looks for planted secrets in everything that was stored.
-- **Documents after a restart.** `tests/api/test_documents.py` kills a backend while it indexes, starts a new one, and checks that the job says *interrupted*, that every document is listed and answers from its kept index, and that saved document answers reopen without a model call.
+- **Documents after a restart.** `tests/api/test_documents.py` kills a process while it indexes, starts a new one, and checks that the job waits for a worker and says *interrupted* after the second time, that every document is listed and answers from its kept index, and that saved document answers reopen without a model call.
 - **Datasets after a restart.** `tests/api/test_datasets.py` cleans a dataset, starts a second process with nothing in memory, and compares everything the pages show.
 
 ### Eval gate (release check)
@@ -564,7 +587,7 @@ All routes are `POST` unless noted, take JSON, and require the `X-Service-Secret
 - **The sandbox is a hardened process, not a container or VM.**
 - **`SANDBOX_LOCAL_FAST_MODE` is a developer setting that turns off sandbox isolation**; the headings still say "sandbox" when it is on.
 - **Prompt injection is reduced, not solved**; a model that obeys injected text still cannot get past the validator or the sandbox.
-- **One backend process is assumed.** The daily AI calls, the request limits and the redos of a chart are counted in the database, for all processes together. Deleting stops running work in every process and empties their caches. The document index is in files that several processes can read. The progress of indexing and the breaker state are still per process, so run only one.
+- **One backend process is assumed.** The daily AI calls, the request limits and the redos of a chart are counted in the database, for all processes together. Deleting stops running work in every process and empties their caches. The document index is in files that several processes can read, and indexing jobs are in a queue that any number of workers may share. The start-up checks and the breaker state are still per process, so run only one backend.
 - **A database administrator can still change history**: versions are fixed for the app and for the owner of the tables, but whoever administers PostgreSQL can drop the triggers.
 - **The second provider is a different model**; the eval gate measured the primary model only.
 - **Scanned PDFs** need OCR, which isn't implemented.

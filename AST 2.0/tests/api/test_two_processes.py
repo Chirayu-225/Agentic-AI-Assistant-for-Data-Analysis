@@ -70,12 +70,10 @@ def in_memory(word: str) -> list[str]:
     from analysis import profiler
     from audit import audit_ledger
     from llm import llm_provider
-    from rag import index_jobs
     from storage import cache_layer, result_store, session_cache
     out = []
     for name, kept in {"files": cache_layer.frame_cache._data, "reports": cache_layer.result_cache._data, "tables": session_cache._cache, "joins": result_store._items,
-                       "profiles": profiler._PROFILE_CACHE, "replies": llm_provider._cache, "ledger": audit_ledger._store,
-                       "jobs": {k: j.result for k, j in index_jobs._jobs.items()}}.items():
+                       "profiles": profiler._PROFILE_CACHE, "replies": llm_provider._cache, "ledger": audit_ledger._store}.items():
         def text(v, deep=0):
             if hasattr(v, "to_csv"):
                 return v.to_csv()

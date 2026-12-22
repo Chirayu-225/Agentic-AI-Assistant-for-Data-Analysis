@@ -12,7 +12,7 @@ const plural = (n: number, word: string) => `${n.toLocaleString("en-US")} ${word
 
 const STATUS: Record<StoredDocument["status"], string> = {
   ready: "ready",
-  indexing: "being indexed",
+  indexing: "in the queue or being indexed",
   failed: "indexing failed",
   interrupted: "indexing was interrupted",
 };

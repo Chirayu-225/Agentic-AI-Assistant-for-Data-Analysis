@@ -12,7 +12,6 @@ import type {
   IndexJobStatus,
   IndexStart,
   OpenDocumentResponse,
-  RagIndexResponse,
   RagQueryResponse,
   RagInsightsResponse,
   ExtractedTable,
@@ -35,7 +34,7 @@ type IndexState =
       reused: boolean;
       kept: boolean; // opened from the user's documents: its index and report are the kept ones
     }
-  | { status: "error"; message: string; canIndexAgain: boolean };
+  | { status: "error"; message: string; canIndexAgain: boolean; inQueue?: boolean }; // inQueue: it is still going to be indexed
 
 type ResultState =
   | { kind: "answer"; text?: string; error?: string; question: string; sources?: RagSource[]; fallbackUsed?: boolean; figureCheck?: FigureCheck | null }
@@ -51,13 +50,15 @@ export default function DocumentIntelligenceTab({
 }) {
   const [indexState, setIndexState] = useState<IndexState>({ status: "idle" });
   // How often the user asked to index this very file again. Another file starts from 0.
-  const [retry, setRetry] = useState<{ of: UploadedFile | OpenedDocument; n: number } | null>(null);
+  const [retry, setRetry] = useState<{ of: UploadedFile | OpenedDocument; n: number; look?: boolean } | null>(null); // look: only see how it is going
   const again = retry && retry.of === file ? retry.n : 0;
+  const look = again > 0 && retry?.look === true;
   const [result, setResult] = useState<ResultState>(null);
   const [asking, setAsking] = useState(false);
   const [elapsed, setElapsed] = useState(0); // seconds spent indexing, shown while it runs
 
   const [progress, setProgress] = useState<Progress | null>(null); // the stage the server last reported
+  const [job, setJob] = useState<string | null>(null); // what is being indexed now, so that it can be cancelled
 
   useEffect(() => {
     if (indexState.status !== "indexing") return;
@@ -79,6 +80,7 @@ export default function DocumentIntelligenceTab({
     async function runIndex() {
       setIndexState({ status: "indexing" });
       setProgress(null);
+      setJob(null);
       setResult(null);
 
       try {
@@ -86,16 +88,21 @@ export default function DocumentIntelligenceTab({
           (await fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) })).json();
         // A kept document is opened, not indexed: its index, its report and its tables are the stored ones.
         const kept = file && "documentId" in file && again === 0 ? file : null;
-        let data: RagIndexResponse | null;
-        if (kept) {
-          data = kept.opened ?? ((await post(`/api/documents/${encodeURIComponent(kept.documentId)}/open`, {})) as OpenDocumentResponse);
-        } else {
-          data = await followIndexing({
-            start: () => post("/api/rag/index", { fileUrl: file!.url, filename: file!.filename, again: again > 0 }) as Promise<IndexStart>,
+        const follow = (start: () => Promise<IndexStart>) =>
+          followIndexing({
+            start,
+            onStarted: setJob,
             poll: (jobId) => post("/api/rag/index/status", { jobId }) as Promise<IndexJobStatus>,
             onProgress: setProgress,
             stopped: () => cancelled,
           });
+        let data: Awaited<ReturnType<typeof followIndexing>>;
+        if (kept) {
+          const opened = kept.opened ?? ((await post(`/api/documents/${encodeURIComponent(kept.documentId)}/open`, {})) as OpenDocumentResponse);
+          // Still in the queue or being indexed: shown as it goes on, not refused.
+          data = opened.status === "indexing" ? await follow(async () => ({ success: true, jobId: kept.documentId })) : opened;
+        } else {
+          data = await follow(() => post("/api/rag/index", { fileUrl: file!.url, filename: file!.filename, again: again > 0 && !look }) as Promise<IndexStart>);
         }
         if (cancelled || !data) return;
 
@@ -111,7 +118,7 @@ export default function DocumentIntelligenceTab({
             kept: kept !== null,
           });
         } else {
-          setIndexState({ status: "error", message: data.error ?? "Indexing failed", canIndexAgain: data.canIndexAgain === true });
+          setIndexState({ status: "error", message: data.error ?? "Indexing failed", canIndexAgain: data.canIndexAgain === true || data.inQueue === true, inQueue: data.inQueue });
         }
       } catch (err) {
         if (cancelled) return;
@@ -123,7 +130,13 @@ export default function DocumentIntelligenceTab({
     return () => {
       cancelled = true;
     };
-  }, [file, again]);
+  }, [file, again, look]);
+
+  async function handleCancel() {
+    if (!job) return;
+    // The next answer about the job says that it was cancelled, or that it was finished just before.
+    await fetch("/api/rag/index/cancel", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ jobId: job }) }).catch(() => {});
+  }
 
   async function handleAsk(query: string) {
     if (indexState.status !== "ready") return;
@@ -181,7 +194,7 @@ export default function DocumentIntelligenceTab({
       )}
 
       {indexState.status === "indexing" && (
-        <IndexProgress progress={progress} elapsed={elapsed} />
+        <IndexProgress progress={progress} elapsed={elapsed} onCancel={job ? handleCancel : undefined} />
       )}
       {indexState.status === "ready" && (
         <p className="font-mono text-sm text-accent">
@@ -235,10 +248,10 @@ export default function DocumentIntelligenceTab({
           {indexState.canIndexAgain && file && (
             <button
               type="button"
-              onClick={() => setRetry({ of: file, n: again + 1 })}
+              onClick={() => setRetry({ of: file, n: again + 1, look: indexState.inQueue })}
               className="px-4 py-2 rounded-md border border-accent/60 text-accent font-mono text-sm"
             >
-              Index again
+              {indexState.inQueue ? "Check again" : "Index again"}
             </button>
           )}
         </div>

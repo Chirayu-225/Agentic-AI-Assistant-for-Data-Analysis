@@ -36,7 +36,7 @@ from analysis import profiler
 from audit import audit_ledger, audit_log
 from auth import accounts
 from llm import llm_provider
-from rag import index_files, index_jobs, old_chroma
+from rag import index_files, old_chroma
 from security import rate_limiter
 from storage import cache_layer, database, datasets, documents, in_use, local_store, result_store, saved, session_cache, work_locks
 
@@ -175,7 +175,7 @@ def _delete(owner, rows, document_ids=()) -> bool:
             done = rows(conn)
         if done:
             in_use.gone(document_ids)
-        _forget_everywhere(owner, sorted(before - _results(owner)), [str(i) for i in document_ids] if done else [])
+        _forget_everywhere(owner, sorted(before - _results(owner)))
         if done:
             try:
                 finished = _clear_notes(owner)
@@ -192,12 +192,12 @@ def _results(owner: str) -> set[str]:
         return {r[0].hex for r in conn.execute("SELECT id FROM results WHERE user_id = %s", (owner,)).fetchall()}
 
 
-def _forget_everywhere(owner: str, results=(), document_ids=(), account: bool = False) -> None:
+def _forget_everywhere(owner: str, results=(), account: bool = False) -> None:
     """In this process now, and in the others as soon as they hear it."""
-    signal = {"owner": owner, "results": list(results), "documents": list(document_ids), "account": account}
+    signal = {"owner": owner, "results": list(results), "account": account}
     _forget_signal(signal)
     size = 100                          # a signal may have 8,000 characters
-    for start in range(0, max(len(signal["results"]), len(signal["documents"]), 1), size):
+    for start in range(0, max(len(signal["results"]), 1), size):
         work_locks.send(do="forget", **{k: v[start:start + size] if isinstance(v, list) else v for k, v in signal.items()})
 
 
@@ -211,8 +211,6 @@ def _forget_signal(signal: dict) -> None:
             return
         for gone in signal["results"]:
             result_store.forget(owner, gone)
-        for gone in signal["documents"]:
-            index_jobs.forget(owner, gone)
         _forget(owner)
     forget()
     in_use.after_work(owner, forget)
@@ -225,7 +223,6 @@ def _forget_all() -> None:
         cache.clear()
     profiler._PROFILE_CACHE.clear()
     audit_ledger.store_drop(())
-    index_jobs.forget_finished()
 
 
 work_locks.on_signal("forget", _forget_signal)
@@ -369,7 +366,6 @@ def _stop_work(owner: str, own_requests: int, seconds: float | None = None) -> b
 def _forget_account(owner: str) -> None:
     _forget(owner)
     result_store.forget(owner)
-    index_jobs.forget(owner)
     rate_limiter.limiter.forget(owner)
 
 

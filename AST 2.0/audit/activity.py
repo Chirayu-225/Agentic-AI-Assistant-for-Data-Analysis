@@ -73,6 +73,7 @@ REQUESTS = {
     "/clean/audit/csv": "Downloaded the list of cleaning changes",
     "/rag/index": "Indexed a document",
     "/rag/index/start": "Started indexing a document",
+    "/rag/index/cancel": "Cancelled indexing a document",
     "/rag/query": "Asked a question about a document",
     "/rag/insights": "Asked for the key insights of a document",
 }

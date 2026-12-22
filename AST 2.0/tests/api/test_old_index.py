@@ -290,16 +290,21 @@ def main():
     out = send(w, "/rag/index", again).json()
     rag_engine.embed_chunks = embed
     check("it fails: the user is told, and the document goes on with its earlier index", out["success"] is False and documents.get(w.user_id, doc).index == first.index and answers(w, {name: doc}) == {name: p["answers"][name]}, out)
-    finish, documents.finish = documents.finish, lambda *a, **k: 1 / 0
+    from storage import job_queue
+    from tests.api import test_documents
+    test_documents.WORKERS.pop().end()          # what follows is about a job that nobody does
+    finish, fail = documents.finish, documents.fail
+    documents.finish = documents.fail = lambda *a, **k: 1 / 0
     out = send(w, "/rag/index", again).json()
-    documents.finish = finish
+    documents.finish, documents.fail = finish, fail
     with database.transaction(w.user_id) as c:
-        c.execute("UPDATE documents SET started_at = now() - interval '1 day' WHERE id = %s", (doc,))
+        c.execute("UPDATE jobs SET lease_until = now() - interval '1 second' WHERE document_id = %s AND status = 'running'", (doc,))
+    with db.connect("ast_owner") as c:
+        c.execute("UPDATE jobs SET crashes = 1 WHERE document_id = %s AND status = 'running'", (doc,))
     check("(the record was not switched)", out["success"] is False and documents.get(w.user_id, doc).status == "indexing", out)
     check("a stop before the record is switched: the earlier index answers", answers(w, {name: doc}) == {name: p["answers"][name]})
-    import datetime
-    documents.mark_interrupted(w.user_id, datetime.datetime.now(datetime.timezone.utc))
-    check("... and the next start calls the document ready", documents.get(w.user_id, doc).status == "ready")
+    job_queue.take()
+    check("... and a worker that finds its job given up twice calls the document ready", documents.get(w.user_id, doc).status == "ready")
     out = send(w, "/rag/index", again).json()
     then = documents.get(w.user_id, doc)
     check("it succeeds: new files, and those before are gone", out["success"] and then.index != first.index and index_files.exists(then.index, w.user_id) and not index_files.exists(first.index, w.user_id), out)

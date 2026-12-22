@@ -104,12 +104,15 @@ export interface RagIndexResponse {
 export interface IndexStart {
   success: boolean;
   jobId?: string;
+  result?: RagIndexResponse; // it was indexed before, so there is nothing to wait for
   error?: string;
 }
 
-/** One answer about an indexing job (rag/index_jobs.py). */
+/** One answer about an indexing job (storage/job_queue.py). */
 export interface IndexJobStatus {
-  status?: "running" | "done" | "lost" | "interrupted"; // interrupted: the backend stopped while it ran
+  status?: "waiting" | "running" | "done" | "lost" | "interrupted"; // interrupted: stopped twice while it ran, or cancelled
+  before?: number; // waiting: how many jobs come first
+  worker?: boolean; // waiting: whether anything is working on the queue
   documentId?: string;
   canIndexAgain?: boolean;
   stage?: string;
@@ -447,6 +450,10 @@ export function startIndexing(who: SignedIn, req: RagIndexRequest): Promise<Inde
 
 export function indexStatus(who: SignedIn, req: { jobId: string }): Promise<IndexJobStatus> {
   return callPythonService<IndexJobStatus>(who, "/rag/index/status", req);
+}
+
+export function cancelIndexing(who: SignedIn, req: { jobId: string }): Promise<{ success: boolean; cancelled?: boolean; error?: string }> {
+  return callPythonService(who, "/rag/index/cancel", req);
 }
 
 export function scanPii(who: SignedIn, req: PiiScanRequest): Promise<PiiScanResponse> {

@@ -29,6 +29,11 @@ def exists(conn, user_id) -> bool:
     return conn.execute("SELECT 1 FROM users WHERE id = %s", (user_id,)).fetchone() is not None
 
 
+def audit_actor(conn, user_id) -> Optional[str]:
+    row = conn.execute("SELECT audit_actor FROM users WHERE id = %s", (user_id,)).fetchone()
+    return str(row[0]) if row else None
+
+
 def count_sign_ins(conn, user_id) -> int:
     return conn.execute("SELECT count(*) FROM identities WHERE user_id = %s", (user_id,)).fetchone()[0]
 
