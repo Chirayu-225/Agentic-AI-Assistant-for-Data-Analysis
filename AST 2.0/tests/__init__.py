@@ -4,19 +4,23 @@ the test is run alone or by run_tests.py, and so do the worker processes a test 
 
   * the audit log, call counter, chart counts and the folder with every user's files and indexes all point into a temporary folder
   * the developer's .env is not read: a test must never reach the real database or a real model key through it
+  * every temporary file and folder of the test, and of the programs it starts, is made inside that one folder, and the folder
+    is removed when the test's process has ended, also after a failure or a kill (tests/support/tidy.py)
   * opening anything in the real folders raises PermissionError, and the test fails even if it caught that error
 
-tests/architecture/test_real_data_guard.py proves each of these.
+tests/architecture/test_real_data_guard.py proves each of these, test_no_leftovers.py the one about temporary folders.
 """
 import atexit
 import os
-import shutil
 import sys
 import tempfile
 
+from tests.support import tidy
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+REAL_TEMP = os.environ.setdefault("AST_TEST_REAL_TEMP", tempfile.gettempdir())     # a program started by a test sees another one
 PROTECTED = [os.path.join(ROOT, "logs"), os.path.join(ROOT, "chroma_data"), os.path.join(ROOT, "data"),
-             os.path.join(tempfile.gettempdir(), "ast_uploads")]
+             os.path.join(REAL_TEMP, "ast_uploads")]
 PROTECTED += [p for p in os.environ.get("AST_TEST_ALSO_PROTECT", "").split(os.pathsep) if p]    # for the guard's own test
 _PREFIXES = tuple(os.path.normcase(os.path.abspath(p)) for p in PROTECTED)
 REAL_DATABASES = ("AST_DATABASE_URL", "DATABASE_URL")      # the second one is the store used before there were accounts
@@ -24,6 +28,10 @@ REAL_DATABASES = ("AST_DATABASE_URL", "DATABASE_URL")      # the second one is t
 _owner = "AST_TEST_STATE" not in os.environ        # a worker or a nested test shares the folder of the test that started it
 if _owner:
     STATE = os.environ["AST_TEST_STATE"] = tempfile.mkdtemp(prefix="ast_test_")
+    _tidy = tidy.remove_after_me(STATE)            # kept: its pipe has to stay open as long as this process lives
+    tempfile.tempdir = os.path.join(STATE, "t")
+    os.mkdir(tempfile.tempdir)
+    os.environ.update(TEMP=tempfile.tempdir, TMP=tempfile.tempdir, TMPDIR=tempfile.tempdir)
     os.environ.update(AUDIT_LOG_PATH=os.path.join(STATE, "audit.jsonl"), LLM_USAGE_PATH=os.path.join(STATE, "llm_usage.json"),
                       CHART_REDO_PATH=os.path.join(STATE, "chart_redos.json"), AST_DATA_DIR=os.path.join(STATE, "data"))
     for _name in REAL_DATABASES:
@@ -71,8 +79,6 @@ def _finish():
     if os.path.exists(_REPORT):
         with open(_REPORT, encoding="utf-8") as f:
             touched = f.read().strip()
-    if _owner:
-        shutil.rmtree(STATE, ignore_errors=True)
     if touched:
         print("FAIL - this test touched real data:\n" + touched, flush=True)
         sys.stderr.flush()

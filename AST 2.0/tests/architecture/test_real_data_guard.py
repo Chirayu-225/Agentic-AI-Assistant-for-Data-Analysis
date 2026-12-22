@@ -37,7 +37,7 @@ def main():
     names = ["AUDIT_LOG_PATH", "LLM_USAGE_PATH", "CHART_REDO_PATH", "AST_DATA_DIR"]
     out = run("import os, tempfile\nfrom rag import rag_engine\nfrom audit import audit_log\nfrom llm import llm_provider\n"
               f"paths = [os.environ[n] for n in {names!r}] + [rag_engine.index_dir('0' * 32), audit_log.log_path(), llm_provider._usage_path]\n"
-              "print(all(p.startswith(tests.STATE) and p.startswith(tempfile.gettempdir()) for p in paths))",
+              "print(all(p.startswith(tests.STATE) and p.startswith(tests.REAL_TEMP) for p in paths))",
               AUDIT_LOG_PATH=os.path.join(ROOT, "logs", "audit.jsonl"), AST_DATA_DIR=os.path.join(ROOT, "data"))
     check("every path points into the test's own temporary folder, even when the shell names the real one",
           out[0] == 0 and out[1].strip().endswith("True"), out)

@@ -13,7 +13,7 @@ Ask plain-English questions about a spreadsheet and get numbers you can check. T
 
 | | |
 |---|---|
-| Automated test modules | **141**, all offline (no network, no API key) |
+| Automated test modules | **142**, all offline (no network, no API key) |
 | Eval gate | **56** hand-checked questions over 4 datasets: 56 correct, **0 wrong answers shown as verified** |
 | Adversarial suite | **92** attack checks: query-plan, sandbox, prompt injection, hijacked model, cross-session, resource |
 | Double computation | **10 of 10** injected engine faults caught; no false alarms over **2,500** random plans |
@@ -442,7 +442,7 @@ From the `AST 2.0` folder, in PowerShell (the whole suite takes several minutes)
 .\astfs\Scripts\python.exe run_tests.py
 ```
 
-That runs all 141 test modules, offline. Words after it run only the modules whose name contains them:
+That runs all 142 test modules, offline. Words after it run only the modules whose name contains them:
 
 ```powershell
 .\astfs\Scripts\python.exe run_tests.py storage llm
@@ -469,7 +469,7 @@ npm.cmd run build
 ```
 
 - **Offline by design.** `run_tests.py` removes fallback-provider keys from every test's environment, and `tests/llm/test_offline_suite.py` fails if a test could reach a real provider.
-- **Never on real data.** Importing the `tests` package points the audit log, counters and the folder with every user's files and indexes into a temporary folder, ignores `.env`, and fails any test that opens a real file. `run_tests.py` also compares the real folders before and after.
+- **Never on real data.** Importing the `tests` package points the audit log, counters and the folder with every user's files and indexes into a temporary folder, ignores `.env`, and fails any test that opens a real file. `run_tests.py` also compares the real folders before and after. Everything a test puts in the temporary folder is removed when it has ended, also after a failure or a kill, and the run fails if something is left.
 - **One user, another user.** `tests/api/test_route_coverage.py` fails when a route does not ask who is calling. `tests/api/test_user_isolation.py` sends one user's ids as another user to every route that takes one.
 - **The signed-out page.** `tests/web/test_sign_in_page.py` renders it from the real TypeScript (no server): both buttons, the toggle, every notice, and the claims it may make.
 - **Sign-in, end to end.** `tests/web/test_sign_in.py` builds the web app in a temporary folder and runs it on port 3100 with the backend on 8100, against a local stand-in for Google and GitHub. Both ports must be free.

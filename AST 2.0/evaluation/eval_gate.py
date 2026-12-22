@@ -34,7 +34,6 @@ import argparse
 import json
 import os
 import sys
-import tempfile
 from typing import Callable, Optional
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -130,7 +129,8 @@ def main(argv: Optional[list] = None, live: Optional[Callable] = None) -> int:
     ap.add_argument("--suite", help="only this suite")
     args = ap.parse_args(argv)
     # A replay runs hundreds of sandbox steps: they are not events of the real app, so they stay out of its audit log.
-    os.environ.setdefault("AUDIT_LOG_PATH", os.path.join(tempfile.mkdtemp(prefix="ast_gate_"), "audit.jsonl"))
+    if not os.environ.get("AUDIT_LOG_PATH"):
+        os.environ["AUDIT_LOG_DISABLED"] = "1"
 
     if not os.path.exists(args.config):
         print(f"[gate] no config at {args.config}")

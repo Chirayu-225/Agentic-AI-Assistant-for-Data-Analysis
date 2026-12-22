@@ -73,11 +73,20 @@ def app_is_running():
         return s.connect_ex(("127.0.0.1", 8000)) == 0
 
 
+def leftovers(folder, patience=60):
+    """What the tests left in their temporary folder. Each one's helper removes its folder a moment after the test has ended."""
+    end = time.time() + patience
+    while (names := os.listdir(folder)) and time.time() < end:
+        time.sleep(0.2)
+    return names
+
+
 def main(argv):
     mods = discover(argv)
     before, running = real_data(), app_is_running()
     cluster = None
-    from tests.support import postgres
+    import tempfile
+    from tests.support import postgres      # from here on temporary files go to one folder, for the tests too
     if postgres.available():
         cluster = postgres.Cluster.start()
         os.environ[postgres.SHARED] = str(cluster.port)
@@ -99,6 +108,10 @@ def main(argv):
     elif changed:
         failed.append("real data")
         print("\nFAIL real data changed while the tests ran: " + ", ".join(changed[:5]))
+    left = leftovers(tempfile.gettempdir())
+    if left:
+        failed.append("temporary files")
+        print(f"\nFAIL {len(left)} temporary folder(s) or file(s) were not removed: " + ", ".join(sorted(left)[:5]))
     if skipped:
         print(f"\nNOTICE: {len(skipped)} test module(s) were SKIPPED and prove nothing in this run: " + ", ".join(skipped))
     print(f"\n{sum(ok is True for _, ok, *_ in results)}/{len(results)} passed, {len(skipped)} skipped, {len(failed)} failed")
