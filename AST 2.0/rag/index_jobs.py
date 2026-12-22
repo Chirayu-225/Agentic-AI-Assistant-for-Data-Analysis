@@ -38,8 +38,8 @@ _lock = threading.Lock()
 def start(session_id: str, key: str, work: Callable[[Callable], dict], job_id: Optional[str] = None) -> str:
     with _lock:
         now = _clock()
-        for job_id in [i for i, j in _jobs.items() if j.finished is not None and now - j.finished > KEEP_SECONDS]:
-            del _jobs[job_id]
+        for expired in [i for i, j in _jobs.items() if j.finished is not None and now - j.finished > KEEP_SECONDS]:
+            del _jobs[expired]
         for job in _jobs.values():
             if job.session_id == session_id and job.key == key and job.finished is None:
                 return job.id
@@ -63,6 +63,13 @@ def start(session_id: str, key: str, work: Callable[[Callable], dict], job_id: O
     context = contextvars.copy_context()      # keeps the request id on audit records written by the job
     threading.Thread(target=context.run, args=(run,), name="rag-index-job", daemon=True).start()
     return job.id
+
+
+def forget(session_id: str, job_id: Optional[str] = None) -> None:
+    """Drops one job of this user with its result, or all of them."""
+    with _lock:
+        for found in [i for i, j in _jobs.items() if j.session_id == session_id and job_id in (None, i)]:
+            del _jobs[found]
 
 
 def running(session_id: str, job_id: str) -> bool:

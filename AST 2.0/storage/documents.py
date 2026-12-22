@@ -16,11 +16,11 @@ from __future__ import annotations
 import json
 import os
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from typing import Callable, Optional
 
-from storage import database, local_store
+from storage import database, datasets, local_store
 
 LIST_LIMIT = 500
 INTERRUPTED = "Indexing was interrupted because the app was restarted. Index the document again to use it."
@@ -139,11 +139,39 @@ def get(owner, document_id) -> Optional[Document]:
     return _document(row) if row else None
 
 
-def list_all(owner, search: str = "") -> tuple[list[Document], int]:
+def match_tables(docs: list[Document], tables: list[datasets.Dataset]) -> dict[uuid.UUID, list[datasets.Dataset]]:
+    """Which of the user's `tables` (datasets taken from documents) each document lists, by the document's id. A table that
+    several documents list is under each of them."""
+    by_name = {(local_store.content_id(d.file_sha256), d.name): d for d in tables}
+    by_file: dict[str, list[datasets.Dataset]] = {}
+    for d in tables:
+        by_file.setdefault(local_store.content_id(d.file_sha256), []).append(d)
+    out = {}
+    for doc in docs:
+        members = out[doc.id] = []
+        for t in doc.tables or []:
+            file = (t.get("url") or "")[len(local_store.SCHEME):]
+            found = by_name.get((file, t.get("name") or f"{t.get('title', '')}.csv"))
+            if found is None and len(by_file.get(file, [])) == 1:
+                found = by_file[file][0]           # renamed since
+            if found is not None and found not in members:
+                members.append(found)
+    return out
+
+
+def forget_table(conn, owner, docs: list[Document], tables: list[datasets.Dataset], gone: datasets.Dataset) -> None:
+    """A deleted table is also taken off the lists of the documents it came from, with its first rows. In the caller's transaction."""
+    for doc in docs:
+        kept = [t for t in doc.tables or [] if gone not in match_tables([replace(doc, tables=[t])], tables)[doc.id]]
+        if len(kept) != len(doc.tables or []):
+            conn.execute("UPDATE documents SET tables = %s WHERE id = %s AND user_id = %s", (json.dumps(kept), doc.id, str(owner)))
+
+
+def list_all(owner, search: str = "", limit: Optional[int] = LIST_LIMIT) -> tuple[list[Document], int]:
     """(this user's documents with the newest first, how many match)."""
     where = " FROM documents WHERE user_id = %s AND position(lower(%s) IN lower(name)) > 0"
     values = (str(owner), "".join(c for c in search if c.isprintable()).strip()[:200])
     with database.transaction(owner) as conn:
         total = conn.execute("SELECT count(*)" + where, values).fetchone()[0]
-        rows = conn.execute(f"SELECT {_COLUMNS}" + where + " ORDER BY created_at DESC, id LIMIT %s", (*values, LIST_LIMIT)).fetchall()
+        rows = conn.execute(f"SELECT {_COLUMNS}" + where + " ORDER BY created_at DESC, id LIMIT %s", (*values, limit)).fetchall()
     return [_document(r) for r in rows], total

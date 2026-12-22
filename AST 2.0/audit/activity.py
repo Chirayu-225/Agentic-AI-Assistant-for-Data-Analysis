@@ -55,6 +55,10 @@ SENTENCES = {
     "dataset_renamed": lambda b: "Renamed a dataset",
     "dataset_opened": lambda b: f"Opened a dataset, version {b.get('version') or 1}",
     "document_opened": lambda b: "Opened a document",
+    "dataset_deleted": lambda b: "Deleted a dataset",
+    "document_deleted": lambda b: "Deleted a document",
+    "answer_deleted": lambda b: "Deleted a saved answer",
+    "result_deleted": lambda b: "Deleted a saved report or join result",
 }
 REQUESTS = {
     "/analyze": "Asked a question about a dataset",

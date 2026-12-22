@@ -137,7 +137,7 @@ def main():
     print("\n== the note when saving did not work ==")
     check("one plain sentence, only when there is something to say", words(o["note"]) == "This answer could not be saved, so it will not be in your History." and o["fine"] == o["old"] == "")
     everything = " ".join(words(v) for k in o for v in (o[k] if isinstance(o[k], list) else [o[k]]))
-    check("no Delete button yet, and no names from the code", not re.search(r"delete|cross_checked|not_checked|auto_analyze|follow_up|document_question|document_insights|uuid|null|undefined|NaN|\[object", everything, re.I), everything)
+    check("no Delete button where the page gave none, and no names from the code", not re.search(r"delete|cross_checked|not_checked|auto_analyze|follow_up|document_question|document_insights|uuid|null|undefined|NaN|\[object", everything, re.I), everything)
     print("\n" + ("DONE - all passed" if not FAIL else f"DONE - {len(FAIL)} FAILURE(S): {FAIL}"))
     raise SystemExit(1 if FAIL else 0)
 

@@ -379,6 +379,29 @@ def main():
         b = fresh()
         check("its page and its route do not exist", b.get("/access").status_code == 404 and b.post("/api/access", json={}).status_code == 404)
 
+        print("\n== deleting, through the web app ==")
+        usual, stand.google = stand.google, {"sub": "g-gone", "name": "Dora", "email": "dora@example.com", "email_verified": True}
+        dora = site.browser()
+        dora.sign_in("google")
+        for name in ("one.csv", "two.csv"):
+            dora.post("/api/upload", data=csv + name.encode() + b",1\n", headers={"X-Filename": name})
+        first = dora.get("/api/datasets?search=one").json()["datasets"][0]["id"]
+        address = f"/api/deletion/datasets/{first}"
+        check("the confirmation comes from the backend", dora.get(address).json()["goes"] == ["1 version"], dora.get(address).text)
+        check("somebody else gets nothing for it, and cannot delete it", ben.get(address).json()["success"] is False and ben.send("DELETE", address).json()["success"] is False)
+        check("another site cannot delete it either", dora.send("DELETE", address, origin="https://evil.example").status_code == 403)
+        check("an unknown kind is no route", dora.send("DELETE", f"/api/deletion/users/{first}").status_code == 404)
+        check("she can", dora.send("DELETE", address).json() == {"success": True} and [d["name"] for d in dora.get("/api/datasets").json()["datasets"]] == ["two.csv"])
+        check("the account page has the button", "Delete my data" in words(dora.get("/account")))
+        check("the counts, in words", dora.get("/api/account/delete").json()["goes"][:3] == ["your account", "1 linked sign-in", "1 dataset"], dora.get("/api/account/delete").text)
+        check("another word deletes nothing", dora.post("/api/account/delete", json={"confirm": "yes"}).json()["success"] is False and dora.signed_in)
+        users = totals()[0]
+        r = dora.post("/api/account/delete", json={"confirm": "DELETE"}).json()
+        check("DELETE deletes the account and signs the browser out", r == {"success": True, "message": "account-deleted"} and dora.cookie in (None, "") and not dora.signed_in and totals()[0] == users - 1, r)
+        check("the sign-in page says it", "Your account and everything in it have been deleted." in words(dora.get("/signin?message=account-deleted")))
+        stand.google = usual
+        check("nobody else's session ended", ben.signed_in)
+
         print("\n== the database is down ==")
         with db.connect(pg.ADMIN, autocommit=True) as c, pg.Database(db.port, "postgres").connect(pg.ADMIN, autocommit=True) as admin:
             c.close()

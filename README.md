@@ -76,7 +76,7 @@ The system was designed hazard-first: name what must never happen, state the rul
 | H1 | A wrong number is shown as verified | Typed query plans, double computation, the eval gate, a dropped-condition guard | `tests/analysis/test_plan_verify.py`, `python -m evaluation.eval_gate` |
 | H2 | One user's data reaches another | Every route needs a signed-in user; files, document indexes, caches, jobs and results are looked up among that user's own only, so somebody else's id gets the same answer as one that never existed | `tests/api/test_user_isolation.py`, `tests/api/test_route_coverage.py`, Part 4 of the adversarial suite, `tests/storage/test_versions.py` |
 | H3 | Generated code reaches secrets or the host | Hardened sandbox: AST checks, allowlist proxies, reduced environment, OS memory cap, pickle-free result channel | `tests/execution/`, sandbox cases S01–S18 |
-| H4 | Data is changed without a record | Every cleaning step writes a new version; a version is never changed, only deleted by its owner, and a file that was altered on disk is noticed by its SHA-256 and not used | `tests/storage/test_versions.py`, `tests/api/test_datasets.py` |
+| H4 | Data is changed without a record | Every cleaning step writes a new version; a version is never changed, only deleted by its owner, and a file that was altered on disk is noticed by its SHA-256 and not used | `tests/storage/test_versions.py`, `tests/api/test_datasets.py`, `tests/api/test_deleting.py` |
 | H5 | A user or a failing provider exhausts the service | Upload and rate limits, a circuit breaker per model provider, Groq-to-Gemini failover, one deadline per request | Part 5 of the adversarial suite, `tests/llm/test_resilience.py` |
 
 ### How an answer is produced
@@ -148,9 +148,11 @@ Every calculated spreadsheet answer has a **"How this was computed"** panel with
 - **Tamper-evident audit log** in Postgres: entries chained with SHA-256 under one database lock, so several processes can write. It stores no request bodies, prompts or data values, and names a user only by a random id. File names and error texts are kept apart from the chain and can be erased without breaking it. `python -m audit.verify` checks the chain. Each user sees their own entries in plain words under *My activity*.
 - **Rate limits** per user (and per address for requests without one), upload size caps, and a daily model-call budget.
 - **Sign-in with Google or GitHub** (required). The same verified email on both is one account; an unverified one is refused. The cookie is encrypted and holds two random ids. A session ends after 7 days without use, after 30 days in any case, or at sign-out, in the database and not only in the browser. Every request that can change something must come from the app's own pages. The web app signs a token that names the user for every single backend call; the backend checks it on every route.
-- **Each user's data apart**: uploads, imports and join results go to `AST 2.0/data/users/<user id>/uploads/` and document indexes to `.../chroma/`. Nothing expires. Two people with the same file have two copies.
+- **Each user's data apart**: uploads, imports and join results go to `AST 2.0/data/users/<user id>/uploads/` and document indexes to `.../chroma/`. Nothing expires; it stays until its owner deletes it. Two people with the same file have two copies.
 - **My datasets**: every uploaded or imported table is listed with its source, rows, versions and date, and opens again without an upload. Each change that cleaning makes (the Data Quality Agent, a fill, a divide by 1000, removed repeats) is saved as a new version, never changed, and deleted only by its owner. Questions, Auto-Analyze, joins, the profile and the audit trail all use the current version, also after a restart. Every spreadsheet answer names the version it was computed from.
 - **History**: answers, follow-ups, answers about documents, Auto-Analyze reports and join results are saved as they were shown, with the dataset version or the document's index they were computed from, and open again without a model call. A saved answer keeps its status: cross-checked only if it was, BETA for joins and documents. When the data has changed or the document was indexed again since, the page says so and offers to ask again. Keys, tokens and passwords are taken out before saving. If saving fails, the answer is still shown, with a note.
+- **Deleting**: every dataset, document, saved answer, report and join result has a Delete button. The confirmation first lists what goes with it and what stays. Files go too: an upload once nothing else uses it, and a document's text, by building the user's index folder again from the documents that are left. *Delete my data* on the Account page removes the account with everything in it. If the app is stopped halfway, the next start finishes the deletion. What was done stays in the audit log without names, file names or contents, and its chain still verifies.
+- **What deleting cannot reach**: text that was already sent to the AI provider, your own backups of the computer or the database, files you downloaded, and places on the disk that were freed but not yet written over.
 - **Resilience**: a circuit breaker per provider (opens after 3 failures in a row, 60 s cooldown, one trial call), automatic failover from Groq to Gemini, and one time budget per request that caps every model call (120 s; 180 s for the cleaning agent, 300 s for Auto-Analyze). The Groq client's own retries are off; at most two retries on a short outage are ours, and none starts that could not finish inside the request's time. The backup call gets one short retry on a 502/503/504 or a 429 that asks for a brief wait, never more. When both fail, every feature shows one plain sentence that names the real cause for each provider (a used-up daily quota, a per-minute limit, a busy model) and never raw HTTP text. Every model-backed endpoint marks an answer from the second provider with `llmFallbackUsed`, and the web app shows "Answered by the backup model, so this may be slower or less detailed". Backup calls count against the daily cap like any other.
 
 ---
@@ -188,6 +190,7 @@ flowchart LR
 | `storage/` | Each user's files, datasets and their versions, caches per user, accounts database |
 | `audit/` | Hash-chained audit log and the change ledger |
 | `auth/` | Accounts, linked sign-ins, sessions and the signed user token |
+| `erasure/` | Deleting one item or a whole account, what goes with it in words, and finishing after a stop |
 | `evaluation/` | Eval harness, eval gate, cleaning benchmark — measures the rest, imported by nothing |
 | `tests/` | One folder per package, plus `tests/architecture/` |
 
@@ -342,6 +345,8 @@ All routes are `POST` unless noted, take JSON, and require the `X-Service-Secret
 | `GET /datasets`, `GET` and `PATCH /datasets/{id}`, `/datasets/{id}/open` | My datasets: list and search, one with its versions, rename, open without an upload |
 | `GET /history`, `GET /history/{id}`, `GET /results`, `GET /results/{id}` | Saved answers: list with filter, search and pages, and one as it was shown |
 | `GET /documents`, `GET /documents/{id}`, `POST /documents/{id}/open` | The user's documents: list with search, one with its kept report and tables, and opening its index without indexing again |
+| `DELETE /datasets/{id}`, `/documents/{id}`, `/history/{id}`, `/results/{id}` | Delete one item for good; `GET .../deletion` says first what goes with it and what stays |
+| `GET /me/deletion`, `POST /me/delete` | What the account holds, counted; delete the account with everything in it |
 | `/analyze` | Answer a question (shortcut → plan → Python fallback) |
 | `/auto-analyze`, `/auto-analyze/follow-up` | Verified findings and charts; grounded follow-ups |
 | `/clean`, `/clean/agent`, `/clean/fill`, `/clean/scale` | Rule cleaning, AI cleaning, exact fills, scale review |
@@ -364,7 +369,7 @@ All routes are `POST` unless noted, take JSON, and require the `X-Service-Secret
 - **The Python fallback can answer a question the data can't support.** Asked for a "profit margin" on data with no cost column, it may invent a definition. Such answers are never labelled cross-checked, but they are not refused either.
 - **The test set is the tuning set.** 56 of 56 shows the fixes hold on those questions; it is not an accuracy estimate for new questions.
 - **36% of gate answers are unverified** (Python route or shortcut): correct on this set, but without a second computation.
-- **Nothing can be deleted in the app yet.** Being changed step by step: `docs/design/login-persistence.md`.
+- **Deleting has limits**: see "What deleting cannot reach" above. A file that another program holds open is removed as soon as it is closed.
 - **Taking secrets out of saved answers goes by shape** (known key formats, `password=...`, addresses with a login). A secret that looks like an ordinary word is saved as typed. The whole table of a join is your own data and is not searched.
 - **The sandbox is a hardened process, not a container or VM.**
 - **`SANDBOX_LOCAL_FAST_MODE` is a developer setting that turns off sandbox isolation**; the headings still say "sandbox" when it is on.

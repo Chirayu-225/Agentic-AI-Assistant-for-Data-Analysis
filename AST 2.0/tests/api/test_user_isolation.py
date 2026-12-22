@@ -137,9 +137,12 @@ def main():
     ask = lambda who, method, path, body=None: (rate_limiter.limiter.reset(), who.request(method, path, headers=H, **({"json": body} if body is not None else {})))[1]
     named = {("GET", "/datasets/{dataset_id}"): None, ("PATCH", "/datasets/{dataset_id}"): {"name": "mine now.csv"}, ("POST", "/datasets/{dataset_id}/open"): {},
              ("GET", "/history/{item_id}"): None, ("GET", "/results/{item_id}"): None,
-             ("GET", "/documents/{document_id}"): None, ("POST", "/documents/{document_id}/open"): {}}
+             ("GET", "/documents/{document_id}"): None, ("POST", "/documents/{document_id}/open"): {},
+             **{(m, p): None for p in ("/datasets/{dataset_id}", "/documents/{document_id}", "/history/{item_id}", "/results/{item_id}")
+                for m, p in (("GET", p + "/deletion"), ("DELETE", p))}}
     his_id = {"/history/{item_id}": ids["answer"], "/results/{item_id}": ids["result"], "/documents/{document_id}": made["doc_id"],
               "/documents/{document_id}/open": made["doc_id"]}
+    his_id.update({p + "/deletion": i for p, i in his_id.items() if not p.endswith("/open")})
     in_path = {(m, r.path) for r in api.app.routes if "{" in r.path for m in r.methods - {"HEAD"}}
     check("the list here has every route with an id in its address", in_path == set(named), in_path ^ set(named))
     before = ben.get("/datasets", headers=H).json()
@@ -152,9 +155,9 @@ def main():
             check(f"{method} {path}: nothing of Ben's is opened ({wanted[:8]})", not [p for p in opened if ben.user_id in p], opened)
         check(f"{method} {path}: Ben's id, one that never existed and no id at all get the same answer",
               answers[0] == answers[1] == answers[2] and b'"success":false' in answers[0][1], answers)
-        if method != "PATCH":
+        if method not in ("PATCH", "DELETE"):       # that he can delete his own: test_deleting.py
             check(f"{method} {path}: Ben himself gets an answer", ask(ben, method, path.format(dataset_id=ids["orders.csv"], item_id=his_id.get(path), document_id=his_id.get(path)), body).json()["success"] is True)
-    check("... and nothing of his was renamed", ben.get("/datasets", headers=H).json() == before)
+    check("... and nothing of his was renamed or deleted", ben.get("/datasets", headers=H).json() == before)
     listed = asha.get("/datasets", headers=H)
     check("Asha's list has only her own", [d["name"] for d in listed.json()["datasets"]] == ["mine.csv"] and listed.json()["total"] == 1, listed.text)
     check("... searching for Ben's file by name too", asha.get("/datasets?search=orders", headers=H).json() == {"success": True, "datasets": [], "total": 0, "groups": []})

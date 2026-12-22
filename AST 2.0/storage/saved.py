@@ -27,7 +27,7 @@ from typing import Callable, Optional
 
 import pandas as pd
 
-from storage import database, local_store, versions
+from storage import database, in_use, local_store, versions
 
 ANSWERS = ("question", "follow_up")
 DOCUMENT_ANSWERS = ("document_question", "document_insights")
@@ -100,16 +100,23 @@ def save_document_answer(owner, kind: str, document_id: uuid.UUID, indexed_at: O
 
 
 def save_result(owner, result_id: uuid.UUID, kind: str, title: str, body: str, sources: list[Source], table: Optional[pd.DataFrame] = None) -> None:
+    import psycopg
     head, path = marks(kind, json.loads(body)), None
+    in_use.refuse_if_stopped(owner)
     if table is not None:
         head["sha256"] = versions.store_table(folder(owner), result_id, table)
         path = f"users/{uuid.UUID(str(owner))}/results/{result_id}{versions.ENDING}"
-    with database.transaction(owner) as conn:
-        conn.execute("INSERT INTO results (id, user_id, kind, title, response, file_path) VALUES (%s, %s, %s, %s, %s, %s)",
-                     (result_id, str(owner), kind, title[:300], _pack(head, body), path))
-        for s in {s.dataset_id: s for s in sources}.values():
-            conn.execute("INSERT INTO result_sources (result_id, dataset_id, version_id, user_id) VALUES (%s, %s, %s, %s)",
-                         (result_id, s.dataset_id, s.version_id, str(owner)))
+    try:
+        with database.transaction(owner) as conn:
+            conn.execute("INSERT INTO results (id, user_id, kind, title, response, file_path) VALUES (%s, %s, %s, %s, %s, %s)",
+                         (result_id, str(owner), kind, title[:300], _pack(head, body), path))
+            for s in {s.dataset_id: s for s in sources}.values():
+                conn.execute("INSERT INTO result_sources (result_id, dataset_id, version_id, user_id) VALUES (%s, %s, %s, %s)",
+                             (result_id, s.dataset_id, s.version_id, str(owner)))
+    except psycopg.errors.ForeignKeyViolation:          # one of its datasets was deleted meanwhile: so is what was made from it
+        if path:
+            os.remove(os.path.join(folder(owner), os.path.basename(path)))
+        raise
 
 
 def change_report(owner, report_id: str, source: Source, change: Callable[[dict, dict], Optional[str]]) -> bool:
@@ -132,6 +139,20 @@ def change_report(owner, report_id: str, source: Source, change: Callable[[dict,
         conn.execute("UPDATE results SET response = %s, redo_counts = %s WHERE id = %s AND user_id = %s",
                      (_pack(marks(REPORT, json.loads(text)), text), json.dumps(redos), wanted, str(owner)))
         return True
+
+
+def remove_from_report(conn, owner, body: dict, question: str) -> None:
+    """A deleted follow-up is also taken out of the report it was added to. In the caller's transaction."""
+    wanted = _uuid(body.get("reportId"))
+    row = wanted and conn.execute("SELECT response FROM results WHERE id = %s AND user_id = %s AND kind = %s FOR UPDATE", (wanted, str(owner), REPORT)).fetchone()
+    if not row:
+        return
+    report = _body(row[0])
+    pairs = report.get("followUps") or []
+    at = next((i for i, p in enumerate(pairs) if p.get("answer") == body.get("answer") and str(p.get("question"))[:4000] == question), None)
+    if at is not None:
+        text = json.dumps({**report, "followUps": pairs[:at] + pairs[at + 1:]}, ensure_ascii=False)
+        conn.execute("UPDATE results SET response = %s WHERE id = %s AND user_id = %s", (_pack(marks(REPORT, json.loads(text)), text), wanted, str(owner)))
 
 
 # ── reading ──────────────────────────────────────────────────────────────────

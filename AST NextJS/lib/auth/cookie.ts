@@ -6,7 +6,8 @@
  * Runs in middleware too, so it uses no Node-only code.
  */
 import { decode } from "next-auth/jwt";
-import type { AuthSettings } from "@/lib/auth/config";
+import { NextResponse } from "next/server";
+import { authSettings, type AuthSettings } from "@/lib/auth/config";
 import type { SessionClaim } from "@/lib/auth/backend";
 
 export const COOKIE_SECONDS = 30 * 24 * 60 * 60;
@@ -18,6 +19,17 @@ export function sessionCookie(settings: Pick<AuthSettings, "appOrigin">) {
     name: `${secure ? "__Secure-" : ""}next-auth.session-token`,
     options: { httpOnly: true, sameSite: "lax" as const, path: "/", secure },
   };
+}
+
+/** The answer to a browser that is now signed out: its cookie is taken away. `message` is a key of lib/auth/messages.ts. */
+export function signedOutResponse(message: string): NextResponse {
+  const response = NextResponse.json({ success: true, message });
+  const settings = authSettings();
+  if (settings) {
+    const { name, options } = sessionCookie(settings);
+    response.cookies.set(name, "", { ...options, maxAge: 0 });
+  }
+  return response;
 }
 
 /** What the cookie says, or null when it is missing, altered, expired or from another key. */

@@ -63,7 +63,7 @@ def current_user(token: str, path: str) -> User:
 
 def is_user(user_id: str) -> bool:
     with database.transaction() as conn:
-        return conn.execute("SELECT 1 FROM users WHERE id = %s", (user_id,)).fetchone() is not None
+        return accounts.exists(conn, user_id)
 
 
 def read_sign_in(token: str, path: str, body: bytes) -> SignInRequest:

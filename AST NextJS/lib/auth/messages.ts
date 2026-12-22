@@ -19,6 +19,8 @@ const PLAIN: Record<string, string> = {
   "signed-out-here":
     "You have signed out in this browser. Saved data could not be reached, so the session itself ends after 7 days without use.",
   "signed-out-everywhere": "You have signed out on every device.",
+  "account-deleted": "Your account and everything in it have been deleted.",
+  "account-deleted-soon": "Your account has been deleted. A few of its files are still in use and will be removed shortly.",
   "two-accounts": "These email addresses belong to two different accounts here. Sign in the way you did before.",
   "being-deleted": "This account is being deleted. Please try again in a moment.",
   "no-verified-email-github":
@@ -28,7 +30,7 @@ const PLAIN: Record<string, string> = {
     "The main email address of your GitHub account is not verified. Verify it in GitHub's email settings, then sign in again.",
 };
 
-const GOOD_NEWS = new Set(["signed-out", "signed-out-everywhere"]);
+const GOOD_NEWS = new Set(["signed-out", "signed-out-everywhere", "account-deleted", "account-deleted-soon"]);
 const has = (key: string) => Object.prototype.hasOwnProperty.call(PLAIN, key);
 
 export interface SignInMessage {

@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
+import DeleteDialog, { DeleteButton } from "@/components/DeleteDialog";
 import { useOpenFile } from "@/components/OpenFile";
 import { plainError } from "@/lib/plainError";
 import type { DocumentListResponse, OpenDocumentResponse, StoredDocument } from "@/lib/pythonClient";
@@ -27,23 +28,25 @@ export function DocumentRows({
   documents,
   opening,
   onOpen,
+  onDelete,
 }: {
   documents: StoredDocument[];
   opening: string | null;
   onOpen: (d: StoredDocument) => void;
+  onDelete?: (d: StoredDocument) => void;
 }) {
   return (
     <ul className="border border-border rounded-lg bg-panel divide-y divide-border">
       {documents.map((d) => (
         <li key={d.id} className="flex flex-wrap items-center gap-x-6 gap-y-2 px-5 py-4">
-          <div className="min-w-0 flex-1 basis-64">
+          <div className="min-w-0 flex-1 basis-48">
             <p className="font-mono text-base text-text truncate" title={d.name}>
               {d.name}
             </p>
             <p className={`font-mono text-[13px] mt-1 ${d.status === "ready" ? "text-muted" : "text-warn"}`}>{STATUS[d.status] ?? "not ready"}</p>
           </div>
           <p className="font-mono text-sm text-muted w-32">{d.passages === null ? "no passages yet" : plural(d.passages, "passage")}</p>
-          <p className="font-mono text-sm text-muted w-52">{personalData(d.personalData)}</p>
+          <p className="font-mono text-sm text-muted w-48">{personalData(d.personalData)}</p>
           <p className="font-mono text-sm text-muted w-28">
             <time dateTime={d.createdAt}>{day.format(new Date(d.createdAt))}</time>
           </p>
@@ -57,6 +60,7 @@ export function DocumentRows({
           >
             {opening === d.id ? "Opening..." : "Open"}
           </button>
+          {onDelete && <DeleteButton name={d.name} disabled={opening !== null} onClick={() => onDelete(d)} />}
         </li>
       ))}
     </ul>
@@ -76,12 +80,15 @@ export function NoDocuments({ search }: { search: string }) {
 }
 
 /** The "// DOCUMENTS" part of My datasets. Opening one uses its kept index: nothing is indexed or scanned again. */
-export default function DocumentList({ search }: { search: string }) {
+export default function DocumentList({ search, onDeleted }: { search: string; onDeleted: () => void }) {
   const router = useRouter();
   const { open } = useOpenFile();
   const [shown, setShown] = useState<{ search: string; data: DocumentListResponse } | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [opening, setOpening] = useState<string | null>(null);
+
+  const [deleting, setDeleting] = useState<StoredDocument | null>(null);
+  const [round, setRound] = useState(0); // counts up when one was deleted: the list is read again
 
   useEffect(() => {
     let stale = false;
@@ -104,7 +111,7 @@ export default function DocumentList({ search }: { search: string }) {
       stale = true;
       clearTimeout(timer);
     };
-  }, [search]);
+  }, [search, round]);
 
   async function handleOpen(d: StoredDocument) {
     setOpening(d.id);
@@ -133,8 +140,19 @@ export default function DocumentList({ search }: { search: string }) {
         </p>
       )}
       {!shown && !problem && <p className="font-mono text-base text-accent animate-pulse">▸ Loading your documents...</p>}
-      {shown && (list.length > 0 ? <DocumentRows documents={list} opening={opening} onOpen={handleOpen} /> : <NoDocuments search={shown.search} />)}
+      {shown && (list.length > 0 ? <DocumentRows documents={list} opening={opening} onOpen={handleOpen} onDelete={setDeleting} /> : <NoDocuments search={shown.search} />)}
       {more > 0 && <p className="font-mono text-sm text-muted">{plural(more, "more document")}. Search by name to find them.</p>}
+      {deleting && (
+        <DeleteDialog
+          item={{ kind: "documents", id: deleting.id, name: deleting.name }}
+          onClose={() => setDeleting(null)}
+          onDeleted={() => {
+            setDeleting(null);
+            setRound((n) => n + 1);
+            onDeleted(); // the tables taken from it are gone too
+          }}
+        />
+      )}
     </section>
   );
 }

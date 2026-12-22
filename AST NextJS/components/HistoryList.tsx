@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
+import DeleteDialog, { DeleteButton } from "@/components/DeleteDialog";
 import { HISTORY_TABS, type HistoryTab } from "@/lib/historyTabs";
 import { plainError } from "@/lib/plainError";
 import type { HistoryListResponse, SavedItemRow } from "@/lib/pythonClient";
@@ -30,7 +31,7 @@ export function StatusLabel({ item }: { item: SavedItemRow }) {
   return <span className={`${small} text-muted`}>{item.status === "not_answered" ? "not answered" : "not cross-checked"}</span>;
 }
 
-export function HistoryRows({ items }: { items: SavedItemRow[] }) {
+export function HistoryRows({ items, onDelete }: { items: SavedItemRow[]; onDelete?: (s: SavedItemRow) => void }) {
   return (
     <ul className="border border-border rounded-lg bg-panel divide-y divide-border">
       {items.map((s) => (
@@ -57,6 +58,7 @@ export function HistoryRows({ items }: { items: SavedItemRow[] }) {
           >
             Open
           </Link>
+          {onDelete && <DeleteButton name={s.title} onClick={() => onDelete(s)} />}
         </li>
       ))}
     </ul>
@@ -87,6 +89,9 @@ export default function HistoryList({ firstTab, firstSearch }: { firstTab: Histo
   const [shown, setShown] = useState<{ tab: HistoryTab; search: string; data: HistoryListResponse } | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
 
+  const [deleting, setDeleting] = useState<SavedItemRow | null>(null);
+  const [round, setRound] = useState(0); // counts up when one was deleted: the list is read again
+
   useEffect(() => {
     let stale = false;
     const search = typed.trim();
@@ -112,7 +117,7 @@ export default function HistoryList({ firstTab, firstSearch }: { firstTab: Histo
       stale = true;
       clearTimeout(timer);
     };
-  }, [tab, typed, page]);
+  }, [tab, typed, page, round]);
 
   const items = shown?.data.items ?? [];
   const pages = shown?.data.pages ?? 1;
@@ -158,7 +163,7 @@ export default function HistoryList({ firstTab, firstSearch }: { firstTab: Histo
         </p>
       )}
       {!shown && !problem && <p className="font-mono text-base text-accent animate-pulse">▸ Loading your history...</p>}
-      {shown && (items.length > 0 ? <HistoryRows items={items} /> : <NothingSaved tab={shown.tab} search={shown.search} />)}
+      {shown && (items.length > 0 ? <HistoryRows items={items} onDelete={setDeleting} /> : <NothingSaved tab={shown.tab} search={shown.search} />)}
       {pages > 1 && (
         <div className="flex items-center gap-4">
           <button type="button" className={step} disabled={page <= 1} onClick={() => setPage(page - 1)}>
@@ -171,6 +176,17 @@ export default function HistoryList({ firstTab, firstSearch }: { firstTab: Histo
             Older
           </button>
         </div>
+      )}
+      {deleting && (
+        <DeleteDialog
+          item={{ kind: deleting.type === "answer" ? "history" : "results", id: deleting.id, name: deleting.title }}
+          onClose={() => setDeleting(null)}
+          onDeleted={() => {
+            setDeleting(null);
+            if (items.length === 1 && page > 1) setPage(page - 1); // it was the last one on this page
+            setRound((n) => n + 1);
+          }}
+        />
       )}
     </div>
   );

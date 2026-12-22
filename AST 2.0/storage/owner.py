@@ -12,6 +12,8 @@ from __future__ import annotations
 import contextlib
 import contextvars
 
+from storage import in_use
+
 _owner: contextvars.ContextVar[str] = contextvars.ContextVar("ast_owner", default="")
 
 
@@ -21,8 +23,8 @@ def set_owner(owner) -> None:
 
 
 def current() -> str:
-    """The user id, or "" when nobody is set: then do not cache."""
-    return _owner.get()
+    """The user id, or "" when nobody is set or the user is being deleted: then do not cache."""
+    return "" if in_use.is_stopped(_owner.get()) else _owner.get()
 
 
 @contextlib.contextmanager

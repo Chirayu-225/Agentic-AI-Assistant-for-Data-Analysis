@@ -15,6 +15,8 @@ from typing import Optional
 
 import pandas as pd
 
+from storage import in_use
+
 TTL_SECONDS = 30 * 60
 MAX_BYTES = 256 * 1024 * 1024
 
@@ -33,7 +35,7 @@ def _drop_old(now: float) -> None:
 def put(session_id: str, df: pd.DataFrame) -> Optional[str]:
     """Keeps the table and returns its id, or None when it is too large to keep."""
     size = int(df.memory_usage(index=True, deep=True).sum())
-    if size > MAX_BYTES // 2:
+    if size > MAX_BYTES // 2 or in_use.is_stopped(session_id):
         return None
     result_id = uuid.uuid4().hex
     with _lock:
@@ -47,6 +49,13 @@ def get(session_id: str, result_id: str) -> Optional[pd.DataFrame]:
         _drop_old(_clock())
         hit = _items.get((session_id, result_id))
         return hit[0] if hit else None
+
+
+def forget(session_id: str, result_id: Optional[str] = None) -> None:
+    """Drops one table of this user, or all of them."""
+    with _lock:
+        for key in [k for k in _items if k[0] == session_id and result_id in (None, k[1])]:
+            del _items[key]
 
 
 def clear() -> None:

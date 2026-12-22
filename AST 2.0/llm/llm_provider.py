@@ -694,7 +694,7 @@ def _call(prompt: str, temperature: float, model: str, max_tokens: int = 2048) -
 
 _CACHE_TTL_SECONDS = 3600
 _CACHE_MAX_ENTRIES = 512
-_cache: "OrderedDict[str, tuple[float, str]]" = OrderedDict()
+_cache: "OrderedDict[tuple[str, str], tuple[float, str]]" = OrderedDict()       # (user, hash of the call): the answer
 _cache_lock = threading.Lock()
 
 
@@ -706,6 +706,13 @@ def _cache_key(model: str, prompt: str, temperature: float, session_id: str, max
     return h.hexdigest()
 
 
+def forget(session_id: str) -> None:
+    """Drops the kept answers of this user."""
+    with _cache_lock:
+        for key in [k for k in _cache if k[0] == session_id]:
+            del _cache[key]
+
+
 def cached_llm_call(model: str, prompt_text: str, temperature: float, session_id: str = "",
                     max_tokens: int = 2048) -> str:
     """Identical (model, prompt, temperature, session_id) returns the cached
@@ -714,7 +721,7 @@ def cached_llm_call(model: str, prompt_text: str, temperature: float, session_id
     other's generated code. Set CACHE_ENABLED=0 to bypass."""
     if os.environ.get("CACHE_ENABLED", "1") == "0" or not session_id:      # no user: nothing is shared
         return _call(prompt_text, temperature, model, max_tokens)
-    key = _cache_key(model, prompt_text, temperature, session_id, max_tokens)
+    key = session_id, _cache_key(model, prompt_text, temperature, session_id, max_tokens)
     now = time.time()
     with _cache_lock:
         hit = _cache.get(key)

@@ -82,7 +82,7 @@ def main():
     check("nothing found: says what was looked for", "No dataset has “or&lt;i&gt;” in its name." in o["nothing"], o["nothing"])
     check("the page has a labelled search box", "SEARCH BY NAME" in o["page"] and 'type="search"' in o["page"])
     everything = " ".join(words(v) for v in (o["rows"], *o["sources"], o["empty"], o["nothing"], o["page"], o["notice"], o["closed"], o["opened"], o["searched"]))
-    check("no Delete button yet, and no names from the code", not re.search(r"delete|document_table|sha|uuid|null|undefined|parquet|_id", everything, re.I), everything)
+    check("no Delete button where the page gave none, and no names from the code", not re.search(r"delete|document_table|sha|uuid|null|undefined|parquet|_id", everything, re.I), everything)
     check("an opened dataset says which version it is and what made it", "orders.csv is open on version 3 Last change: Repeated rows removed, 20 Dec 2025." in words(o["notice"]), words(o["notice"]))
     print("\n" + ("DONE - all passed" if not FAIL else f"DONE - {len(FAIL)} FAILURE(S): {FAIL}"))
     raise SystemExit(1 if FAIL else 0)

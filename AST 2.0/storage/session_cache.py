@@ -75,6 +75,8 @@ from typing import Optional
 
 import pandas as pd
 
+from storage import in_use
+
 TTL_SECONDS = 30 * 60   # 30 minutes — long enough to cover a real back-and-forth Q&A session
 MAX_ENTRIES = 100       # bounds total memory; oldest entries evicted first once exceeded
 
@@ -120,7 +122,7 @@ def put(session_id: str, file_url: str, filename: str, csv_bytes: bytes, cleaned
     next call to get() hands back something query routing + sandboxed
     exec can run against directly, with parsing and cleaning already
     paid for."""
-    if not session_id:
+    if not session_id or in_use.is_stopped(session_id):
         return          # no user: nothing may be kept that another caller without one could read
     key = (session_id, file_url)
     with _lock:
@@ -130,6 +132,13 @@ def put(session_id: str, file_url: str, filename: str, csv_bytes: bytes, cleaned
         _cache[key] = CachedFile(
             filename=filename, csv_bytes=csv_bytes, cleaned_df=cleaned_df, cached_at=time.time(),
         )
+
+
+def forget(session_id: str) -> None:
+    """Drops everything kept for this user."""
+    with _lock:
+        for key in [k for k in _cache if k[0] == session_id]:
+            del _cache[key]
 
 
 def clear() -> None:

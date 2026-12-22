@@ -130,6 +130,12 @@ class BoundedCache:
         _, size, _ = self._data.pop(key)
         self._bytes -= size
 
+    def forget(self, user: str) -> None:
+        """Drops every entry of this user, whose id is the first part of each key."""
+        with self._lock:
+            for key in [k for k in self._data if k[0] == user]:
+                self._drop(key)
+
     def clear(self) -> None:
         with self._lock:
             self._data.clear()
@@ -164,6 +170,11 @@ def stats() -> dict:
         "frame": frame_cache.stats(),
         "result": result_cache.stats(),
     }
+
+
+def forget(user: str) -> None:
+    for c in (frame_cache, result_cache):
+        c.forget(user)
 
 
 def clear_all() -> None:

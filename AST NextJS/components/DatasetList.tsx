@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
+import DeleteDialog, { DeleteButton } from "@/components/DeleteDialog";
 import DocumentList from "@/components/DocumentList";
 import { useOpenFile } from "@/components/OpenFile";
 import { plainError } from "@/lib/plainError";
@@ -31,12 +32,14 @@ export function DatasetRows({
   datasets,
   opening,
   onOpen,
+  onDelete,
   bare = false,
   without = "",
 }: {
   datasets: StoredDataset[];
   opening: string | null;
   onOpen: (d: StoredDataset) => void;
+  onDelete?: (d: StoredDataset) => void;
   bare?: boolean; // inside a group, which has its own frame
   without?: string; // the document's name, which the group already says
 }) {
@@ -67,6 +70,7 @@ export function DatasetRows({
           >
             {opening === d.id ? "Opening..." : "Open"}
           </button>
+          {onDelete && <DeleteButton name={d.name} disabled={opening !== null} onClick={() => onDelete(d)} />}
         </li>
       ))}
     </ul>
@@ -80,12 +84,14 @@ export function DatasetGroups({
   onToggle,
   opening,
   onOpen,
+  onDelete,
 }: {
   groups: DatasetGroup[];
   openGroups: Record<string, boolean>;
   onToggle: (g: DatasetGroup, open: boolean) => void;
   opening: string | null;
   onOpen: (d: StoredDataset) => void;
+  onDelete?: (d: StoredDataset) => void;
 }) {
   return (
     <ul className="flex flex-col gap-4">
@@ -110,7 +116,7 @@ export function DatasetGroups({
             </div>
             {open && (
               <div className="border-t border-border">
-                <DatasetRows datasets={g.tables} opening={opening} onOpen={onOpen} bare without={g.documentName} />
+                <DatasetRows datasets={g.tables} opening={opening} onOpen={onOpen} onDelete={onDelete} bare without={g.documentName} />
                 {g.tables.length < g.total && (
                   <p className="font-mono text-sm text-muted px-5 pb-4">{`${g.tables.length} of ${g.total} tables match your search.`}</p>
                 )}
@@ -144,6 +150,9 @@ export default function DatasetList() {
   const [opening, setOpening] = useState<string | null>(null);
   const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({}); // what the user pressed; otherwise a search opens them
 
+  const [deleting, setDeleting] = useState<StoredDataset | null>(null);
+  const [round, setRound] = useState(0); // counts up when something was deleted: the list is read again
+
   useEffect(() => {
     let stale = false;
     const search = typed.trim();
@@ -166,7 +175,7 @@ export default function DatasetList() {
       stale = true;
       clearTimeout(timer);
     };
-  }, [typed]);
+  }, [typed, round]);
 
   async function handleOpen(d: StoredDataset) {
     setOpening(d.id);
@@ -206,7 +215,7 @@ export default function DatasetList() {
         </p>
       )}
       {!shown && !problem && <p className="font-mono text-base text-accent animate-pulse">▸ Loading your datasets...</p>}
-      {shown && list.length > 0 && <DatasetRows datasets={list} opening={opening} onOpen={handleOpen} />}
+      {shown && list.length > 0 && <DatasetRows datasets={list} opening={opening} onOpen={handleOpen} onDelete={setDeleting} />}
       {shown && groups.length > 0 && (
         <DatasetGroups
           groups={groups}
@@ -214,11 +223,22 @@ export default function DatasetList() {
           onToggle={(g, open) => setOpenGroups((now) => ({ ...now, [g.documentId]: open }))}
           opening={opening}
           onOpen={handleOpen}
+          onDelete={setDeleting}
         />
       )}
       {shown && list.length === 0 && groups.length === 0 && <NoDatasets search={shown.search} />}
       {more > 0 && <p className="font-mono text-sm text-muted">{plural(more, "more dataset")}. Search by name to find them.</p>}
-      <DocumentList search={typed.trim()} />
+      <DocumentList search={typed.trim()} onDeleted={() => setRound((n) => n + 1)} />
+      {deleting && (
+        <DeleteDialog
+          item={{ kind: "datasets", id: deleting.id, name: deleting.name }}
+          onClose={() => setDeleting(null)}
+          onDeleted={() => {
+            setDeleting(null);
+            setRound((n) => n + 1);
+          }}
+        />
+      )}
     </div>
   );
 }

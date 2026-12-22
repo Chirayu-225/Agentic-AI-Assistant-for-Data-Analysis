@@ -6,20 +6,9 @@
  */
 import { NextResponse, type NextRequest } from "next/server";
 import { callBackendAs } from "@/lib/auth/backend";
-import { authSettings } from "@/lib/auth/config";
-import { sessionCookie } from "@/lib/auth/cookie";
+import { signedOutResponse as done } from "@/lib/auth/cookie";
 import { DATABASE_DOWN } from "@/lib/auth/messages";
 import { requireUser } from "@/lib/auth/session";
-
-function done(message: string): NextResponse {
-  const response = NextResponse.json({ success: true, message });
-  const settings = authSettings();
-  if (settings) {
-    const { name, options } = sessionCookie(settings);
-    response.cookies.set(name, "", { ...options, maxAge: 0 });
-  }
-  return response;
-}
 
 export async function POST(request: NextRequest) {
   const body = (await request.json().catch(() => null)) as { everywhere?: unknown } | null;

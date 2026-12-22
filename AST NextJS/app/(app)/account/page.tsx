@@ -1,4 +1,5 @@
 import Link from "next/link";
+import DeleteMyData from "@/components/DeleteMyData";
 import PageFrame from "@/components/PageFrame";
 import SignOutEverywhere from "@/components/SignOutEverywhere";
 import { requirePageUser } from "@/lib/auth/session";
@@ -49,6 +50,7 @@ export default async function AccountPage() {
           </Link>
           <p className="text-muted text-sm mt-2">What was done with this account, the newest first.</p>
         </div>
+        <DeleteMyData />
       </section>
     </PageFrame>
   );

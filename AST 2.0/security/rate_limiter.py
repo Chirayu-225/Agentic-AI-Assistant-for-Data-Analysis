@@ -135,6 +135,13 @@ class SlidingWindowLimiter:
                 "rejected": self.rejected_total,
             }
 
+    def forget(self, user: str) -> None:
+        """Drops what was counted for this user, whose id is in the key."""
+        with self._lock:
+            for key in [k for k in self._hits if user in k]:
+                self._hits.pop(key, None)
+                self._max_window.pop(key, None)
+
     def reset(self) -> None:
         with self._lock:
             self._hits.clear()

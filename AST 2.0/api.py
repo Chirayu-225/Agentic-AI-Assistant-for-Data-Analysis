@@ -61,7 +61,7 @@ from pydantic import BaseModel, Field
 from analysis.analysis_service import run_analysis, run_analysis_from_cleaned_df
 from rag.rag_service import index_document, answer_question, get_insights, has_index, NOT_FOUND as DOCUMENT_GONE
 from rag import index_jobs
-from rag.index_deadline import run_with_index_deadline
+from rag.index_deadline import IndexingAbandoned, run_with_index_deadline
 from rag.warmup import start_warmup
 from analysis.profile_service import get_profile, get_cleaning_report, get_pii_scan
 from data_cleaning.cleaning_agent import run_cleaning_agent
@@ -82,12 +82,14 @@ from storage import local_store
 from storage import database
 from storage import datasets
 from storage import documents
+from storage import in_use
 from storage import owner
 from storage import result_store
 from storage import saved
 from auth import assertion as auth_assertion
 from auth import service as auth_service
 from auth import usage
+from erasure import erase, goes_with
 from ingestion import data_connectors
 from llm.llm_provider import usage_stats as llm_usage_stats
 from llm import llm_provider, resilience
@@ -107,8 +109,14 @@ print(f"[api] PYTHON_SERVICE_SECRET: {'set' if SERVICE_SECRET else 'NOT SET'}", 
 FETCH_TIMEOUT_SECONDS = 120
 
 def _sweep_files() -> None:
-    """Indexing jobs that a stop left running are marked interrupted. Files that were stored but never recorded, because the
+    """Deletions that a stop interrupted are finished first. Indexing jobs that a stop left running are marked interrupted. Files that were stored but never recorded, because the
     app stopped in between, are removed. Without the database nothing is changed: then nobody can say which files are recorded."""
+    try:
+        if not erase.resume():
+            erase.finish_in_background()
+    except Exception as e:              # the database is down, say: it is tried again until it is done
+        print(f"[api] unfinished deletions could not be looked up yet ({type(e).__name__})", flush=True)
+        erase.finish_in_background()
     try:
         stopped = sum(documents.mark_interrupted(u, _STARTED) for u in local_store.users_on_disk() if auth_service.is_user(u))
         if stopped:
@@ -217,8 +225,8 @@ def _model_request(fn, kind: str = "default"):
 def _server_error(exc: BaseException, **shape) -> dict:
     """The catch-all response for a route: the usual {success, ..., error} dict with the safe text. Extra keys
     (resultType / resultData for /analyze) keep the shape the frontend already expects. A saved version that was altered and
-    a database that is down have a sentence of their own."""
-    if isinstance(exc, (versions.Damaged, saved.TableDamaged, database.DatabaseUnavailable)):
+    something that was deleted meanwhile and a database that is down have a sentence of their own."""
+    if isinstance(exc, (versions.Damaged, versions.Gone, saved.TableDamaged, database.DatabaseUnavailable, in_use.BeingDeleted, erase.Busy)):
         return {"success": False, **shape, "error": str(exc)}
     return {"success": False, **shape, "error": _safe_error_text(exc)}
 
@@ -251,12 +259,15 @@ async def audit_requests(request: Request, call_next):
     ctx, token = audit_log.begin_request(method=request.method, path=_IN_PATH.sub(r"/\1/{id}", path), ip=audit_log.sha_short(ip, 10))
     t0 = time.time()
     status = 500
+    request.state.working_for = None        # set by current_user()
     try:
         response = await call_next(request)
         status = response.status_code
         response.headers["X-Request-ID"] = ctx["request_id"]
         return response
     finally:
+        if request.state.working_for is not None:
+            in_use.end(request.state.working_for)
         if path not in _QUIET_PATHS:
             audit_log.record("request", status=status, duration_ms=round((time.time() - t0) * 1000, 1))
         audit_log.end_request(token)
@@ -469,6 +480,9 @@ async def current_user(request: Request, x_service_secret: str = Header(default=
         if e.status_code == 401:
             _limit("ip", _client_ip(request))
         raise
+    if not in_use.begin(user.id):           # the account is being deleted since a moment ago
+        raise HTTPException(status_code=401, detail=auth_service.SIGNED_OUT)
+    request.state.working_for = user.id
     if path not in _NOT_COUNTED:
         _limit("user", str(user.id))
     owner.set_owner(user.id)
@@ -506,13 +520,21 @@ def _no_file(file_url: str) -> dict:
     if not local_store.is_local_url(file_url):
         audit_log.record("blocked_remote_url")
         return {"success": False, "error": "Only files uploaded through this app can be analysed."}
+    audit_log.bind(filename="")             # it may have been deleted: a page that is still open must not bring its name back
     return {"success": False, "error": NO_SUCH_FILE}
 
 
-def _fetch_blob(file_url: str, user: auth_service.User) -> tuple[bytes | None, dict | None]:
-    """The owner check of every route that reads a file: (bytes, None), or (None, error) when this user has no such file."""
+def _fetch_blob(file_url: str, user: auth_service.User, name: str = "") -> tuple[bytes | None, dict | None]:
+    """The owner check of every route that reads a file: (bytes, None), or (None, error) when this user has no such file.
+    With the page's `name` for it, the audit entry names the dataset it is now, so that its details can be erased with it and
+    a page that is still open does not bring back a deleted name."""
     data = local_store.load(file_url, user.id) if local_store.is_local_url(file_url) else None
-    return (data, None) if data is not None else (None, _no_file(file_url))
+    if data is None:
+        return None, _no_file(file_url)
+    found = datasets.find(user.id, file_url, name) if name else None
+    if found is not None:
+        audit_log.bind(filename=found.name[:80], dataset_id=str(found.id))
+    return data, None
 
 
 class _Open:
@@ -522,7 +544,7 @@ class _Open:
         self.owner, self.url, self.filename = str(user.id), req.fileUrl, req.filename
         self.dataset = datasets.find(user.id, req.fileUrl, req.filename)
         if self.dataset is not None:        # so that this dataset's audit details can be erased with it
-            audit_log.bind(dataset_id=str(self.dataset.id))
+            audit_log.bind(dataset_id=str(self.dataset.id), filename=self.dataset.name[:80])
         self.key = working_table.key(req.fileUrl, self.dataset.id if self.dataset else None)
         version = self.dataset.version if self.dataset else None
         self.version = version if version is not None and not version.is_original else None      # None: not cleaned yet
@@ -580,14 +602,18 @@ def _plain(text: str, limit: int) -> str:
     return without_secrets(str(text).replace("\x00", ""))[:limit]
 
 
-def _keep(out: dict, work) -> dict:
+def _keep(user_id, out: dict, work) -> dict:
     """The answer, with what became of saving it: {"id", "type"} or a {"note"} for the user. Saving runs beside the request
-    and the answer waits a moment for it at most: whatever goes wrong there, the answer is shown."""
+    and the answer waits a moment for it at most: whatever goes wrong there, the answer is shown. The deletion of an account waits
+    for it too, and once that has begun nothing is saved."""
     def failed(job):
         if job.exception() is not None:
             print(f"[saved] an answer was not saved: {type(job.exception()).__name__}", flush=True)
+    if not in_use.begin(user_id):
+        return {**out, "saved": {"note": NOT_SAVED}}
     try:
         job = _savers.submit(work)
+        job.add_done_callback(lambda _: in_use.end(user_id))
         job.add_done_callback(failed)
         return {**out, "saved": job.result(SAVE_WAIT_S)}
     except TimeoutError:
@@ -604,7 +630,7 @@ def _keep_answer(this: _Open, question: str, out: dict) -> dict:
     def work():
         body = _only(out, _ANSWER_FIELDS) | ({"verification": _only(out["verification"], ("status",))} if out.get("verification") else {})
         return {"type": "answer", "id": str(saved.save_answer(this.owner, "question", saved.source_of(this.dataset), _plain(question, 4000), _text(body)))}
-    return _keep(out, work)
+    return _keep(this.owner, out, work)
 
 
 def _report_chart(chart: dict) -> dict:
@@ -621,7 +647,7 @@ def _keep_report(this: _Open, out: dict) -> dict:
         report, n = uuid.uuid4(), len(findings)
         saved.save_result(this.owner, report, saved.REPORT, f"Auto-Analyze, {n} finding{'' if n == 1 else 's'}", _text(body), [saved.source_of(this.dataset)])
         return {"type": "result", "id": str(report)}
-    return _keep(out, work)
+    return _keep(this.owner, out, work)
 
 
 def _keep_followup(this: _Open, req: FollowUpRequest, out: dict) -> dict:
@@ -639,7 +665,7 @@ def _keep_followup(this: _Open, req: FollowUpRequest, out: dict) -> dict:
         body = _only(out, ("success", "answer", "llmFallbackUsed")) | ({"reportId": req.reportId} if added else {})
         item = saved.save_answer(this.owner, "follow_up", source, _plain(req.question, 4000), _text(body))
         return {"type": "answer", "id": str(item), **({"note": NOT_IN_REPORT} if req.reportId and not added else {})}
-    return _keep(out, work)
+    return _keep(this.owner, out, work)
 
 
 def _keep_chart(this: _Open, req: ChartRedoRequest, out: dict) -> dict:
@@ -661,7 +687,7 @@ def _keep_chart(this: _Open, req: ChartRedoRequest, out: dict) -> dict:
         if not saved.change_report(this.owner, req.reportId, saved.source_of(this.dataset), replace):
             return {"note": NOT_IN_REPORT}
         return {"type": "result", "id": req.reportId}
-    return _keep(out, work)
+    return _keep(this.owner, out, work)
 
 
 def _keep_join(opened: list[_Open], aliases: list[str], question: str, out: dict) -> dict:
@@ -677,7 +703,7 @@ def _keep_join(opened: list[_Open], aliases: list[str], question: str, out: dict
         body = _only(out, _JOIN_FIELDS) | {"question": question, "aliases": names}
         saved.save_result(owner_id, item, saved.JOIN, _plain(question, 300), _text(body), [saved.source_of(this.dataset) for this in opened], table)
         return {"type": "result", "id": str(item)}
-    return _keep(out, work)
+    return _keep(owner_id, out, work)
 
 
 # A small file is read once when it is registered, so that its rows are known without opening it. Larger files are counted
@@ -740,9 +766,8 @@ async def upload(request: Request, user: SignedIn, x_filename: str = Header(defa
                 {"success": False,
                  "error": f"The upload arrived incomplete ({writer.size:,} of {int(expected):,} bytes). Please try again."},
                 status_code=400)
-        url = writer.finish()
         source = "document_table" if x_source == "document_table" else "upload"
-        await run_in_threadpool(datasets.record, user.id, writer.sha256, name, writer.size, source)
+        url = await run_in_threadpool(datasets.put_in_place, user.id, writer, name, source)
         found = await run_in_threadpool(datasets.find, user.id, url, name)
         audit_log.bind(dataset_id=str(found.id) if found else None)
         await run_in_threadpool(_count_rows, user, url, name, writer.size, found)
@@ -880,7 +905,7 @@ def analyze(req: AnalyzeRequest, user: SignedIn):
         if cached is not None:
             out = run_analysis_from_cleaned_df(cached.cleaned_df, req.query, this.owner)
         else:
-            content, err = _fetch_blob(req.fileUrl, user)
+            content, err = _fetch_blob(req.fileUrl, user, req.filename)
             if err is not None:
                 return {**err, "resultType": "error", "resultData": None}
             out = run_analysis(content, req.filename, req.query, this.owner, file_url=this.key)
@@ -954,9 +979,22 @@ def _keep_tables(user, out: dict, document: str = "") -> list:
 
 
 def _index_into(user, doc: documents.Document, content: bytes, filename: str, on_stage=None) -> dict:
-    """Builds the document's index under the 170 s limit and records how it ended."""
+    """Builds the document's index under the 170 s limit and records how it ended. A deletion of the document or of the account
+    waits for it, and ends it at its next stage."""
+    with in_use.working(user.id, doc.id):
+        if documents.get(user.id, doc.id) is None:      # deleted just before
+            raise in_use.BeingDeleted()
+        return _index_now(user, doc, content, filename, on_stage)
+
+
+def _index_now(user, doc: documents.Document, content: bytes, filename: str, on_stage) -> dict:
+    def stage(*where) -> None:
+        if in_use.is_stopped(user.id) or in_use.is_stopped(doc.id):
+            raise IndexingAbandoned()
+        if on_stage is not None:
+            on_stage(*where)
     try:
-        out = run_with_index_deadline(lambda: index_document(content, filename, str(user.id), doc_id=doc.collection), on_stage=on_stage)
+        out = run_with_index_deadline(lambda: index_document(content, filename, str(user.id), doc_id=doc.collection), on_stage=stage)
     except Exception as e:
         out = _server_error(e)
     if not out.get("success"):
@@ -976,12 +1014,13 @@ def _index_into(user, doc: documents.Document, content: bytes, filename: str, on
 
 def _claim(user, req: "RagIndexRequest"):
     """(document, the file's bytes when it must be indexed now or None, an error for the page or None)."""
-    content, err = _fetch_blob(req.fileUrl, user)
+    content, err = _fetch_blob(req.fileUrl, user, req.filename)
     if err is not None:
         return None, None, err
     sha = hashlib.sha256(content).hexdigest()
     running = lambda job: index_jobs.running(str(user.id), job)
     doc, now = documents.claim(user.id, sha, req.filename, req.again, running)
+    audit_log.bind(document_id=str(doc.id))             # not kept: an entry written after the document was deleted gets no name
     if not now and doc.status == "ready" and not has_index(doc.collection, str(user.id)):
         doc, now = documents.claim(user.id, sha, req.filename, True, running)      # its index went missing: build it again
     return doc, (content if now else None), None
@@ -1049,9 +1088,11 @@ def rag_index_status(req: RagIndexStatusRequest, user: SignedIn):
 
 
 def _ready_document(user, doc_id: str) -> tuple[documents.Document | None, dict | None]:
+    audit_log.bind(document_id=doc_id[:64])             # also when it is gone: its name then stays out of the audit entry
     doc = documents.get(user.id, doc_id)
     if doc is None:
         return None, {"success": False, "error": DOCUMENT_GONE}
+    audit_log.bind(document_id=str(doc.id))
     if doc.status != "ready":
         return None, _doc_problem(user, doc)
     return doc, None
@@ -1066,7 +1107,7 @@ def _keep_document_answer(user, doc: documents.Document, kind: str, question: st
         body = _only(out, _DOC_ANSWER_FIELDS)
         item = saved.save_document_answer(user.id, kind, doc.id, doc.indexed_at, _plain(question, 4000), _text(body))
         return {"type": "answer", "id": str(item)}
-    return _keep(out, work)
+    return _keep(user.id, out, work)
 
 
 @app.post("/rag/query")
@@ -1101,7 +1142,7 @@ def rag_insights(req: RagInsightsRequest, user: SignedIn):
 def profile(req: ProfileRequest, user: SignedIn):
     _limit("light", _file_key(user, req.fileUrl), req.filename)
 
-    content, err = _fetch_blob(req.fileUrl, user)
+    content, err = _fetch_blob(req.fileUrl, user, req.filename)
     if err is not None:
         return err
 
@@ -1124,7 +1165,7 @@ def pii_scan(req: PiiScanRequest, user: SignedIn):
     a value; the audit log gets the risk level and how many columns were flagged."""
     _limit("light", _file_key(user, req.fileUrl), req.filename)
 
-    content, err = _fetch_blob(req.fileUrl, user)
+    content, err = _fetch_blob(req.fileUrl, user, req.filename)
     if err is not None:
         return err
 
@@ -1142,7 +1183,7 @@ def pii_scan(req: PiiScanRequest, user: SignedIn):
 def clean(req: CleanRequest, user: SignedIn):
     _limit("light", _file_key(user, req.fileUrl), req.filename)
 
-    content, err = _fetch_blob(req.fileUrl, user)
+    content, err = _fetch_blob(req.fileUrl, user, req.filename)
     if err is not None:
         return err
 
@@ -1190,7 +1231,7 @@ def _data_checks_response(content: bytes, filename: str, this: _Open) -> dict:
 def data_checks_route(req: CleanRequest, user: SignedIn):
     _limit("light", _file_key(user, req.fileUrl), req.filename)
 
-    content, err = _fetch_blob(req.fileUrl, user)
+    content, err = _fetch_blob(req.fileUrl, user, req.filename)
     if err is not None:
         return err
 
@@ -1203,7 +1244,7 @@ def clean_agent(req: CleanAgentRequest, user: SignedIn):
     # docstring for why this is never called automatically the way /clean is.
     _limit("heavy", str(user.id), req.filename)
 
-    content, err = _fetch_blob(req.fileUrl, user)
+    content, err = _fetch_blob(req.fileUrl, user, req.filename)
     if err is not None:
         return err
 
@@ -1243,7 +1284,7 @@ def clean_fill(req: FillRequest, user: SignedIn):
     # table, so the questions that follow use it. No model is involved, so nothing can be invented.
     _limit("light", str(user.id), req.filename)
 
-    content, err = _fetch_blob(req.fileUrl, user)
+    content, err = _fetch_blob(req.fileUrl, user, req.filename)
     if err is not None:
         return err
 
@@ -1260,7 +1301,7 @@ def clean_scale(req: ScaleRequest, user: SignedIn):
     # table. Explicit click only; no model is involved.
     _limit("light", str(user.id), req.filename)
 
-    content, err = _fetch_blob(req.fileUrl, user)
+    content, err = _fetch_blob(req.fileUrl, user, req.filename)
     if err is not None:
         return err
 
@@ -1275,7 +1316,7 @@ def clean_audit(req: AuditRequest, user: SignedIn):
     # The audit trail: every change the pipeline made, with its row, column, before and after. Read-only.
     _limit("light", str(user.id), req.filename)
 
-    content, err = _fetch_blob(req.fileUrl, user)
+    content, err = _fetch_blob(req.fileUrl, user, req.filename)
     if err is not None:
         return err
 
@@ -1292,7 +1333,7 @@ def clean_audit(req: AuditRequest, user: SignedIn):
 def clean_audit_csv(req: AuditRequest, user: SignedIn):
     _limit("light", str(user.id), req.filename)
 
-    content, err = _fetch_blob(req.fileUrl, user)
+    content, err = _fetch_blob(req.fileUrl, user, req.filename)
     if err is not None:
         return err
 
@@ -1310,7 +1351,7 @@ def clean_duplicates(req: CleanAgentRequest, user: SignedIn):
     # The user's answer to "keep or remove the identical rows": drops the repeats from the working table.
     _limit("light", str(user.id), req.filename)
 
-    content, err = _fetch_blob(req.fileUrl, user)
+    content, err = _fetch_blob(req.fileUrl, user, req.filename)
     if err is not None:
         return err
 
@@ -1327,7 +1368,7 @@ def auto_analyze(req: AutoAnalyzeRequest, user: SignedIn):
     # auto_analyze_service.py's docstring for why this is never automatic.
     _limit("heavy", str(user.id), req.filename)
 
-    content, err = _fetch_blob(req.fileUrl, user)
+    content, err = _fetch_blob(req.fileUrl, user, req.filename)
     if err is not None:
         return err
 
@@ -1344,7 +1385,7 @@ def auto_analyze_chart(req: ChartRedoRequest, user: SignedIn):
     # daily cap and run inside the normal request deadline (_model_request); at most two redos per chart.
     _limit("medium", str(user.id), req.filename)
 
-    content, err = _fetch_blob(req.fileUrl, user)
+    content, err = _fetch_blob(req.fileUrl, user, req.filename)
     if err is not None:
         return err
 
@@ -1360,7 +1401,7 @@ def auto_analyze_chart(req: ChartRedoRequest, user: SignedIn):
 def auto_analyze_followup(req: FollowUpRequest, user: SignedIn):
     _limit("medium", str(user.id), req.filename)
 
-    content, err = _fetch_blob(req.fileUrl, user)
+    content, err = _fetch_blob(req.fileUrl, user, req.filename)
     if err is not None:
         return err
 
@@ -1401,6 +1442,7 @@ def multi_table_query(req: MultiTableQueryRequest, user: SignedIn):
             tables.append({"alias": ds.alias, "csv_bytes": content, "filename": ds.filename, **opened[-1].with_table()})
         except versions.Damaged as e:
             return refused(ds, {"error": str(e)})
+    audit_log.bind(dataset_ids=[str(this.dataset.id) for this in opened if this.dataset])
 
     try:
         out = scrub_result(_model_request(lambda: run_multi_table_query(tables, req.query, str(user.id))))
@@ -1438,22 +1480,13 @@ def _grouped(user, search: str) -> tuple[list[dict], list[datasets.Dataset]]:
     A table belongs to the newest document that lists it, so it is listed once."""
     wanted = search.strip().lower()
     tables, _ = datasets.list_all(user.id, "", "only")
-    by_name = {(local_store.content_id(d.file_sha256), d.name): d for d in tables}
-    by_file: dict[str, list[datasets.Dataset]] = {}
-    for d in tables:
-        by_file.setdefault(local_store.content_id(d.file_sha256), []).append(d)
     taken: set = set()
     groups = []
-    for doc in documents.list_all(user.id)[0]:
-        members = []
-        for t in doc.tables or []:
-            file = (t.get("url") or "")[len(local_store.SCHEME):]
-            found = by_name.get((file, t.get("name") or f"{t.get('title', '')}.csv"))
-            if found is None and len(by_file.get(file, [])) == 1:
-                found = by_file[file][0]           # renamed since
-            if found is not None and found.id not in taken:
-                taken.add(found.id)
-                members.append(found)
+    docs = documents.list_all(user.id)[0]
+    listed = documents.match_tables(docs, tables)
+    for doc in docs:
+        members = [d for d in listed[doc.id] if d.id not in taken]
+        taken |= {d.id for d in members}
         shown = members if not wanted or wanted in doc.name.lower() else [d for d in members if wanted in d.name.lower()]
         if shown:
             groups.append({"documentId": str(doc.id), "documentName": doc.name, "total": len(members), "open": bool(wanted),
@@ -1574,7 +1607,7 @@ def open_document(document_id: str, user: SignedIn):
         if not has_index(doc.collection, str(user.id)):
             return {"success": False, "status": "missing", "documentId": str(doc.id), "canIndexAgain": True, "fileUrl": doc.url, "filename": doc.name,
                     "error": "The index of this document is missing. Index it again to ask about it."}
-        audit_log.bind(filename=doc.name[:80])
+        audit_log.bind(filename=doc.name[:80], document_id=str(doc.id))
         audit_log.record("document_opened")
         return {**_doc_result(doc, reused=True), "fileUrl": doc.url}
     return _dataset_route(work)
@@ -1634,6 +1667,86 @@ def list_results(user: SignedIn, kind: str = "all", search: str = "", page: Page
 @app.get("/results/{item_id}")
 def one_result(item_id: str, user: SignedIn):
     return _dataset_route(lambda: _opened_item(saved.get_result(user.id, item_id)))
+
+
+# ── deleting (erasure/) ──────────────────────────────────────────────────────
+# Each kind has two routes: GET .../deletion says in words what goes with the item, DELETE does it. The page shows the first
+# before it asks for the second.
+def _goes_with(found: dict | None, none: dict) -> dict:
+    return none if found is None else {"success": True, **found}
+
+
+def _deleted(user, event: str, none: dict, work, **about) -> dict:
+    _limit("light", f"{user.id}:delete")
+    if not work():
+        return none
+    audit_log.record(event, **about)
+    return {"success": True}
+
+
+@app.get("/datasets/{dataset_id}/deletion")
+def dataset_deletion(dataset_id: str, user: SignedIn):
+    return _dataset_route(lambda: _goes_with(goes_with.dataset(user.id, dataset_id), NO_SUCH_DATASET))
+
+
+@app.delete("/datasets/{dataset_id}")
+def delete_dataset(dataset_id: str, user: SignedIn):
+    """The dataset with its versions, answers and reports, and every join result made from it."""
+    return _dataset_route(lambda: _deleted(user, "dataset_deleted", NO_SUCH_DATASET, lambda: erase.dataset(user.id, dataset_id)))
+
+
+@app.get("/documents/{document_id}/deletion")
+def document_deletion(document_id: str, user: SignedIn):
+    return _dataset_route(lambda: _goes_with(goes_with.document(user.id, document_id), NO_SUCH_DOCUMENT))
+
+
+@app.delete("/documents/{document_id}")
+def delete_document(document_id: str, user: SignedIn):
+    """The document with its index, upload, answers and tables, and older documents of the same name."""
+    return _dataset_route(lambda: _deleted(user, "document_deleted", NO_SUCH_DOCUMENT, lambda: erase.document(user.id, document_id)))
+
+
+@app.get("/history/{item_id}/deletion")
+def answer_deletion(item_id: str, user: SignedIn):
+    return _dataset_route(lambda: _goes_with(goes_with.answer(user.id, item_id), NO_SUCH_ITEM))
+
+
+@app.delete("/history/{item_id}")
+def delete_answer(item_id: str, user: SignedIn):
+    return _dataset_route(lambda: _deleted(user, "answer_deleted", NO_SUCH_ITEM, lambda: erase.answer(user.id, item_id)))
+
+
+@app.get("/results/{item_id}/deletion")
+def result_deletion(item_id: str, user: SignedIn):
+    return _dataset_route(lambda: _goes_with(goes_with.result(user.id, item_id), NO_SUCH_ITEM))
+
+
+@app.delete("/results/{item_id}")
+def delete_result(item_id: str, user: SignedIn):
+    return _dataset_route(lambda: _deleted(user, "result_deleted", NO_SUCH_ITEM, lambda: erase.result(user.id, item_id)))
+
+
+class DeleteAccountRequest(BaseModel):
+    confirm: str = Field(default="", max_length=20)
+
+
+@app.get("/me/deletion")
+def account_deletion(user: SignedIn):
+    """What "Delete my data" removes, counted now."""
+    return _dataset_route(lambda: {"success": True, **goes_with.everything(user.id)})
+
+
+@app.post("/me/delete")
+def delete_account(req: DeleteAccountRequest, user: SignedIn):
+    """The account and everything in it. The page asks for the word; it is checked here too, so that no request can do this by
+    accident. "finished" is False when a file is still in use: it is tried again until it is gone."""
+    def work():
+        if req.confirm != "DELETE":
+            return {"success": False, "error": "Type DELETE to confirm. Nothing was deleted."}
+        finished = erase.everything(user.id, own_requests=1)
+        audit_log.record("account_deleted")
+        return {"success": True, "finished": finished}
+    return _dataset_route(work)
 
 
 @app.get("/my-activity")

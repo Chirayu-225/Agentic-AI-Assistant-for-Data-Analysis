@@ -17,6 +17,24 @@ import uuid
 from dataclasses import dataclass
 from typing import Optional
 
+def start_erasing(conn, user_id) -> None:
+    """From now on every session and sign-in of this account is refused (sessions.check, sign_in)."""
+    conn.execute("UPDATE users SET erasing = true WHERE id = %s", (user_id,))
+
+
+def exists(conn, user_id) -> bool:
+    return conn.execute("SELECT 1 FROM users WHERE id = %s", (user_id,)).fetchone() is not None
+
+
+def count_sign_ins(conn, user_id) -> int:
+    return conn.execute("SELECT count(*) FROM identities WHERE user_id = %s", (user_id,)).fetchone()[0]
+
+
+def being_erased(conn) -> list[str]:
+    """Accounts whose deletion has begun and whose rows are still there."""
+    return [str(r[0]) for r in conn.execute("SELECT id FROM users WHERE erasing ORDER BY id").fetchall()]
+
+
 PROVIDERS = {"google": "Google", "github": "GitHub"}
 _NOREPLY = "@users.noreply.github.com"        # GitHub's own forwarding addresses: verified, but nobody's mailbox
 _LOCK = 7_215_002                              # first sign-ins take turns, see sign_in()

@@ -92,7 +92,10 @@ def main():
             check("a second beginning is refused", c.execute("SELECT ast_audit_start(%s)", (json.dumps({"ts": 1, "event": "x"}),)).fetchone()[0] is None)
 
         print("\n== what goes where ==")
-        actor, ds, person = str(uuid.uuid4()), str(uuid.uuid4()), uuid.uuid4()
+        person = uuid.uuid4()                       # a real user and dataset: an entry about deleted ones is kept without its detail
+        with database.transaction(person) as c:
+            actor = str(c.execute("INSERT INTO users (id, email) VALUES (%s, 'p@example.com') RETURNING audit_actor", (person,)).fetchone()[0])
+            ds = str(c.execute("INSERT INTO datasets (user_id, name, file_sha256, bytes, source) VALUES (%s, 'x', %s, 1, 'upload') RETURNING id", (person, "a" * 64)).fetchone()[0])
         audit_log.record("sandbox_blocked", request_id="r1", method="POST", path="/analyze", status=200, counts={"EMAIL": 2}, actor=actor, dataset_id=ds, ip="abc",
                          filename="Salaries of Ann.csv", error="Security block: Ann", code_preview="import os # Ann", source='document "Ann.pdf"', something_new="Ann")
         audit_log.flush()
@@ -102,8 +105,6 @@ def main():
         check("names, errors, code, the address and anything unknown: in the detail only", "Ann" not in body and "abc" not in body
               and set(json.loads(detail)) == {"filename", "error", "code_preview", "source", "something_new", "ip"}, (body, detail))
         check("the hash of the detail is salted", dsha == hashlib.sha256(bytes(salt) + detail.encode()).hexdigest() and len(salt) == 32 and dsha != hashlib.sha256(detail.encode()).hexdigest())
-        with database.transaction() as c:
-            c.execute("INSERT INTO users (id, email) VALUES (%s, 'p@example.com')", (person,))
         def by_id():
             with database.transaction() as c:
                 c.execute("SELECT ast_audit_write(%s, NULL)", (json.dumps({"ts": 1, "event": "x", "actor": str(person)}),))

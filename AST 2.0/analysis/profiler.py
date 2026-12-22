@@ -39,6 +39,12 @@ def _frame_fingerprint(df: pd.DataFrame) -> str:
     return h.hexdigest()
 
 
+def forget(user: str) -> None:
+    """Drops the kept profiles of this user."""
+    for key in [k for k in list(_PROFILE_CACHE) if k[0] == user]:
+        _PROFILE_CACHE.pop(key, None)
+
+
 def build_dataset_profile(dataframe: pd.DataFrame, _cache_key: str = "") -> dict:
     """
     Compute a structured statistical profile, memoised per user on the frame's

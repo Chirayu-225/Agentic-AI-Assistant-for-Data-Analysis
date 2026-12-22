@@ -20,8 +20,11 @@ import hashlib
 import os
 import re
 import tempfile
+import threading
 import uuid
 from typing import Iterator, Optional
+
+from storage import in_use
 
 SCHEME = "local://"
 _ID_RE = re.compile(r"[0-9a-f]{32}")
@@ -43,6 +46,15 @@ def upload_dir(owner) -> str:
 
 def max_upload_bytes() -> int:
     return int(float(os.environ.get("MAX_UPLOAD_MB", "200")) * 1024 * 1024)
+
+
+_locks: dict[str, threading.RLock] = {}
+
+
+def lock(owner) -> threading.RLock:
+    """Held while a file of this user is put in place and recorded, and while one is looked up and removed. Otherwise a file could
+    be uploaded again just as its old copy is being deleted, and be lost."""
+    return _locks.setdefault(str(uuid.UUID(str(owner))), threading.RLock())
 
 
 class UploadTooLarge(Exception):
@@ -91,6 +103,7 @@ class UploadWriter:
     """Streams chunks to a temporary file while hashing and enforcing the size cap."""
 
     def __init__(self, owner, limit: int | None = None):
+        in_use.refuse_if_stopped(owner)
         self.limit = max_upload_bytes() if limit is None else limit
         self.size = 0
         self.sha256 = ""

@@ -13,6 +13,7 @@
 import { NextResponse } from "next/server";
 import { fetchAs, type SignedIn } from "@/lib/auth/backend";
 import { DATABASE_DOWN, SIGNED_OUT, tooManyRequests } from "@/lib/auth/messages";
+import type { Deletion, DeletionKind } from "@/lib/deletion";
 
 if (!process.env.PYTHON_SERVICE_URL || !process.env.PYTHON_SERVICE_SECRET) {
   // Fails loudly at import time in dev rather than silently 500ing later.
@@ -350,10 +351,10 @@ export function upstreamErrorResponse(err: unknown, label: string): NextResponse
   return NextResponse.json({ error: `${label}. ${plainReason(err)}` }, { status: 502 });
 }
 
-async function send(who: SignedIn, method: "GET" | "POST" | "PATCH", path: string, body: unknown, timeoutMs: number): Promise<Response> {
+async function send(who: SignedIn, method: "GET" | "POST" | "PATCH" | "DELETE", path: string, body: unknown, timeoutMs: number): Promise<Response> {
   const res = await fetchAs(who, path, {
     method,
-    ...(method === "GET" ? {} : { headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }),
+    ...(method === "GET" || method === "DELETE" ? {} : { headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }),
     signal: AbortSignal.timeout(timeoutMs),
   });
   await throwIfRefused(res);
@@ -1184,6 +1185,32 @@ export async function getAnswer(who: SignedIn, id: string): Promise<SavedItemRes
 
 export async function getResult(who: SignedIn, id: string): Promise<SavedItemResponse> {
   return (await send(who, "GET", `/results/${idOrNone(id)}`, null, FETCH_TIMEOUT_MS)).json();
+}
+
+// ── Deleting (erasure/) ──────────────────────────────────────────────────────
+// Deleting waits for running work to end and may make a document index new, so it gets the longer limit.
+export async function getDeletion(who: SignedIn, kind: DeletionKind, id: string): Promise<Deletion> {
+  return (await send(who, "GET", `/${kind}/${idOrNone(id)}/deletion`, null, FETCH_TIMEOUT_MS)).json();
+}
+
+export async function deleteItem(who: SignedIn, kind: DeletionKind, id: string): Promise<Deletion> {
+  return (await send(who, "DELETE", `/${kind}/${idOrNone(id)}`, null, FILE_READ_TIMEOUT_MS)).json();
+}
+
+export interface AccountDeletionResponse {
+  success: boolean;
+  goes?: string[]; // what is removed, with counts
+  finished?: boolean; // false: some files are still in use and are removed later
+  message?: string; // from this app, once it is done: a key of lib/auth/messages.ts
+  error?: string;
+}
+
+export async function getAccountDeletion(who: SignedIn): Promise<AccountDeletionResponse> {
+  return (await send(who, "GET", "/me/deletion", null, FETCH_TIMEOUT_MS)).json();
+}
+
+export function deleteAccount(who: SignedIn, confirm: string): Promise<AccountDeletionResponse> {
+  return callPythonService<AccountDeletionResponse>(who, "/me/delete", { confirm }, FILE_READ_TIMEOUT_MS);
 }
 
 // ── Data connectors (Join SQL Analysis: Google Drive / MySQL) ────────────────

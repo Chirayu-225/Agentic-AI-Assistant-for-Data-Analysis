@@ -241,6 +241,17 @@ ACCOUNT
 
 **What deletion cannot reach**, stated in the UI and README: text already sent to the AI provider, your own database or disk backups, files already downloaded, and disk blocks not yet overwritten.
 
+**As built** (step 10, migration 0007; `erasure/erase.py` deletes, `erasure/goes_with.py` writes the confirmation, `storage/in_use.py` stops running work):
+
+- **One item**: one transaction deletes the rows, erases the audit details and notes the files; then the files are removed and the notes cleared. A file that is still open in another program is tried again until it is gone, at the latest at the next start.
+- **An upload** is noted only when no dataset or document of the user has that file, and this is looked up once more right before it is removed.
+- **A document's index**: Chroma keeps the text of a deleted document in its files, so the user's folder is built again from the documents that are left. The passages are copied with their vectors, nothing is embedded again. The new folder is complete before it takes the old one's place.
+- **A changed file**: deleting a document also deletes older documents with the same name, because they are its earlier contents. The confirmation counts them.
+- **Tables**: a document's tables go with it, with everything made from them. A table that another document lists too stays.
+- **A follow-up** is also taken out of the report it was added to. Deleting a report leaves the follow-ups in *History*, and the confirmation says so.
+- **Audit details** are erased by the dataset's id and, for entries without one, by file name. If two things had the same name, the details of both are erased. An entry written after its dataset, document or account was deleted never gets a detail.
+- **Everything**: the account is marked first, so a stop before the rows are gone leaves the mark and a later stop leaves the note. The next start looks for both.
+
 ## 11. Setup you do once
 
 Nothing here has been run. Postgres 18 is installed and running.

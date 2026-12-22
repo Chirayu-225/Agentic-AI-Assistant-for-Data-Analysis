@@ -138,7 +138,7 @@ def main():
           == {"success": False, "error": index_deadline.TOO_SLOW_MESSAGE} and st["result"]["canIndexAgain"] is True, st)
     api.index_document, index_deadline.INDEX_DEADLINE_S = real, limit
     index_jobs._clock = lambda: time.monotonic() + index_jobs.KEEP_SECONDS + 1
-    index_jobs.start("s9", "k", lambda on_stage: {"success": True})
+    check("a new job has its own id, also when it clears away old ones", index_jobs.start("s9", "k", lambda on_stage: {"success": True}, job_id="its-own") == "its-own")
     check("finished jobs are forgotten after a while: then the document's record answers, with the same result",
           ask(job)["status"] == "done" and {k: v for k, v in ask(job)["result"].items() if k != "reused"} == result, ask(job))
     index_jobs._clock = time.monotonic

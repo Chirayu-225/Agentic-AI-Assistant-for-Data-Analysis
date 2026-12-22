@@ -23,10 +23,12 @@ import re
 import copy
 import hashlib
 import base64
+import shutil
 import threading
+import time
 from collections import OrderedDict
 from pathlib import Path
-from typing import Optional
+from typing import Callable, Optional
 
 # ── Optional heavy deps — guarded so import errors are clear ──────────────────
 try:
@@ -57,7 +59,7 @@ except ImportError:
 from ingestion.pdf_text import parse_pdf      # its own light module: it runs in a separate process
 from llm.llm_provider import llm_chat_call
 from rag.index_deadline import report_stage, stop_if_abandoned
-from storage import local_store
+from storage import in_use, local_store
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -265,7 +267,8 @@ class _Index:
 
 
 _open: "OrderedDict[str, _Index]" = OrderedDict()
-_open_lock = threading.Lock()
+_open_lock = threading.Condition()
+_closed: set[str] = set()          # users whose folder is being rebuilt or removed: their requests wait
 
 
 def index_dir(owner: str) -> str:
@@ -285,6 +288,9 @@ def user_index(owner: str, create: bool = False):
         raise ImportError("chromadb not installed.\nRun: pip install chromadb")
     folder = index_dir(owner)
     with _open_lock:
+        _open_lock.wait_for(lambda: owner not in _closed)
+        if create:
+            in_use.refuse_if_stopped(owner)
         index = _open.get(owner)
         if index is None:
             if create:
@@ -300,12 +306,104 @@ def user_index(owner: str, create: bool = False):
         with _open_lock:
             index.users -= 1
             _close_idle(MAX_OPEN_INDEXES)
+            _open_lock.notify_all()
 
 
 def close_indexes() -> None:
     """Closes every index nobody is using: at shutdown, and before a folder is removed (Windows locks open files)."""
     with _open_lock:
         _close_idle(0)
+
+
+@contextlib.contextmanager
+def closed_index(owner: str, seconds: float):
+    """This user's index closed for the length of the block, once nobody is using it. Yields False when that took longer than
+    `seconds`: then the folder must be left alone."""
+    with _open_lock:
+        free = _open_lock.wait_for(lambda: owner not in _closed and (owner not in _open or _open[owner].users == 0), seconds)
+        if free:
+            _closed.add(owner)
+            if owner in _open:
+                _open.pop(owner).client.close()
+    try:
+        yield free
+    finally:
+        if free:
+            with _open_lock:
+                _closed.discard(owner)
+                _open_lock.notify_all()
+
+
+def remove_folder(path: str) -> None:
+    """Removes a folder with everything in it. Windows gives files free a moment after they were closed."""
+    for attempt in range(20):
+        shutil.rmtree(path, ignore_errors=True)
+        if not os.path.lexists(path):
+            return
+        time.sleep(0.1)
+    raise OSError("a folder could not be removed yet")
+
+
+def rebuild_index(owner: str, keep: Callable[[], set], seconds: float = 20) -> bool:
+    """Makes this user's index folder new, with the documents of `keep()` and nothing else: Chroma keeps the text of a deleted
+    document in its files, so only removing them erases it. Nothing is embedded again. False when the index was in use for too long.
+
+    The new folder is complete before it takes the place of the old one. After a stop at any point, running this again finishes it."""
+    folder = index_dir(owner)
+    new, old = folder + ".new", folder + ".old"
+    with closed_index(owner, seconds) as free:
+        if not free:
+            return False
+        if not os.path.isdir(folder) and os.path.isdir(new):
+            os.rename(new, folder)              # stopped between the two renames below: the new one was complete
+        for left in (new, old):
+            remove_folder(left)
+        wanted = keep()
+        if not os.path.isdir(folder):
+            return True
+        if wanted:
+            _copy_index(folder, new, wanted)
+        _rename(folder, old)
+        if os.path.isdir(new):
+            _rename(new, folder)
+        remove_folder(old)
+    return True
+
+
+def _rename(a: str, b: str) -> None:
+    for attempt in range(20):
+        try:
+            return os.rename(a, b)
+        except PermissionError:
+            time.sleep(0.1)
+    os.rename(a, b)
+
+
+def _copy_index(source: str, target: str, wanted: set) -> None:
+    settings = lambda: Settings(anonymized_telemetry=False)
+    a = chromadb.PersistentClient(path=source, settings=settings())
+    try:
+        os.makedirs(target)
+        b = chromadb.PersistentClient(path=target, settings=settings())
+        try:
+            for name in sorted({c if isinstance(c, str) else c.name for c in a.list_collections()} & wanted):
+                try:
+                    have = a.get_collection(name=name)
+                    made = b.create_collection(name=name, metadata=have.metadata or {"hnsw:space": "cosine"})
+                    for start in range(0, have.count(), 256):
+                        part = have.get(limit=256, offset=start, include=["documents", "embeddings", "metadatas"])
+                        made.add(ids=part["ids"], documents=part["documents"], embeddings=part["embeddings"], metadatas=part["metadatas"])
+                    if made.count() != have.count():
+                        raise RuntimeError("not every passage was copied")
+                except Exception as e:
+                    # A damaged index must not keep the deleted text alive. Its document stays and offers to be indexed again.
+                    print(f"[rag] one index could not be kept while another was deleted: {type(e).__name__}", flush=True)
+                    with contextlib.suppress(Exception):
+                        b.delete_collection(name=name)
+        finally:
+            b.close()
+    finally:
+        a.close()
 
 
 def build_collection(doc_id: str, chunks: list[dict], embeddings: list[list[float]], owner: str) -> None:

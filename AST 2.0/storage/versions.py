@@ -28,7 +28,7 @@ from typing import Optional
 
 import pandas as pd
 
-from storage import database, local_store
+from storage import database, in_use, local_store
 
 ORIGINAL = "upload"
 ENDING = ".parquet"
@@ -45,7 +45,7 @@ class Damaged(RuntimeError):
 
 
 class Gone(LookupError):
-    """The dataset is not there (any more), or is not this user's."""
+    """The dataset is not there (any more), or is not this user's. str(e) is written for the user."""
 
 
 @dataclass(frozen=True)
@@ -197,7 +197,7 @@ def _first_and_current(conn, owner, dataset_id, rows=None, columns=None) -> tupl
     changes at once take turns."""
     row = conn.execute("SELECT current_version_id, file_sha256 FROM datasets WHERE id = %s AND user_id = %s FOR UPDATE", (dataset_id, str(owner))).fetchone()
     if row is None:
-        raise Gone("this dataset is not there")
+        raise Gone("This dataset is not there any more, so nothing was changed.")
     now, file_sha = row
     if now is None:
         now = uuid.uuid4()
@@ -221,6 +221,7 @@ def _make_current(conn, owner, dataset_id, version_id) -> None:
 def add(owner, dataset_id, df: pd.DataFrame, kind: str, from_original: bool = False) -> None:
     """Saves `df` as a new version and makes it the current one. It comes from the version before it, or from the original
     when the step started there. The same step with the same result again goes back to the version it made."""
+    in_use.refuse_if_stopped(owner)
     version_id = uuid.uuid4()
     sha, path = store_table(folder(owner), version_id, df), f"users/{uuid.UUID(str(owner))}/versions/{version_id}{ENDING}"
     try:

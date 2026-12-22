@@ -22,6 +22,7 @@ Layers, lowest first (a package may use the ones above it in this list, never be
                                  readers into ingestion; recorded as future work.
   analysis                       question answering; uses everything below it
   rag                            document questions; uses ingestion, llm, security, storage (each user's folder)
+  erasure                        deletes one item or a whole account, so it reaches into every place that keeps something of a user
   evaluation                     measures the others; nothing imports it
   api.py                         the HTTP layer; nothing imports it
 """
@@ -32,7 +33,7 @@ import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-PACKAGES = ["analysis", "audit", "auth", "data_cleaning", "evaluation", "execution",
+PACKAGES = ["analysis", "audit", "auth", "data_cleaning", "erasure", "evaluation", "execution",
             "ingestion", "llm", "rag", "security", "storage"]
 
 ALLOWED = {
@@ -46,8 +47,9 @@ ALLOWED = {
     "data_cleaning": {"audit", "execution", "ingestion", "llm", "security", "storage"},
     "analysis": {"audit", "data_cleaning", "execution", "ingestion", "llm", "security", "storage"},
     "rag": {"ingestion", "llm", "security", "storage"},
+    "erasure": {"analysis", "audit", "auth", "llm", "rag", "security", "storage"},
     "evaluation": {"analysis", "data_cleaning", "execution", "ingestion", "rag"},
-    "api": {"analysis", "audit", "auth", "data_cleaning", "execution", "ingestion", "llm", "rag",
+    "api": {"analysis", "audit", "auth", "data_cleaning", "erasure", "execution", "ingestion", "llm", "rag",
             "security", "storage"},
 }
 
