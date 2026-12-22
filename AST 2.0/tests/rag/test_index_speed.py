@@ -167,6 +167,10 @@ def main():
     engine.get_embed_model = real_get
 
     # 4. local copy first, download otherwise
+    import subprocess
+    r = subprocess.run([sys.executable, "-c", "import sys, tests, rag.rag_engine as e; print(e.ST_AVAILABLE, [m for m in ('torch', 'transformers', 'sklearn') if m in sys.modules])"],
+                       capture_output=True, text=True, timeout=120)
+    check("the document code itself loads without the embedding library, which takes seconds", r.stdout.split("\n")[0].strip() == "True []", r.stdout + r.stderr[-300:])
     calls = []
 
     def fake(have_local):

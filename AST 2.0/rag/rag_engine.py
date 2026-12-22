@@ -18,6 +18,7 @@ PER-USER ISOLATION
 """
 
 import contextlib
+import importlib.util
 import os
 import re
 import copy
@@ -38,11 +39,9 @@ try:
 except ImportError:
     CHROMA_AVAILABLE = False
 
-try:
-    from sentence_transformers import SentenceTransformer
-    ST_AVAILABLE = True
-except ImportError:
-    ST_AVAILABLE = False
+# Only looked up here. Importing it takes about 9 seconds (torch, transformers and scikit-learn come along), so that
+# waits until the model is loaded.
+ST_AVAILABLE = importlib.util.find_spec("sentence_transformers") is not None
 
 try:
     from pypdf import PdfReader
@@ -193,6 +192,11 @@ def chunk_text(
 _embed_model: Optional[object] = None
 _embed_lock = threading.Lock()          # the startup warm-up and a first upload must not load it twice
 _EMBED_NAME = "all-MiniLM-L6-v2"
+
+
+def SentenceTransformer(*args, **kwargs):
+    from sentence_transformers import SentenceTransformer as load
+    return load(*args, **kwargs)
 
 
 def _load_embed_model():
