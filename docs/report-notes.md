@@ -1,0 +1,92 @@
+# Report notes: what this branch added
+
+Short sections for the project report, one for each feature. "Tested" means an automated test in `AST 2.0/tests`. Those tests use stand-ins for Google, GitHub and the AI models and a temporary database, so none of them shows how the real providers behave. [manual-checklist.md](manual-checklist.md) covers that by hand.
+
+## Safe testing
+
+**What it does.** Running the tests cannot change the real logs, files or saved data.
+**How it works.** Loading the test package points every folder at a temporary one and makes a test fail if it opens a real file. Database tests start their own temporary PostgreSQL server.
+**How it was tested.** `test_real_data_guard.py` starts small programs that try forbidden things and expects each to fail.
+
+## The accounts database
+
+**What it does.** Keeps users, their data records and the audit log in PostgreSQL, and keeps users apart even if the app's code has a mistake.
+**How it works.** Numbered migration files create the tables. The app signs in with a role that is not a superuser and cannot delete user data directly. Row rules make the database show only the current user's rows.
+**How it was tested.** `test_database_setup.py` and `test_database_rules.py` check the migrations, the refused roles, and that no user or the wrong user sees no rows.
+
+## Sign-in with Google and GitHub
+
+**What it does.** A user signs in with Google or GitHub. The same verified email on both is one account.
+**How it works.** The web app uses Auth.js. The cookie is encrypted and holds two random ids. For each call to the backend the web app signs a short token naming the user. A session ends after 7 idle days, after 30 days in any case, or at sign-out.
+**How it was tested.** `test_accounts.py` (linking rules), `test_sessions.py` (refused and expired tokens), and `test_sign_in.py`, which runs the built web app against stand-in providers. Real Google and GitHub sign-in is in the manual checklist.
+
+## Signed-out landing page
+
+**What it does.** Shows what the product does and the two sign-in buttons.
+**How it works.** A normal page of the web app, with light and dark themes.
+**How it was tested.** `test_sign_in_page.py` renders it and checks the buttons, the messages and that it makes only claims the product supports.
+
+## Each user's data is private
+
+**What it does.** One user cannot reach another user's files, answers or document indexes.
+**How it works.** Every backend route needs a signed-in user. Files and indexes are in a folder per user. Another user's id gets the same answer as an id that does not exist.
+**How it was tested.** `test_route_coverage.py` fails if a route does not ask who is calling. `test_user_isolation.py` sends one user's ids as another user.
+
+## Charts that fit their card
+
+**What it does.** Months are in calendar order, long titles wrap, legends sit below, and bar labels are short.
+**How it works.** A fixed step in code adjusts each chart after it is drawn.
+**How it was tested.** `test_chart_layout.py` checks the chart data that comes out. It does not look at pixels.
+
+## Reading dates
+
+**What it does.** Dates such as "May-25" or "07/2025" no longer stop the cleaning step.
+**How it works.** Each value is read on its own. A value that could mean two things is reported and left blank, not guessed.
+**How it was tested.** `test_date_text.py`.
+
+## My datasets
+
+**What it does.** Files and every cleaned version stay after a restart and open again without an upload. Tables taken from a document are grouped under it.
+**How it works.** Records are in the database and contents on disk. A change makes a new version. A file changed on disk is noticed by its fingerprint (SHA-256).
+**How it was tested.** `test_datasets.py` compares the pages before and after a restart; `test_document_tables.py` and `test_dataset_views.py` check the grouping.
+
+## History
+
+**What it does.** Answers, Auto-Analyze reports and join results can be opened again as they were shown, without a new AI call.
+**How it works.** What was shown is saved with the dataset version it came from. A reopened answer never gets a stronger label. Known kinds of keys and passwords are removed before saving.
+**How it was tested.** `test_history.py`, with a model that fails the test if it is asked on reopening.
+
+## Documents are kept
+
+**What it does.** An indexed document can be used again without indexing. An indexing job stopped by a restart says it was interrupted.
+**How it works.** Each user has an index folder and a database record per document. The same file from the same user reuses its index.
+**How it was tested.** `test_documents.py` stops a backend while it indexes and starts a new one. The embedding and chat models are stand-ins.
+
+## Audit log and My activity
+
+**What it does.** Records what was done, shows each user their own entries, and notices if an old entry was changed.
+**How it works.** Each entry carries a fingerprint of the one before it, forming a chain. File names are kept apart so they can be erased without breaking the chain. The chain cannot show on its own that the newest entries were cut off.
+**How it was tested.** `test_audit_store.py` (chain, rights, failed writes) and `test_my_activity.py` (only your own entries).
+
+## Daily limit of AI calls
+
+**What it does.** Each user has a number of AI calls a day (100 unless set otherwise) and sees a counter.
+**How it works.** A counter in the database, reset at 00:00 UTC. A separate cap covers all users together.
+**How it was tested.** `test_daily_limits.py`: counting, both messages, midnight and the owner command.
+
+## Deleting
+
+**What it does.** A user can delete one item or the whole account, after seeing what goes with it.
+**How it works.** Records and files are removed. A document's text leaves the index because the user's index folder is built again from the documents that are left. A deletion stopped halfway is finished at the next start. It cannot reach text already sent to the AI provider, backups, downloads or freed disk space.
+**How it was tested.** `test_deleting.py` and `test_delete_everything.py` plant marker text and search every file and table afterwards. `test_delete_resume.py` stops the backend at 11 points. 20 safeguards were also broken one at a time in copies, and each break was caught.
+
+## Clean-up of old data
+
+**What it does.** A command lists data left from before accounts and removes it only when asked.
+**How it works.** It looks in a fixed set of old places. Without `--delete` and the typed word `DELETE` it changes nothing. Old audit files stay unless asked for.
+**How it was tested.** `test_clean_old_data.py`, on temporary folders and a temporary database. It has not been run on real old data. Nine safeguards were broken one at a time, and each break was caught.
+
+## Framework update
+
+**What it does.** Next.js, the web framework, was updated to 15.5.31.
+**How it was tested.** The type check, the build and the test suite.

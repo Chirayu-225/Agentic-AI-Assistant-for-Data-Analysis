@@ -7,15 +7,15 @@ Ask plain-English questions about a spreadsheet and get numbers you can check. T
   <img alt="React" src="https://img.shields.io/badge/React-19-61DAFB">
   <img alt="FastAPI" src="https://img.shields.io/badge/FastAPI-Python-009688">
   <img alt="DuckDB" src="https://img.shields.io/badge/DuckDB-SQL-FFF000">
-  <img alt="PostgreSQL" src="https://img.shields.io/badge/PostgreSQL-versioned%20datasets-336791">
+  <img alt="PostgreSQL" src="https://img.shields.io/badge/PostgreSQL-accounts%20and%20saved%20data-336791">
   <img alt="ChromaDB" src="https://img.shields.io/badge/ChromaDB-RAG-purple">
 </p>
 
 | | |
 |---|---|
-| Automated test modules | **135**, all offline (no network, no API key) |
+| Automated test modules | **141**, all offline (no network, no API key) |
 | Eval gate | **56** hand-checked questions over 4 datasets: 56 correct, **0 wrong answers shown as verified** |
-| Adversarial suite | **91** attack checks: query-plan, sandbox, prompt injection, hijacked model, cross-session, resource |
+| Adversarial suite | **92** attack checks: query-plan, sandbox, prompt injection, hijacked model, cross-session, resource |
 | Double computation | **10 of 10** injected engine faults caught; no false alarms over **2,500** random plans |
 
 ---
@@ -111,7 +111,7 @@ Every calculated spreadsheet answer has a **"How this was computed"** panel with
 
 ### Spreadsheet analysis
 - **Upload** CSV, TXT, XLSX and XLS. Multi-sheet workbooks: the real data sheet is picked over dashboard or summary tabs. Files over 50 MB are queried through DuckDB's own CSV engine instead of being loaded into pandas.
-- **Import from a source**: a public Google Drive file or folder, or a MySQL table (private hosts are refused when the service is hosted).
+- **Import from a source**: a public Google Drive file or folder, or a MySQL or PostgreSQL table (private hosts are refused when the service is hosted).
 - **Dataset profile**: rows, columns, numeric columns, blank cells, and a PII report shown before any AI step.
 - **Ask a question**: plain English in; a table, number or chart out (see *How an answer is produced*).
 - **Auto-analyze**: up to five ranked findings built in four steps — the model plans computations (no numbers), the sandbox computes them, the model writes findings from those results only, and a verifier checks that every number in a finding matches a computed result. Failing findings are dropped and the count is shown. Up to three charts follow, in one neutral colour unless a highlight is explained in the title or a legend; code checks this after the chart is drawn.
@@ -171,7 +171,7 @@ flowchart LR
     ANA --> LLM[llm<br/>Groq, Gemini fallback, breaker, deadline]
     CLN --> LLM
     RAG --> LLM
-    ANA --> STO[storage<br/>caches, session scope, dataset versions]
+    ANA --> STO[storage<br/>caches, each user's files, dataset versions, saved answers]
     STO --> PG[(PostgreSQL)]
 ```
 
@@ -206,35 +206,188 @@ flowchart LR
 
 ## Getting started (Windows)
 
-Requirements: Python 3.11+, Node.js 18+, a free [Groq API key](https://console.groq.com). Optional: a Gemini API key (second provider) and PostgreSQL (versioned datasets).
+The steps below set up a new machine, in order. All commands are PowerShell.
 
-**Backend** (Command Prompt):
-```bat
+You need Python 3.11 or newer, Node.js 18.18 or newer, PostgreSQL (tested with version 18) and a free [Groq API key](https://console.groq.com). A Gemini API key (a second provider) is optional.
+
+### 1. Install the two apps
+
+Backend, from the project folder:
+
+```powershell
 cd "AST 2.0"
+```
+
+```powershell
 python -m venv astfs
-astfs\Scripts\activate
-pip install -r requirements.txt
-copy .env.example .env
-```
-Edit `.env`: set `GROQ_API_KEY` and `PYTHON_SERVICE_SECRET` (generate one with `python -c "import secrets; print(secrets.token_urlsafe(32))"`). Then:
-```bat
-uvicorn api:app --reload --port 8000
 ```
 
-**Frontend** (a second window):
-```bat
+```powershell
+.\astfs\Scripts\python.exe -m pip install -r requirements.txt
+```
+
+```powershell
+Copy-Item .env.example .env
+```
+
+Web app, from the project folder:
+
+```powershell
 cd "AST NextJS"
-npm install
-copy .env.example .env.local
-npm run dev
 ```
-Edit `.env.local`: `PYTHON_SERVICE_URL=http://localhost:8000` and the **same** `PYTHON_SERVICE_SECRET` as the backend. Open http://localhost:3000.
 
-**Sign-in (required).** Create the accounts database and the two free OAuth apps once, as described in `docs/design/login-persistence.md`, section 11. Open the app at `http://localhost:3000`; `http://127.0.0.1:3000` leads there.
+```powershell
+npm.cmd install
+```
+
+```powershell
+Copy-Item .env.example .env.local
+```
+
+(`npm.cmd` rather than `npm`: PowerShell may refuse to run the `npm` script.) Copy the two env files only on a new machine; copying again overwrites your values.
+
+### 2. Create the database and its two roles
+
+```powershell
+& "C:\Program Files\PostgreSQL\18\bin\psql.exe" -U postgres -h localhost
+```
+
+It asks for your `postgres` password. Then, one line at a time (`\password` asks without showing or saving the password):
+
+```sql
+CREATE ROLE ast_owner LOGIN;
+\password ast_owner
+CREATE ROLE ast_app LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS;
+\password ast_app
+CREATE DATABASE analyst_assistant OWNER ast_owner ENCODING 'UTF8' TEMPLATE template0;
+REVOKE ALL ON DATABASE analyst_assistant FROM PUBLIC;
+GRANT CONNECT ON DATABASE analyst_assistant TO ast_app;
+\q
+```
+
+Use letters and digits in the `ast_app` password, or percent-encode other characters where it goes into a URL.
+
+### 3. Run the migrations
+
+From the `AST 2.0` folder. It asks for the `ast_owner` password, which is not stored. Run it again after every update of the app.
+
+```powershell
+.\astfs\Scripts\python.exe -m storage.migrate
+```
+
+### 4. Register the two sign-in apps
+
+Both are free.
+
+**Google**
+1. At `console.cloud.google.com`, create a project, open **Google Auth Platform** and *Get started*. Audience **External**.
+2. Leave the publishing status on **Testing** and add your Google address under *Audience, Test users*.
+3. *Clients, Create client, Web application*. Add this **Authorized redirect URI** exactly: `http://localhost:3000/api/auth/callback/google`
+4. Copy the client id and secret at once.
+
+**GitHub**
+1. *Settings, Developer settings, OAuth Apps, New OAuth app* (not "GitHub Apps").
+2. Homepage URL `http://localhost:3000`. Authorization callback URL, exactly: `http://localhost:3000/api/auth/callback/github`
+3. Register, then *Generate a new client secret* and copy it.
+
+### 5. Fill in the two env files
+
+Make each secret with this command, run once per secret:
+
+```powershell
+python -c "import secrets; print(secrets.token_urlsafe(32))"
+```
+
+`AST 2.0\.env`:
+
+```ini
+GROQ_API_KEY=<your Groq key>
+PYTHON_SERVICE_SECRET=<secret 1>
+AUTH_ASSERTION_SECRET=<secret 2>
+AST_DATABASE_URL=postgresql://ast_app:<password of ast_app>@localhost:5432/analyst_assistant
+```
+
+`AST NextJS\.env.local`:
+
+```ini
+PYTHON_SERVICE_URL=http://127.0.0.1:8000
+PYTHON_SERVICE_SECRET=<secret 1>
+AUTH_ASSERTION_SECRET=<secret 2>
+NEXTAUTH_URL=http://localhost:3000
+NEXTAUTH_SECRET=<secret 3>
+GOOGLE_CLIENT_ID=<from Google>
+GOOGLE_CLIENT_SECRET=<from Google>
+GITHUB_CLIENT_ID=<from GitHub>
+GITHUB_CLIENT_SECRET=<from GitHub>
+```
+
+### 6. Start both
+
+Backend, in a PowerShell window in `AST 2.0`:
+
+```powershell
+.\astfs\Scripts\python.exe -m uvicorn api:app --reload --port 8000
+```
+
+Web app, in a second window in `AST NextJS`:
+
+```powershell
+npm.cmd run dev
+```
+
+Open `http://localhost:3000` (`http://127.0.0.1:3000` leads there). [docs/manual-checklist.md](docs/manual-checklist.md) is a short session that checks a new set-up.
 
 > **Warning:** this app is meant to run on your own machine. Anyone with a Google or GitHub account can sign in, so do not put it on the internet as it is.
 
 **What is stored.** The files and every version of your datasets are in `AST 2.0\data`, their records in the accounts database. A backup needs both.
+
+## Owner commands
+
+Run from the `AST 2.0` folder. Those that use a database ask for the password on the screen; it is not stored or logged, and `.env` is not read.
+
+Let one account see the service's totals (never anyone's data); `--remove` takes it back:
+
+```powershell
+.\astfs\Scripts\python.exe -m auth.make_admin you@example.com
+```
+
+Set how many AI calls one account may make a day (`0` for none, the word `default` for the usual limit):
+
+```powershell
+.\astfs\Scripts\python.exe -m auth.set_limit you@example.com 20
+```
+
+Check that no audit entry was changed or removed:
+
+```powershell
+.\astfs\Scripts\python.exe -m audit.verify
+```
+
+It prints the last hash. Give that hash to the next check with `--expect` to notice entries cut off the end.
+
+### Clean up data from before accounts
+
+Older versions of the app kept uploads in the system temp folder, a document index in `chroma_data`, and datasets in the database that `DATABASE_URL` named. Nothing reads them now. This lists what is left, with counts and sizes, and changes nothing:
+
+```powershell
+.\astfs\Scripts\python.exe -m storage.clean_old_data
+```
+
+To include the old database tables, give the name of that database (the last part of your old `DATABASE_URL`) and, if it is not `postgres`, the role that owns the tables with `--old-user`:
+
+```powershell
+.\astfs\Scripts\python.exe -m storage.clean_old_data --old-database <old database name>
+```
+
+To remove what is listed, add `--delete` and type `DELETE` when asked. It cannot be undone:
+
+```powershell
+.\astfs\Scripts\python.exe -m storage.clean_old_data --old-database <old database name> --delete
+```
+
+It never touches `AST 2.0\data` or the accounts database, and no option can point it at another folder. If you had set `LOCAL_UPLOAD_DIR` to a folder of your own, remove that folder yourself.
+
+The old audit files in `logs\` are **kept**: the first entry of the new audit chain records their SHA-256. `--include-audit-logs` lists them and, with `--delete`, removes them. `audit.verify` then still passes and says of each file that it is *not there any more*; the recorded hash stays, but there is nothing left to compare it with.
 
 ---
 
@@ -247,6 +400,7 @@ All settings are environment variables in `AST 2.0\.env` (see `.env.example`).
 | `GROQ_API_KEY` | — | Primary model provider (required) |
 | `GROQ_CODE_MODEL` / `GROQ_CHAT_MODEL` | `openai/gpt-oss-20b` / `openai/gpt-oss-120b` | Models for code/plans and for prose |
 | `PYTHON_SERVICE_SECRET` | — | Shared secret with the web app (required) |
+| `AUTH_ASSERTION_SECRET` | — | Signs the token that says which user a request is for; the same value in the web app (required) |
 | `GEMINI_API_KEY` | unset | Turns on Gemini as the second provider |
 | `GEMINI_MODEL`, `GEMINI_CODE_MODEL`, `GEMINI_CHAT_MODEL` | `gemini-3.8-flash` | Gemini model overrides |
 | `GEMINI_REASONING_EFFORT` | `low` | Keeps hidden thinking from crowding out the answer |
@@ -282,13 +436,36 @@ Web app (`AST NextJS\.env.local`): `PYTHON_SERVICE_URL`, `PYTHON_SERVICE_SECRET`
 
 ## Testing and evaluation
 
-From `AST 2.0` with the virtual environment active:
+From the `AST 2.0` folder, in PowerShell (the whole suite takes several minutes):
 
-```bat
-python run_tests.py                          :: all 135 test modules, offline
-python run_tests.py storage llm              :: only modules whose name contains these words
-python -m tests.security.test_adversarial_suite
-python -m evaluation.eval_gate               :: release gate (replays recorded model answers)
+```powershell
+.\astfs\Scripts\python.exe run_tests.py
+```
+
+That runs all 141 test modules, offline. Words after it run only the modules whose name contains them:
+
+```powershell
+.\astfs\Scripts\python.exe run_tests.py storage llm
+```
+
+```powershell
+.\astfs\Scripts\python.exe -m tests.security.test_adversarial_suite
+```
+
+The release gate replays recorded model answers:
+
+```powershell
+.\astfs\Scripts\python.exe -m evaluation.eval_gate
+```
+
+The web app is type-checked and built from `AST NextJS` (stop `npm.cmd run dev` before building):
+
+```powershell
+npx.cmd tsc --noEmit
+```
+
+```powershell
+npm.cmd run build
 ```
 
 - **Offline by design.** `run_tests.py` removes fallback-provider keys from every test's environment, and `tests/llm/test_offline_suite.py` fails if a test could reach a real provider.
@@ -298,6 +475,7 @@ python -m evaluation.eval_gate               :: release gate (replays recorded m
 - **Sign-in, end to end.** `tests/web/test_sign_in.py` builds the web app in a temporary folder and runs it on port 3100 with the backend on 8100, against a local stand-in for Google and GitHub. Both ports must be free.
 - **Throwaway PostgreSQL.** The database tests start their own server from `C:\Program Files\PostgreSQL\18\bin` (or the folder in `AST_PG_BIN`) in a temporary folder, on 127.0.0.1 and a free port, with no password, and delete it afterwards. Your own server is not involved. Without those programs the tests are reported as SKIPPED, never as passed.
 - **Golden test.** `tests/data_cleaning/test_na_policy_golden.py` freezes the cleaned output of every eval file; its hashes are for pandas 3.0.5 (it skips on other versions).
+- **Old data.** `tests/storage/test_clean_old_data.py` runs the clean-up command on a pretend computer and a throwaway database.
 - **Saved answers.** `tests/api/test_history.py` saves every kind of answer, reopens them in a second process whose model must not be asked, makes saving fail, and looks for planted secrets in everything that was stored.
 - **Documents after a restart.** `tests/api/test_documents.py` kills a backend while it indexes, starts a new one, and checks that the job says *interrupted*, that every document is listed and answers from its kept index, and that saved document answers reopen without a model call.
 - **Datasets after a restart.** `tests/api/test_datasets.py` cleans a dataset, starts a second process with nothing in memory, and compares everything the pages show.
@@ -314,22 +492,31 @@ python -m evaluation.eval_gate               :: release gate (replays recorded m
 | 3 | Recording incomplete |
 | 4 | Recorded run contains a verified-wrong answer |
 
-Re-record (needs `GROQ_API_KEY`): `python -m evaluation.eval_gate --record`.
+Re-record (needs `GROQ_API_KEY`): `.\astfs\Scripts\python.exe -m evaluation.eval_gate --record`.
 
 Its first run found **8 of 56 answers wrong but labelled cross-checked** — both engines had correctly computed a plan for the wrong question. Root-cause fixes (group labels always included, a rule that routes wide tables to the Python path, the dropped-condition guard) brought it to **56 of 56 correct, 0 verified-wrong** (36 cross-checked, 20 correct but unverified).
 
 ### Other evaluations
 
-```bat
-python -m evaluation.eval_harness --init-template mydata.csv     :: starter questions from your columns
-python -m evaluation.eval_harness --dataset mydata.csv --questions questions.csv --repeat 3
-python -m evaluation.eval_heldout       :: held-out accuracy on three messy files (47 questions)
-python -m evaluation.eval_insights      :: auto-analyze: findings dropped by the verifier, independent re-check
-python -m evaluation.eval_rag           :: documents: cites a passage, grounded, refuses unanswerables
-python -m evaluation.eval_joins         :: join accuracy incl. fan-out and orphan traps
-python -m evaluation.clean_score --adapter stage0   :: cleaning benchmark
+These call the real model, except the cleaning benchmark's `stage0` adapter. Run them from `AST 2.0`.
+
+```powershell
+.\astfs\Scripts\python.exe -m evaluation.eval_harness --init-template mydata.csv
 ```
-`eval_data/sample_*.csv` is the dev set (tuned against; catches regressions only). `eval_data/heldout/` is the held-out set; its answers are computed from the clean data before it is corrupted (`python -m eval_data.heldout.build_heldout`).
+
+```powershell
+.\astfs\Scripts\python.exe -m evaluation.eval_harness --dataset mydata.csv --questions questions.csv --repeat 3
+```
+
+| Command (after `.\astfs\Scripts\python.exe -m`) | Measures |
+|---|---|
+| `evaluation.eval_heldout` | held-out accuracy on three messy files (47 questions) |
+| `evaluation.eval_insights` | Auto-Analyze: findings dropped by the verifier, independent re-check |
+| `evaluation.eval_rag` | documents: cites a passage, grounded, refuses unanswerables |
+| `evaluation.eval_joins` | join accuracy, with fan-out and orphan traps |
+| `evaluation.clean_score --adapter stage0` | cleaning benchmark |
+
+`eval_data/sample_*.csv` is the dev set (tuned against; catches regressions only). `eval_data/heldout/` is the held-out set; its answers are computed from the clean data before it is corrupted (`.\astfs\Scripts\python.exe -m eval_data.heldout.build_heldout`).
 
 ---
 
@@ -340,15 +527,15 @@ All routes are `POST` unless noted, take JSON, and require the `X-Service-Secret
 | Route | Purpose |
 |---|---|
 | `/upload` | Stream a file in; returns its id |
-| `/connect/google-drive`, `/connect/mysql` | Import from Google Drive or a MySQL table |
-| `/profile` | Dataset profile and PII report |
+| `/connect/google-drive`, `/connect/mysql`, `/connect/postgres` | Import from Google Drive, MySQL or PostgreSQL |
+| `/profile`, `/pii/scan` | Dataset profile and PII report |
 | `GET /datasets`, `GET` and `PATCH /datasets/{id}`, `/datasets/{id}/open` | My datasets: list and search, one with its versions, rename, open without an upload |
 | `GET /history`, `GET /history/{id}`, `GET /results`, `GET /results/{id}` | Saved answers: list with filter, search and pages, and one as it was shown |
 | `GET /documents`, `GET /documents/{id}`, `POST /documents/{id}/open` | The user's documents: list with search, one with its kept report and tables, and opening its index without indexing again |
 | `DELETE /datasets/{id}`, `/documents/{id}`, `/history/{id}`, `/results/{id}` | Delete one item for good; `GET .../deletion` says first what goes with it and what stays |
 | `GET /me/deletion`, `POST /me/delete` | What the account holds, counted; delete the account with everything in it |
 | `/analyze` | Answer a question (shortcut → plan → Python fallback) |
-| `/auto-analyze`, `/auto-analyze/follow-up` | Verified findings and charts; grounded follow-ups |
+| `/auto-analyze`, `/auto-analyze/chart`, `/auto-analyze/follow-up` | Verified findings and charts; grounded follow-ups |
 | `/clean`, `/clean/agent`, `/clean/fill`, `/clean/scale` | Rule cleaning, AI cleaning, exact fills, scale review |
 | `/data-checks` | Value checks (negatives, dates, encoding) |
 | `/clean/audit`, `/clean/audit/csv`, `/clean/duplicates` | Audit trail, its CSV, remove-duplicates choice |
@@ -374,7 +561,7 @@ All routes are `POST` unless noted, take JSON, and require the `X-Service-Secret
 - **The sandbox is a hardened process, not a container or VM.**
 - **`SANDBOX_LOCAL_FAST_MODE` is a developer setting that turns off sandbox isolation**; the headings still say "sandbox" when it is on.
 - **Prompt injection is reduced, not solved**; a model that obeys injected text still cannot get past the validator or the sandbox.
-- **Rate limits, caches and breaker state are per process** and reset on restart.
+- **One backend process is assumed.** Rate limits, caches and breaker state are per process and reset on restart. Deleting stops running work in its own process only, and the all-users daily cap is counted per process.
 - **A database administrator can still change history**: versions are fixed for the app and for the owner of the tables, but whoever administers PostgreSQL can drop the triggers.
 - **The second provider is a different model**; the eval gate measured the primary model only.
 - **Scanned PDFs** need OCR, which isn't implemented.
