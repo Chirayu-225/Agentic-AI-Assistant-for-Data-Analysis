@@ -657,6 +657,30 @@ def _keep_join(opened: list[_Open], aliases: list[str], question: str, out: dict
     return _keep(out, work)
 
 
+# A small file is read once when it is registered, so that its rows are known without opening it. Larger files are counted
+# when they are first opened, so that an upload stays fast. (Excel is read slower than CSV, hence its lower limit.)
+ROW_COUNT_MAX_BYTES = {".csv": 5 * 1024 * 1024, ".xlsx": 1024 * 1024, ".xls": 1024 * 1024}
+
+
+def _count_rows(user, url: str, name: str, size: int) -> None:
+    """Version 1 of a small new dataset, with its rows and columns. Never fails an upload: a file that cannot be read stays
+    uncounted and says so when it is opened."""
+    try:
+        if size > ROW_COUNT_MAX_BYTES.get(os.path.splitext(name)[1].lower(), 0):
+            return
+        found = datasets.find(user.id, url, name)
+        if found is None or found.version is not None:
+            return
+        content = local_store.load(url, user.id)
+        if content is None:
+            return
+        from ingestion.file_reader import read_tabular_file
+        table = read_tabular_file(content, name)
+        versions.record_original(user.id, found.id, len(table), len(table.columns))
+    except Exception as e:
+        print(f"[upload] the rows of a new file were not counted: {type(e).__name__}", flush=True)
+
+
 def _file_key(user: auth_service.User, file_url: str) -> str:
     """For the reports the page asks for by itself after every upload or import: counted per user and file, so that
     importing a folder of 20 files does not use up the minute."""
@@ -696,6 +720,7 @@ async def upload(request: Request, user: SignedIn, x_filename: str = Header(defa
         url = writer.finish()
         source = "document_table" if x_source == "document_table" else "upload"
         await run_in_threadpool(datasets.record, user.id, writer.sha256, name, writer.size, source)
+        await run_in_threadpool(_count_rows, user, url, name, writer.size)
     except local_store.UploadTooLarge as e:
         return JSONResponse({"success": False, "error": str(e)}, status_code=413)
     except database.DatabaseUnavailable as e:
@@ -724,6 +749,8 @@ def connect_google_drive(req: DriveImportRequest, user: SignedIn):
     except Exception as e:
         return _server_error(e)
     audit_log.record("connect_import", source="google_drive", bytes=out["bytes"], files=out.get("count", 1))
+    for f in out.get("files") or [out]:
+        _count_rows(user, f["url"], f["filename"], f.get("bytes") or 0)
     return out
 
 
@@ -879,16 +906,25 @@ def _doc_problem(user, doc: documents.Document) -> dict:
     return {"success": False, "status": status, "documentId": str(doc.id), "canIndexAgain": True, "error": error}
 
 
-def _keep_tables(user, out: dict) -> list:
-    """Each table found in a PDF becomes a dataset of its own, as an upload would; the document keeps their addresses."""
+def table_name(document: str, number: int, page) -> str:
+    """"<document name> - Table 2, page 3.csv": the name of a table taken from a document. The document's name is cut to fit
+    the 200 letters a dataset name may have, never the ending."""
+    tail = f" - Table {number}, page {page}.csv"
+    return documents.clean_name(document)[:200 - len(tail)].rstrip() + tail
+
+
+def _keep_tables(user, out: dict, document: str = "") -> list:
+    """Each table found in a PDF becomes a dataset of its own, named after its document, as an upload would; the document
+    keeps their names and addresses."""
     kept = []
-    for t in out.get("tables") or []:
+    for n, t in enumerate(out.get("tables") or [], start=1):
+        name = table_name(document, n, t.get("page", n)) if document else f"{t['title']}.csv"
         try:
-            url = datasets.save(user.id, base64.b64decode(t["csv_base64"]), f"{t['title']}.csv", "document_table")
+            url = datasets.save(user.id, base64.b64decode(t["csv_base64"]), name, "document_table")
         except Exception as e:      # one table that cannot be stored must not cost the user the others, or the document
             print(f"[rag] a table found in a document could not be stored: {type(e).__name__}", flush=True)
             continue
-        kept.append({**{k: t[k] for k in _TABLE_FIELDS if k in t}, "url": url})
+        kept.append({**{k: t[k] for k in _TABLE_FIELDS if k in t}, "name": name, "url": url})
     return kept
 
 
@@ -907,7 +943,7 @@ def _index_into(user, doc: documents.Document, content: bytes, filename: str, on
         return {**out, "documentId": str(doc.id), "canIndexAgain": True}
     _audit_pii_scan("document", out)
     out = scrub_result(out)
-    finished = documents.finish(user.id, doc.id, out, _keep_tables(user, out))
+    finished = documents.finish(user.id, doc.id, out, _keep_tables(user, out, filename))
     if finished is None:
         return {"success": False, "error": documents.FAILED, "documentId": str(doc.id), "canIndexAgain": True}
     return _doc_result(finished, reused=False)
@@ -1371,6 +1407,35 @@ class RenameRequest(BaseModel):
     name: str = Field(max_length=1000)
 
 
+def _grouped(user, search: str) -> tuple[list[dict], list[datasets.Dataset]]:
+    """(the tables taken from documents, by document, and the ones whose document is not there). A group is listed when its
+    document's name or one of its tables matches the search; a search names which tables to show and opens the group.
+    A table belongs to the newest document that lists it, so it is listed once."""
+    wanted = search.strip().lower()
+    tables, _ = datasets.list_all(user.id, "", "only")
+    by_name = {(local_store.content_id(d.file_sha256), d.name): d for d in tables}
+    by_file: dict[str, list[datasets.Dataset]] = {}
+    for d in tables:
+        by_file.setdefault(local_store.content_id(d.file_sha256), []).append(d)
+    taken: set = set()
+    groups = []
+    for doc in documents.list_all(user.id)[0]:
+        members = []
+        for t in doc.tables or []:
+            file = (t.get("url") or "")[len(local_store.SCHEME):]
+            found = by_name.get((file, t.get("name") or f"{t.get('title', '')}.csv"))
+            if found is None and len(by_file.get(file, [])) == 1:
+                found = by_file[file][0]           # renamed since
+            if found is not None and found.id not in taken:
+                taken.add(found.id)
+                members.append(found)
+        shown = members if not wanted or wanted in doc.name.lower() else [d for d in members if wanted in d.name.lower()]
+        if shown:
+            groups.append({"documentId": str(doc.id), "documentName": doc.name, "total": len(members), "open": bool(wanted),
+                           "tables": [_listed(d) for d in shown]})
+    return groups, [d for d in tables if d.id not in taken and wanted in d.name.lower()]
+
+
 def _listed(d: datasets.Dataset) -> dict:
     v = d.version
     return {"id": str(d.id), "name": d.name, "source": d.source, "bytes": d.bytes, "rows": v.rows if v else None, "columns": v.columns if v else None,
@@ -1389,8 +1454,10 @@ def _dataset_route(work) -> dict:
 def list_datasets(user: SignedIn, search: str = ""):
     """The user's own tables, the last changed first."""
     def work():
-        found, total = datasets.list_all(user.id, search)
-        return {"success": True, "datasets": [_listed(d) for d in found], "total": total}
+        found, total = datasets.list_all(user.id, search, "exclude")
+        groups, loose = _grouped(user, search)
+        own = sorted([*found, *loose], key=lambda d: (d.version.created_at if d.version else d.created_at), reverse=True)
+        return {"success": True, "datasets": [_listed(d) for d in own], "total": total + len(loose), "groups": groups}
     return _dataset_route(work)
 
 

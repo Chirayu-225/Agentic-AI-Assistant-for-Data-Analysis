@@ -157,7 +157,7 @@ def main():
     check("... and nothing of his was renamed", ben.get("/datasets", headers=H).json() == before)
     listed = asha.get("/datasets", headers=H)
     check("Asha's list has only her own", [d["name"] for d in listed.json()["datasets"]] == ["mine.csv"] and listed.json()["total"] == 1, listed.text)
-    check("... searching for Ben's file by name too", asha.get("/datasets?search=orders", headers=H).json() == {"success": True, "datasets": [], "total": 0})
+    check("... searching for Ben's file by name too", asha.get("/datasets?search=orders", headers=H).json() == {"success": True, "datasets": [], "total": 0, "groups": []})
 
     for path in ("/history", "/results"):
         hers, his = (who.get(path, headers=H).json() for who in (asha, ben))

@@ -80,6 +80,7 @@ export interface ExtractedTable {
   row_count: number;
   col_count: number;
   preview: Record<string, unknown>[];
+  name?: string; // the dataset's name: "<document name> - Table 2, page 3.csv" (older ones: the title and .csv)
   csv_base64?: string; // present only if the Blob upload step failed
   url?: string; // Vercel Blob URL — present on success, ready to feed straight into the CSV Analysis pipeline
 }
@@ -990,9 +991,19 @@ export interface StoredDataset {
   changedAt: string;
 }
 
+/** The tables taken from one document, listed together. */
+export interface DatasetGroup {
+  documentId: string;
+  documentName: string;
+  total: number; // all its tables, of which `tables` are the ones shown while searching
+  open: boolean; // a search is on: the group shows what matched
+  tables: StoredDataset[];
+}
+
 export interface DatasetListResponse {
   success: boolean;
-  datasets?: StoredDataset[];
+  datasets?: StoredDataset[]; // the user's own files and imports
+  groups?: DatasetGroup[];
   total?: number; // how many match, of which at most 500 are listed
   error?: string;
 }

@@ -326,7 +326,7 @@ def main():
         for m, tail, body in (("GET", "", None), ("PATCH", "", {"name": "x"}), ("POST", "/open", None)):
             two = [ben.send(m, f"/api/datasets/{i}{tail}", json=body) for i in (row["id"], none)]
             check(f"somebody else's dataset, {m} {tail or 'itself'}: the same answer as for one that never was", two[0].text == two[1].text and two[0].json()["success"] is False, two[0].text)
-        check("... and his list does not have it", listed(ben) == {"success": True, "datasets": [], "total": 0}, listed(ben))
+        check("... and his list does not have it", listed(ben) == {"success": True, "datasets": [], "total": 0, "groups": []}, listed(ben))
         for m, tail in (("GET", ""), ("POST", "/open")):
             two = [ben.send(m, f"/api/documents/{i}{tail}") for i in (doc, none)]
             check(f"somebody else's document, {m} {tail or 'itself'}: the same answer as for one that never was", two[0].text == two[1].text and two[0].json()["success"] is False, two[0].text)

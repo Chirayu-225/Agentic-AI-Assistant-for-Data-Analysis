@@ -217,7 +217,7 @@ export default function DocumentIntelligenceTab({
                   onClick={() =>
                     onAnalyzeTable({
                       url: table.url as string,
-                      filename: `${table.title.replace(/[^a-z0-9]+/gi, "_")}.csv`,
+                      filename: table.name ?? `${table.title}.csv`,
                     })
                   }
                   className="px-3 py-1.5 rounded-md bg-accent text-canvas font-mono text-[13px] font-semibold shrink-0"

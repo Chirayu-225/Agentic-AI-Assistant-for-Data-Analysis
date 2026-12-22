@@ -105,10 +105,13 @@ def get(owner, dataset_id: str) -> Optional[Dataset]:
     return _dataset(row) if row else None
 
 
-def list_all(owner, search: str = "") -> tuple[list[Dataset], int]:
-    """(this user's tables with the last changed first, how many there are). Documents are left out."""
+def list_all(owner, search: str = "", tables_of_documents: str = "include") -> tuple[list[Dataset], int]:
+    """(this user's tables with the last changed first, how many there are). The documents themselves are left out.
+    `tables_of_documents`: "include" the tables taken from documents, "exclude" them, or list "only" those."""
     where = " AND d.name !~* %s AND position(lower(%s) IN lower(d.name)) > 0"
     values = (str(owner), _DOCUMENTS, "".join(c for c in search if c.isprintable()).strip()[:200])
+    if tables_of_documents in ("exclude", "only"):
+        where += " AND d.source " + ("<>" if tables_of_documents == "exclude" else "=") + " 'document_table'"
     with database.transaction(owner) as conn:
         total = conn.execute("SELECT count(*)" + _FROM + where, values).fetchone()[0]
         rows = conn.execute("SELECT " + _COLUMNS + _FROM + where + " ORDER BY greatest(v.created_at, d.created_at) DESC, d.name LIMIT %s",

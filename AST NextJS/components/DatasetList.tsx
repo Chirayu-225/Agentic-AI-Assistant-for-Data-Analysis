@@ -5,7 +5,7 @@ import { useEffect, useState } from "react";
 import DocumentList from "@/components/DocumentList";
 import { useOpenFile } from "@/components/OpenFile";
 import { plainError } from "@/lib/plainError";
-import type { DatasetListResponse, OpenDatasetResponse, StoredDataset } from "@/lib/pythonClient";
+import type { DatasetGroup, DatasetListResponse, OpenDatasetResponse, StoredDataset } from "@/lib/pythonClient";
 
 const SOURCES: Record<StoredDataset["source"], string> = {
   upload: "Upload",
@@ -31,24 +31,28 @@ export function DatasetRows({
   datasets,
   opening,
   onOpen,
+  bare = false,
+  without = "",
 }: {
   datasets: StoredDataset[];
   opening: string | null;
   onOpen: (d: StoredDataset) => void;
+  bare?: boolean; // inside a group, which has its own frame
+  without?: string; // the document's name, which the group already says
 }) {
   return (
-    <ul className="border border-border rounded-lg bg-panel divide-y divide-border">
+    <ul className={bare ? "divide-y divide-border" : "border border-border rounded-lg bg-panel divide-y divide-border"}>
       {datasets.map((d) => (
         <li key={d.id} className="flex flex-wrap items-center gap-x-6 gap-y-2 px-5 py-4">
           <div className="min-w-0 flex-1 basis-64">
             <p className="font-mono text-base text-text truncate" title={d.name}>
-              {d.name}
+              {without && d.name.startsWith(`${without} - `) ? d.name.slice(without.length + 3) : d.name}
             </p>
             <p className="font-mono text-[13px] text-muted mt-1">
               {SOURCES[d.source] ?? "Upload"} · {fileSize(d.bytes)}
             </p>
           </div>
-          <p className="font-mono text-sm text-muted w-28">{d.rows === null ? "rows not counted yet" : plural(d.rows, "row")}</p>
+          <p className="font-mono text-sm text-muted w-28">{d.rows === null ? "rows counted when opened" : plural(d.rows, "row")}</p>
           <p className="font-mono text-sm text-muted w-24">{plural(d.versions, "version")}</p>
           <p className="font-mono text-sm text-muted w-28">
             <time dateTime={d.changedAt}>{day.format(new Date(d.changedAt))}</time>
@@ -65,6 +69,56 @@ export function DatasetRows({
           </button>
         </li>
       ))}
+    </ul>
+  );
+}
+
+/** The tables taken from documents: one line per document, closed until Show is pressed. */
+export function DatasetGroups({
+  groups,
+  openGroups,
+  onToggle,
+  opening,
+  onOpen,
+}: {
+  groups: DatasetGroup[];
+  openGroups: Record<string, boolean>;
+  onToggle: (g: DatasetGroup, open: boolean) => void;
+  opening: string | null;
+  onOpen: (d: StoredDataset) => void;
+}) {
+  return (
+    <ul className="flex flex-col gap-4">
+      {groups.map((g) => {
+        const open = openGroups[g.documentId] ?? g.open;
+        const label = `${plural(g.total, "table")} from ${g.documentName}`;
+        return (
+          <li key={g.documentId} className="border border-border rounded-lg bg-panel">
+            <div className="flex flex-wrap items-center gap-x-6 gap-y-2 px-5 py-4">
+              <p className="min-w-0 flex-1 basis-64 font-mono text-base text-text truncate" title={label}>
+                {label}
+              </p>
+              <button
+                type="button"
+                onClick={() => onToggle(g, !open)}
+                aria-expanded={open}
+                aria-label={`${open ? "Hide" : "Show"} ${label}`}
+                className="px-4 py-2 rounded-md border border-border bg-canvas text-accent font-mono text-sm hover:bg-border transition-colors"
+              >
+                {open ? "Hide" : "Show"}
+              </button>
+            </div>
+            {open && (
+              <div className="border-t border-border">
+                <DatasetRows datasets={g.tables} opening={opening} onOpen={onOpen} bare without={g.documentName} />
+                {g.tables.length < g.total && (
+                  <p className="font-mono text-sm text-muted px-5 pb-4">{`${g.tables.length} of ${g.total} tables match your search.`}</p>
+                )}
+              </div>
+            )}
+          </li>
+        );
+      })}
     </ul>
   );
 }
@@ -88,6 +142,7 @@ export default function DatasetList() {
   const [shown, setShown] = useState<{ search: string; data: DatasetListResponse } | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [opening, setOpening] = useState<string | null>(null);
+  const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({}); // what the user pressed; otherwise a search opens them
 
   useEffect(() => {
     let stale = false;
@@ -129,6 +184,7 @@ export default function DatasetList() {
   }
 
   const list = shown?.data.datasets ?? [];
+  const groups = shown?.data.groups ?? [];
   const more = (shown?.data.total ?? 0) - list.length;
   return (
     <div className="flex flex-col gap-4">
@@ -150,7 +206,17 @@ export default function DatasetList() {
         </p>
       )}
       {!shown && !problem && <p className="font-mono text-base text-accent animate-pulse">▸ Loading your datasets...</p>}
-      {shown && (list.length > 0 ? <DatasetRows datasets={list} opening={opening} onOpen={handleOpen} /> : <NoDatasets search={shown.search} />)}
+      {shown && list.length > 0 && <DatasetRows datasets={list} opening={opening} onOpen={handleOpen} />}
+      {shown && groups.length > 0 && (
+        <DatasetGroups
+          groups={groups}
+          openGroups={openGroups}
+          onToggle={(g, open) => setOpenGroups((now) => ({ ...now, [g.documentId]: open }))}
+          opening={opening}
+          onOpen={handleOpen}
+        />
+      )}
+      {shown && list.length === 0 && groups.length === 0 && <NoDatasets search={shown.search} />}
       {more > 0 && <p className="font-mono text-sm text-muted">{plural(more, "more dataset")}. Search by name to find them.</p>}
       <DocumentList search={typed.trim()} />
     </div>

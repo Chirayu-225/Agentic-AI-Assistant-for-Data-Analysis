@@ -222,7 +222,7 @@ def main():
     pdf = index(asha, upload(asha, REPORT_PDF, "report.pdf"), "report.pdf")["result"]
     tables = pdf.get("tables") or []
     check("a table found in a PDF is kept as a dataset of its own, and the document keeps its address", len(tables) == 1 and tables[0]["url"].startswith("local://")
-          and "csv_base64" not in tables[0] and any(d["source"] == "document_table" and d["name"] == "Fees.csv" for d in send(asha, "/datasets").json()["datasets"]), pdf)
+          and "csv_base64" not in tables[0] and any(d["source"] == "document_table" and d["name"] == "report.pdf - Table 1, page 1.csv" for g in send(asha, "/datasets").json()["groups"] for d in g["tables"]), pdf)
 
     print("\n== the list, and one document ==")
     listed = send(asha, "/documents").json()

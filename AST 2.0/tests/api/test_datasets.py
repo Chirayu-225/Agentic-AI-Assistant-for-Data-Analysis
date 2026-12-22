@@ -112,7 +112,8 @@ def main():
     url, people = upload(asha, ORDERS.encode(), "orders.csv"), upload(asha, PEOPLE.encode(), "people.csv")
     file = {"fileUrl": url, "filename": "orders.csv"}
     listed = lambda who=asha, q="": {d["name"]: d for d in send(who, "/datasets" + q, method="GET").json()["datasets"]}
-    check("an upload is in the list at once, its rows not counted yet", listed()["orders.csv"]["rows"] is None and listed()["orders.csv"]["versions"] == 1 and listed()["orders.csv"]["source"] == "upload")
+    check("an upload is in the list at once, with its rows counted, before anything opened it", (listed()["orders.csv"]["rows"], listed()["orders.csv"]["columns"]) == (63, 6)
+          and listed()["orders.csv"]["versions"] == 1 and listed()["orders.csv"]["source"] == "upload")
     p = send(asha, "/profile", file).json()
     d = listed()["orders.csv"]
     check("once it was read: rows, columns, size and date", (d["rows"], d["columns"], d["versions"], d["bytes"]) == (63, 6, 1, len(ORDERS)) and d["createdAt"] and "dataset" not in p, d)
@@ -183,8 +184,8 @@ def main():
     upload(asha, b"a report", "report.pdf"), upload(asha, b"notes", "notes.txt")
     got = {n: (x["source"], x["rows"]) for n, x in listed().items()}
     check("each has its own source, with its rows where they are known", all(i["success"] for i in imports) and made["success"]
-          and got == {"orders.csv": ("upload", 61), "copy.csv": ("upload", 63), "people.csv": ("upload", None), "join_result.csv": ("join", 1), "sales.csv": ("mysql", 2),
-                      "stock.csv": ("postgres", 2), "shared.csv": ("drive", None), "Table 1 (page 1).csv": ("document_table", None)}, (got, imports, made))
+          and got == {"orders.csv": ("upload", 61), "copy.csv": ("upload", 63), "people.csv": ("upload", 6), "join_result.csv": ("join", 1), "sales.csv": ("mysql", 2),
+                      "stock.csv": ("postgres", 2), "shared.csv": ("drive", 1), "Table 1 (page 1).csv": ("document_table", 1)}, (got, imports, made))
     check("the last changed first", list(listed())[0] in ("Table 1 (page 1).csv",), list(listed()))
     send(asha, "/pii/scan", {"fileUrl": people, "filename": "people.csv"})
     check("the personal-data check of a joined file counts its rows too", listed()["people.csv"]["rows"] == 6)
