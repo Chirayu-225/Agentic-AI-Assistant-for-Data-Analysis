@@ -33,7 +33,9 @@ _ACTION_OF = {"rescaled": "changed", "converted": "changed", "swapped": "changed
 
 
 def _key(session_id, file_url, scope):
-    return (session_id, file_url, scope)
+    """With the version the dataset is on: another process may have made a newer one."""
+    from storage import working_table
+    return (session_id, file_url, scope, working_table.version_of(session_id, file_url))
 
 
 def _validator_rules(vr: dict):

@@ -15,6 +15,7 @@ The table comes back as it was: its values, types, column names and row numbers,
 """
 from __future__ import annotations
 
+import contextlib
 import datetime as dt
 import decimal
 import hashlib
@@ -24,7 +25,7 @@ import os
 import tempfile
 import uuid
 from dataclasses import dataclass
-from typing import Optional
+from typing import Callable, Optional
 
 import pandas as pd
 
@@ -46,6 +47,10 @@ class Damaged(RuntimeError):
 
 class Gone(LookupError):
     """The dataset is not there (any more), or is not this user's. str(e) is written for the user."""
+
+
+class Refused(Exception):
+    """What was to be saved together with the version is not wanted any more (add(also=...))."""
 
 
 @dataclass(frozen=True)
@@ -218,9 +223,10 @@ def _make_current(conn, owner, dataset_id, version_id) -> None:
     conn.execute("UPDATE datasets SET current_version_id = %s WHERE id = %s AND user_id = %s", (version_id, dataset_id, str(owner)))
 
 
-def add(owner, dataset_id, df: pd.DataFrame, kind: str, from_original: bool = False) -> None:
-    """Saves `df` as a new version and makes it the current one. It comes from the version before it, or from the original
-    when the step started there. The same step with the same result again goes back to the version it made."""
+def add(owner, dataset_id, df: pd.DataFrame, kind: str, from_original: bool = False, also: Callable = lambda conn: None) -> uuid.UUID:
+    """Saves `df` as a new version, makes it the current one and returns its id. It comes from the version before it, or from the original
+    when the step started there. The same step with the same result again goes back to the version it made.
+    `also(conn)` runs in the same transaction, after that: when it raises, there is no new version."""
     in_use.refuse_if_stopped(owner)
     version_id = uuid.uuid4()
     sha, path = store_table(folder(owner), version_id, df), f"users/{uuid.UUID(str(owner))}/versions/{version_id}{ENDING}"
@@ -236,9 +242,12 @@ def add(owner, dataset_id, df: pd.DataFrame, kind: str, from_original: bool = Fa
             else:
                 _repair(owner, known[0], version_id, sha)
                 _make_current(conn, owner, dataset_id, known[0])
-    except Gone:
-        os.remove(os.path.join(folder(owner), f"{version_id}{ENDING}"))
+            also(conn)
+    except (Gone, Refused):
+        with contextlib.suppress(FileNotFoundError):        # it took the place of a lost file of the same content
+            os.remove(os.path.join(folder(owner), f"{version_id}{ENDING}"))
         raise
+    return known[0] if known else version_id
     # after any other error it is not certain whether the record was made: the file stays, and the next start decides
 
 

@@ -13,7 +13,7 @@ Ask plain-English questions about a spreadsheet and get numbers you can check. T
 
 | | |
 |---|---|
-| Automated test modules | **152**, all offline (no network, no API key) |
+| Automated test modules | **155**, all offline (no network, no API key) |
 | Eval gate | **56** hand-checked questions over 4 datasets: 56 correct, **0 wrong answers shown as verified** |
 | Adversarial suite | **92** attack checks: query-plan, sandbox, prompt injection, hijacked model, cross-session, resource |
 | Double computation | **10 of 10** injected engine faults caught; no false alarms over **2,500** random plans |
@@ -166,7 +166,7 @@ flowchart LR
     API --> CLN[data_cleaning<br/>rules, agent, checks, audit trail]
     API --> ANA[analysis<br/>shortcuts, query plan, verify, auto-analyze, joins]
     API --> RAG[rag<br/>passage search in files, cited answers]
-    PG -->|waiting jobs| WRK[jobs.worker<br/>indexes documents]
+    PG -->|waiting jobs| WRK[jobs.worker<br/>indexing, Auto-Analyze,<br/>Data Quality Agent]
     WRK --> RAG
     ANA --> EXE[execution<br/>sandbox, limits, codec]
     CLN --> EXE
@@ -192,7 +192,7 @@ flowchart LR
 | `storage/` | Each user's files, datasets and their versions, caches per user, accounts database |
 | `audit/` | Hash-chained audit log and the change ledger |
 | `auth/` | Accounts, linked sign-ins, sessions and the signed user token |
-| `jobs/` | The worker, a second program that indexes documents from the queue |
+| `jobs/` | The worker, a second program that takes long work from the queue: indexing, Auto-Analyze and the Data Quality Agent |
 | `start.py` | Starts the backend and one worker together |
 | `erasure/` | Deleting one item or a whole account, what goes with it in words, and finishing after a stop |
 | `evaluation/` | Eval harness, eval gate, cleaning benchmark — measures the rest, imported by nothing |
@@ -273,7 +273,7 @@ Use letters and digits in the `ast_app` password, or percent-encode other charac
 
 ### 3. Run the migrations
 
-*When you update an app that is in use:* stop it first. After migration `0010`, documents that were being indexed or were interrupted are put into the queue, and are indexed when the worker first runs.
+*When you update an app that is in use:* stop it first. After migration `0010`, documents that were being indexed or were interrupted are put into the queue, and are indexed when the worker first runs. Migration `0011` changes how the worker takes its jobs, so the app and a worker that you started by itself must both be stopped before it.
 
 *If you used the app when it still kept document indexes in Chroma:* stop the app and make a copy of `AST 2.0\data` first. After migration `0009`, the next start copies each index into files of its own, without computing it again. It compares passages and vectors, and only then removes the old `chroma` folder of that user. Documents can be used meanwhile. If one cannot be copied, the folder stays, the backend log says `[index] document <id>: ...`, and the page offers to index that document again. When the log says *Chroma is not needed any more* (or no `chroma` folder is left under `data\users`), `chromadb` can be taken out of `requirements.txt` and uninstalled. An earlier version of the app cannot read the new files.
 
@@ -338,13 +338,15 @@ Backend and worker together, in a PowerShell window in `AST 2.0`:
 .\astfs\Scripts\python.exe -m start
 ```
 
-This starts two programs: the backend on port 8000, and the **worker**, which indexes documents. Ctrl+C ends both. If the worker stops by itself, it is started again. While you change the backend's code, add `--reload`; the worker does not reload, so restart after a change to indexing:
+This starts two programs: the backend on port 8000, and the **worker**, which indexes documents and runs Auto-Analyze and the Data Quality Agent. Ctrl+C ends both. If the worker stops by itself, it is started again. While you change the backend's code, add `--reload`; the worker does not reload, so restart after a change to that work:
 
 ```powershell
 .\astfs\Scripts\python.exe -m start --reload
 ```
 
-To run them apart, use one window for each. Without a worker everything works except indexing: documents wait in the queue, and the page says that the program is not running.
+To run them apart, use one window for each. Without a worker, indexing, Auto-Analyze and the Data Quality Agent wait in the queue, and the page says that the program is not running. Everything else works.
+
+A worker does one document and up to two long jobs at the same time, so a long analysis does not hold up anybody's documents. After a crash, indexing starts again by itself. Auto-Analyze and the agent do not, because they call the AI: they are marked as interrupted, and the page has a **Run again** button.
 
 ```powershell
 .\astfs\Scripts\python.exe -m uvicorn api:app --port 8000
@@ -353,7 +355,7 @@ To run them apart, use one window for each. Without a worker everything works ex
 .\astfs\Scripts\python.exe -m jobs.worker
 ```
 
-**Memory.** The worker takes about 0.6 GB at first, 1.6 GB once the model for document search is loaded, and up to 1.9 GB while it indexes (measured with 500 passages; a large PDF may need more). The backend takes about as much, because it needs the same model for questions.
+**Memory.** The worker takes about 0.6 GB at first, 1.6 GB once the model for document search is loaded, and up to 1.9 GB while it indexes (measured with 500 passages; a large PDF may need more). With two analyses of a table with 150,000 rows at the same time it took up to 2.2 GB, and their calculations, which run in processes of their own, 0.6 GB each: 3.2 GB in all. The backend takes about as much, because it needs the same model for questions.
 
 Web app, in a second window in `AST NextJS`:
 
@@ -468,7 +470,7 @@ From the `AST 2.0` folder, in PowerShell (the whole suite takes several minutes)
 .\astfs\Scripts\python.exe run_tests.py
 ```
 
-That runs all 152 test modules, offline. Words after it run only the modules whose name contains them:
+That runs all 155 test modules, offline. Words after it run only the modules whose name contains them:
 
 ```powershell
 .\astfs\Scripts\python.exe run_tests.py storage llm
@@ -504,6 +506,7 @@ npm.cmd run build
 - **Old data.** `tests/storage/test_clean_old_data.py` runs the clean-up command on a pretend computer and a throwaway database.
 - **Saved answers.** `tests/api/test_history.py` saves every kind of answer, reopens them in a second process whose model must not be asked, makes saving fail, and looks for planted secrets in everything that was stored.
 - **Documents after a restart.** `tests/api/test_documents.py` kills a process while it indexes, starts a new one, and checks that the job waits for a worker and says *interrupted* after the second time, that every document is listed and answers from its kept index, and that saved document answers reopen without a model call.
+- **Long jobs.** `tests/jobs/test_dataset_jobs.py` compares Auto-Analyze and the Data Quality Agent in a real worker with the same work in a request. `tests/jobs/test_long_jobs.py` kills the worker, cancels and deletes in the middle, and counts every AI call of a stand-in model.
 - **Datasets after a restart.** `tests/api/test_datasets.py` cleans a dataset, starts a second process with nothing in memory, and compares everything the pages show.
 
 ### Eval gate (release check)
@@ -561,6 +564,8 @@ All routes are `POST` unless noted, take JSON, and require the `X-Service-Secret
 | `DELETE /datasets/{id}`, `/documents/{id}`, `/history/{id}`, `/results/{id}` | Delete one item for good; `GET .../deletion` says first what goes with it and what stays |
 | `GET /me/deletion`, `POST /me/delete` | What the account holds, counted; delete the account with everything in it |
 | `/analyze` | Answer a question (shortcut → plan → Python fallback) |
+| `/auto-analyze/start`, `/clean/agent/start` | Put Auto-Analyze or the Data Quality Agent into the queue; the answer is an id |
+| `/jobs/status`, `/jobs/cancel`, `/jobs/latest` | How such a job is going and what it answered; cancel it; what runs or was finished for one dataset |
 | `/auto-analyze`, `/auto-analyze/chart`, `/auto-analyze/follow-up` | Verified findings and charts; grounded follow-ups |
 | `/clean`, `/clean/agent`, `/clean/fill`, `/clean/scale` | Rule cleaning, AI cleaning, exact fills, scale review |
 | `/data-checks` | Value checks (negatives, dates, encoding) |
@@ -587,7 +592,8 @@ All routes are `POST` unless noted, take JSON, and require the `X-Service-Secret
 - **The sandbox is a hardened process, not a container or VM.**
 - **`SANDBOX_LOCAL_FAST_MODE` is a developer setting that turns off sandbox isolation**; the headings still say "sandbox" when it is on.
 - **Prompt injection is reduced, not solved**; a model that obeys injected text still cannot get past the validator or the sandbox.
-- **One backend process is assumed.** The daily AI calls, the request limits and the redos of a chart are counted in the database, for all processes together. Deleting stops running work in every process and empties their caches. The document index is in files that several processes can read, and indexing jobs are in a queue that any number of workers may share. The start-up checks and the breaker state are still per process, so run only one backend.
+- **One backend process is assumed.** The daily AI calls, the request limits and the redos of a chart are counted in the database, for all processes together. Deleting stops running work in every process and empties their caches. The document index is in files that several processes can read, and long jobs are in a queue that any number of workers may share. The start-up checks and the breaker state are still per process, so run only one backend.
+- **Cancelling does not cut off an AI call that is already on its way.** The job stops before the next one, and the call that was made stays counted.
 - **A database administrator can still change history**: versions are fixed for the app and for the owner of the tables, but whoever administers PostgreSQL can drop the triggers.
 - **The second provider is a different model**; the eval gate measured the primary model only.
 - **Scanned PDFs** need OCR, which isn't implemented.

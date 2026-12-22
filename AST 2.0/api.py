@@ -87,7 +87,7 @@ from storage import saved
 from auth import assertion as auth_assertion
 from auth import service as auth_service
 from erasure import erase, goes_with
-from jobs import ai_calls, indexing
+from jobs import ai_calls, dataset as dataset_work, indexing
 from jobs.lease import Lease, Lost
 from ingestion import data_connectors
 from llm.llm_provider import usage_stats as llm_usage_stats
@@ -108,7 +108,7 @@ print(f"[api] PYTHON_SERVICE_SECRET: {'set' if SERVICE_SECRET else 'NOT SET'}", 
 FETCH_TIMEOUT_SECONDS = 120
 
 def _sweep_files() -> None:
-    """Deletions that a stop interrupted are finished first. Indexing jobs are the workers' business (jobs/worker.py). Files that were stored but never recorded, because the
+    """Deletions that a stop interrupted are finished first. Jobs are the workers' business (jobs/worker.py). Files that were stored but never recorded, because the
     app stopped in between, are removed. Without the database nothing is changed: then nobody can say which files are recorded."""
     try:
         if not erase.resume():
@@ -227,7 +227,7 @@ async def unhandled_exception_handler(request: Request, exc: Exception):
 
 
 # Asked over and over, and say nothing worth a record. The status route has its own limit per user.
-_QUIET_PATHS = frozenset({"/health", "/rag/index/status"})
+_QUIET_PATHS = frozenset({"/health", "/rag/index/status", "/jobs/status"})
 _NOT_COUNTED = _QUIET_PATHS | {"/auth/sign-out"}        # signing out must always work
 
 
@@ -526,65 +526,26 @@ def _fetch_blob(file_url: str, user: auth_service.User, name: str = "") -> tuple
     return data, None
 
 
-class _Open:
-    """The dataset a request works on: this file under this name, and the table cleaning has made of it."""
+class _Open(dataset_work.Open):
+    """The dataset a request works on."""
 
     def __init__(self, req, user: auth_service.User):
-        self.owner, self.url, self.filename = str(user.id), req.fileUrl, req.filename
-        self.dataset = datasets.find(user.id, req.fileUrl, req.filename)
-        if self.dataset is not None:        # so that this dataset's audit details can be erased with it
-            audit_log.bind(dataset_id=str(self.dataset.id), filename=self.dataset.name[:80])
-        self.key = working_table.key(req.fileUrl, self.dataset.id if self.dataset else None)
-        version = self.dataset.version if self.dataset else None
-        self.version = version if version is not None and not version.is_original else None      # None: not cleaned yet
-        self.agent_day = self.dataset.agent_since.astimezone().date() if self.dataset and self.dataset.agent_since else None
-
-    def table(self):
-        """The current version's table (a copy), or None while the dataset is still the original file."""
-        hit = working_table.get(self.owner, self.key) if self.version else None
-        return hit.cleaned_df.copy() if hit else None
-
-    def with_table(self) -> dict:
-        table = self.table()
-        return {} if table is None else {"table": table}
-
-    def was_read(self, out) -> None:
-        """Version 1, as soon as a report says how many rows and columns the file has."""
-        if self.dataset is not None and self.dataset.version is None and isinstance(out, dict) and out.get("success") and out.get("totalRows") is not None:
-            versions.record_original(self.owner, self.dataset.id, out["totalRows"], out["totalColumns"])
-
-    def facts(self) -> dict:
-        """What the page shows when a dataset was cleaned before: which version this is, what made it and when."""
-        if self.version is None:
-            return {}
-        return {"dataset": {"versionNo": self.version.number, "changedBy": self.version.words, "changedAt": self.version.created_at.isoformat(timespec="seconds"),
-                            "agentRan": self.agent_day is not None}}
+        super().__init__(user.id, req.fileUrl, req.filename)
 
 
 # ── saving what was answered (storage/saved.py) ──────────────────────────────
 # Only what the page shows is kept, named here field by field, so a field added to an answer later is not saved by accident.
 _ANSWER_FIELDS = ("success", "resultType", "resultData", "error", "unmappable", "abstained", "code", "method", "basis", "description",
                   "rowsAnalyzed", "resultRows", "rowCount", "totalRowCount", "truncated", "llmFallbackUsed")
-_REPORT_FIELDS = ("success", "filename", "droppedUnverified", "chartsError", "timedOut", "llmFallbackUsed")
-_FINDING_FIELDS = ("finding", "action", "question", "code", "evidence", "verified")
-_CHART_FIELDS = ("title", "why", "resultType", "resultData", "code", "failed", "spec", "limitReached")
 _JOIN_FIELDS = ("success", "reasoning", "code", "summary", "takeaway", "relationships", "notes", "tables", "resultType", "resultData",
                 "rowCount", "totalRowCount", "truncated", "columns", "joinCheck", "chart", "llmFallbackUsed")
 
 _savers = ThreadPoolExecutor(max_workers=4, thread_name_prefix="save")
+_only, _text = dataset_work.only, dataset_work.as_text
 SAVE_WAIT_S = 3.0           # the longest an answer waits for its saving
 NOT_SAVED = "This answer could not be saved, so it will not be in your History."
 NOT_SAVED_YET = "Saving this answer is taking long, so it may be missing from your History."
 NOT_IN_REPORT = "This was not added to the saved report, because your data has changed since the report was made."
-
-
-def _only(value: dict, fields: tuple) -> dict:
-    return {k: value[k] for k in fields if k in value}
-
-
-def _text(body: dict) -> str:
-    """The answer as the browser gets it, as JSON text without secrets."""
-    return without_secrets(json.dumps(jsonable_encoder(body), ensure_ascii=False, allow_nan=False))
 
 
 def _plain(text: str, limit: int) -> str:
@@ -626,19 +587,13 @@ def _keep_answer(this: _Open, question: str, out: dict) -> dict:
     return _keep(this.owner, out, work)
 
 
-def _report_chart(chart: dict) -> dict:
-    return _only(chart, _CHART_FIELDS)
-
-
 def _keep_report(this: _Open, out: dict) -> dict:
     if not out.get("success"):
         return out
 
     def work():
-        findings = [_only(f, _FINDING_FIELDS) for f in out.get("insights") or []]
-        body = _only(out, _REPORT_FIELDS) | {"insights": findings, "charts": [_report_chart(ch) for ch in out.get("charts") or []], "followUps": []}
-        report, n = uuid.uuid4(), len(findings)
-        saved.save_result(this.owner, report, saved.REPORT, f"Auto-Analyze, {n} finding{'' if n == 1 else 's'}", _text(body), [saved.source_of(this.dataset)])
+        report = uuid.uuid4()
+        saved.save_result(this.owner, report, saved.REPORT, *dataset_work.report_to_save(out), [saved.source_of(this.dataset)])
         return {"type": "result", "id": str(report)}
     return _keep(this.owner, out, work)
 
@@ -715,7 +670,7 @@ def _keep_chart(this: _Open, req: ChartRedoRequest, out: dict) -> dict:
             if at is None:
                 return None
             charts = list(body["charts"])
-            charts[at] = {"spec": spec, **_report_chart(out["chart"])}
+            charts[at] = {"spec": spec, **dataset_work.report_chart(out["chart"])}
             return _text({**body, "charts": charts})
         if not saved.change_report(this.owner, req.reportId, saved.source_of(this.dataset), replace):
             return {"note": NOT_IN_REPORT}
@@ -952,6 +907,121 @@ def analyze(req: AnalyzeRequest, user: SignedIn):
         # regardless. If this ever fires, it means something slipped past
         # those internal guards and is worth investigating directly.
         return _server_error(e, resultType="error", resultData=None)
+
+
+# ── long work on a dataset, done by a worker (storage/job_queue.py, jobs/dataset_jobs.py) ──
+JOB_GONE = {"success": False, "status": "lost", "error": "This is not there any more. Start it again if you still need it."}
+STOPPED_WORK = {
+    job_queue.REPORT: "Auto-Analyze was interrupted because the app was stopped. It was not started again by itself, so that no AI call is made twice.",
+    job_queue.AGENT: "The Data Quality Agent was interrupted because the app was stopped. It was not started again by itself, so that no AI call is made twice.",
+}
+CANCELLED_WORK = {job_queue.REPORT: "Auto-Analyze was cancelled.", job_queue.AGENT: "The Data Quality Agent was cancelled. Your data was not changed."}
+
+
+class JobRequest(BaseModel):
+    jobId: str = Field(max_length=64)
+
+
+def _start_job(kind: str, req, user) -> dict:
+    """Returns at once with an id to ask about. Asked for twice, it is one job."""
+    _limit("heavy", str(user.id), req.filename)
+    try:
+        if not local_store.is_local_url(req.fileUrl) or not local_store.exists(req.fileUrl, user.id):
+            return _no_file(req.fileUrl)
+        this = _Open(req, user)
+        if this.dataset is None:
+            return _no_file(req.fileUrl)
+        job_id, _ = job_queue.start(user.id, kind, this.dataset.id)
+        return {"success": True, "jobId": str(job_id)}
+    except job_queue.TooMany as e:
+        return {"success": False, "error": str(e)}
+    except Exception as e:
+        return _server_error(e)
+
+
+def _job_answer(user, job: job_queue.Found) -> tuple[dict | None, bool]:
+    """(what the page shows for it, whether the data has changed since). None: it was deleted."""
+    if job.result_id is not None:
+        report = saved.get_result(user.id, str(job.result_id))
+        return (None, True) if report is None else (
+            {**report.body, "redosUsed": report.redos, "saved": {"type": "result", "id": str(report.id)}}, any(u.changed for u in report.used))
+    if job.response is None:
+        return None, True
+    head, body = saved.unpack(job.response)
+    dataset = datasets.get(user.id, str(job.dataset_id)) if job.dataset_id else None
+    now = str(dataset.version.id) if dataset and dataset.version and not dataset.version.is_original else None
+    return body, head.get("version") != now
+
+
+def _job_state(user, job: job_queue.Found | None) -> dict:
+    """waiting (how many jobs come first, and whether a worker runs), running (its stage, and how many AI calls it has made), done,
+    interrupted (with a way to run it again), or lost."""
+    if job is None:         # never existed or another user's: the answer is the same
+        return JOB_GONE
+    state = job.state
+    about = {"jobId": str(job.id), "kind": job.kind, "status": state.status, "elapsed": state.elapsed}
+    if state.status == "waiting":
+        return {"success": True, **about, "before": state.before or 0, "worker": job_queue.worker_is_running()}
+    if state.status == "running":
+        return {"success": True, **about, "stage": state.stage or "reading", **({"aiCalls": state.done} if state.done else {})}
+    if state.status in ("interrupted", "cancelled"):
+        words = STOPPED_WORK if state.status == "interrupted" else CANCELLED_WORK
+        return {"success": False, **about, "status": "interrupted", "cancelled": state.status == "cancelled", "canRunAgain": True, "error": words[job.kind]}
+    answer, changed = _job_answer(user, job)
+    if answer is None:
+        return JOB_GONE
+    return {"success": True, **about, "status": "done", "result": answer, "changed": changed,
+            "endedAt": job.ended_at.isoformat(timespec="seconds") if job.ended_at else None}
+
+
+@app.post("/auto-analyze/start")
+def auto_analyze_start(req: AutoAnalyzeRequest, user: SignedIn):
+    return _start_job(job_queue.REPORT, req, user)
+
+
+@app.post("/clean/agent/start")
+def clean_agent_start(req: CleanAgentRequest, user: SignedIn):
+    return _start_job(job_queue.AGENT, req, user)
+
+
+@app.post("/jobs/status")
+def job_status(req: JobRequest, user: SignedIn):
+    _limit("poll", str(user.id))
+    try:
+        return _job_state(user, job_queue.get(user.id, req.jobId))
+    except Exception as e:
+        return _server_error(e)
+
+
+@app.post("/jobs/cancel")
+def job_cancel(req: JobRequest, user: SignedIn):
+    """Takes a job out of the queue, or stops it before its next AI call. Too late once it is saving its result."""
+    _limit("light", str(user.id))
+    try:
+        job = job_queue.get(user.id, req.jobId)
+        if job is None:
+            return JOB_GONE
+        dataset = datasets.get(user.id, str(job.dataset_id)) if job.dataset_id else None
+        if dataset is not None:
+            audit_log.bind(filename=dataset.name[:80], dataset_id=str(dataset.id))
+        return {"success": True, "cancelled": job_queue.cancel_job(user.id, job.id)}
+    except Exception as e:
+        return _server_error(e)
+
+
+@app.post("/jobs/latest")
+def jobs_latest(req: AutoAnalyzeRequest, user: SignedIn):
+    """For a page that is opened again: what is running for this dataset, and what was finished while the page was closed. An
+    answer about data that has changed since is left out; a saved report stays in the history."""
+    _limit("light", _file_key(user, req.fileUrl), req.filename)
+    try:
+        this = _Open(req, user)
+        if this.dataset is None:
+            return _no_file(req.fileUrl)
+        states = [_job_state(user, job) for job in job_queue.latest(user.id, this.dataset.id) if job.state.status != "cancelled"]
+        return {"success": True, "jobs": {s["kind"]: s for s in states if s["status"] != "lost" and not s.get("changed")}}
+    except Exception as e:
+        return _server_error(e)
 
 
 # ── documents (storage/documents.py) ─────────────────────────────────────────
@@ -1266,6 +1336,7 @@ def data_checks_route(req: CleanRequest, user: SignedIn):
 def clean_agent(req: CleanAgentRequest, user: SignedIn):
     # Separate, explicitly user-triggered endpoint — see cleaning_agent.py's
     # docstring for why this is never called automatically the way /clean is.
+    # It runs in this request, without a worker. The page does not use it: see /clean/agent/start.
     _limit("heavy", str(user.id), req.filename)
 
     content, err = _fetch_blob(req.fileUrl, user, req.filename)
@@ -1285,20 +1356,10 @@ def clean_agent(req: CleanAgentRequest, user: SignedIn):
 
         out = _model_request(lambda: run_cleaning_agent(content, req.filename, this.owner, on_applied=keep), "cleaning_agent")
         if not saved and this.version and isinstance(out, dict) and out.get("success"):
-            _replace_damaged(this, content, keep)
+            dataset_work.replace_damaged(this, content, keep)
         return scrub_result(out)
     except Exception as e:
         return _server_error(e)
-
-
-def _replace_damaged(this: _Open, content: bytes, keep) -> None:
-    """The agent found nothing to change, and the current version cannot be read: go on from the original file."""
-    try:
-        this.table()
-    except versions.Damaged:
-        from ingestion.file_reader import read_tabular_file
-        from data_cleaning.cleaning import rule_based_clean
-        keep(cache_layer.cached_rule_clean(read_tabular_file(content, this.filename), content, rule_based_clean)[0])
 
 
 @app.post("/clean/fill")
@@ -1390,6 +1451,7 @@ def auto_analyze(req: AutoAnalyzeRequest, user: SignedIn):
     # Separate, explicitly user-triggered endpoint — costs several LLM
     # calls (insights + chart plan + up to 3 chart code-gens), see
     # auto_analyze_service.py's docstring for why this is never automatic.
+    # It runs in this request, without a worker. The page does not use it: see /auto-analyze/start.
     _limit("heavy", str(user.id), req.filename)
 
     content, err = _fetch_blob(req.fileUrl, user, req.filename)

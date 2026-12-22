@@ -6,6 +6,7 @@ comes in the environment:
     AST_TEST_HOLD      a word: a text that has it stops at its embedding stage until the file AST_TEST_GO exists
     AST_TEST_LIBRARY   not empty: the library of the real model is loaded before the first text
     AST_TEST_LEASE     "lease,renew" in seconds, shorter than the app's
+    AST_TEST_AI_LOG    the AI is a stand-in too, and each call is written to this file (fake_ai.py, also for AST_TEST_AI_HOLD)
 It says the number of its process and each text it embeds, and otherwise what the worker says.
 """
 import hashlib
@@ -35,6 +36,10 @@ if __name__ == "__main__":
     print(f"PROCESS {os.getpid()}", flush=True)
     from jobs import worker
     from storage import job_queue
+    if os.environ.get("AST_TEST_AI_LOG"):
+        from tests.support import fake_ai
+        fake_ai.install()
+    worker._start_small()
     if os.environ.get("AST_TEST_LEASE"):
         job_queue.LEASE_S, job_queue.RENEW_S = (int(float(x)) if i == 0 else float(x) for i, x in enumerate(os.environ["AST_TEST_LEASE"].split(",")))
     worker.start_warmup = lambda: None

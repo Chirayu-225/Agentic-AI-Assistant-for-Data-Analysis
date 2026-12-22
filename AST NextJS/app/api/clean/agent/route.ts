@@ -1,5 +1,6 @@
 /**
- * app/api/clean/agent/route.ts — triggers the LLM-driven cleaning agent
+ * app/api/clean/agent/route.ts — puts the Data Quality Agent into the queue and returns the job's id at once
+ * (app/api/jobs/status tells how it goes). It is the LLM-driven cleaning agent
  * for nulls rule-based cleaning couldn't resolve. Explicitly separate
  * from /api/clean (which is free, instant, deterministic) since this
  * costs a real LLM call and isn't perfectly deterministic — the user
@@ -8,7 +9,7 @@
 
 import { NextRequest, NextResponse } from "next/server";
 import { requireUser } from "@/lib/auth/session";
-import { runCleaningAgent, upstreamErrorResponse, INCOMPLETE_REQUEST } from "@/lib/pythonClient";
+import { startCleaningAgent, upstreamErrorResponse, INCOMPLETE_REQUEST } from "@/lib/pythonClient";
 
 export async function POST(request: NextRequest) {
   const who = await requireUser();
@@ -33,7 +34,7 @@ export async function POST(request: NextRequest) {
   }
 
   try {
-    const result = await runCleaningAgent(who, { fileUrl, filename });
+    const result = await startCleaningAgent(who, { fileUrl, filename });
     return NextResponse.json(result);
   } catch (err) {
     return upstreamErrorResponse(err, "Cleaning agent service unavailable");

@@ -63,10 +63,13 @@ SENTENCES = {
 REQUESTS = {
     "/analyze": "Asked a question about a dataset",
     "/auto-analyze": "Ran Auto-Analyze",
+    "/auto-analyze/start": "Started Auto-Analyze",
     "/auto-analyze/follow-up": "Asked a follow-up question",
     "/auto-analyze/chart": "Asked for another chart",
     "/multi-table/query": "Asked a question across several datasets",
     "/clean/agent": "Ran the Data Quality Agent",
+    "/clean/agent/start": "Started the Data Quality Agent",
+    "/jobs/cancel": "Cancelled Auto-Analyze or the Data Quality Agent",
     "/clean/fill": "Filled missing values",
     "/clean/scale": "Divided values by 1000",
     "/clean/duplicates": "Removed repeated rows",

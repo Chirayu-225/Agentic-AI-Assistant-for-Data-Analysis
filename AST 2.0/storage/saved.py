@@ -70,6 +70,15 @@ def _body(data: bytes) -> dict:
     return json.loads(gzip.decompress(_head(data)[1]))
 
 
+def pack(head: dict, body: str) -> bytes:
+    """The same form for the answer of a job (jobs/dataset_jobs.py)."""
+    return _pack(head, body)
+
+
+def unpack(data: bytes) -> tuple[dict, dict]:
+    return _head(data)[0], _body(data)
+
+
 # ── saving ───────────────────────────────────────────────────────────────────
 
 @dataclass(frozen=True)
@@ -99,7 +108,9 @@ def save_document_answer(owner, kind: str, document_id: uuid.UUID, indexed_at: O
                             (str(owner), kind, document_id, question, _pack(head, body))).fetchone()[0]
 
 
-def save_result(owner, result_id: uuid.UUID, kind: str, title: str, body: str, sources: list[Source], table: Optional[pd.DataFrame] = None) -> None:
+def save_result(owner, result_id: uuid.UUID, kind: str, title: str, body: str, sources: list[Source], table: Optional[pd.DataFrame] = None,
+                also: Callable = lambda conn: None) -> None:
+    """`also(conn)` runs in the same transaction: when it raises, nothing was saved."""
     import psycopg
     head, path = marks(kind, json.loads(body)), None
     in_use.refuse_if_stopped(owner)
@@ -113,6 +124,7 @@ def save_result(owner, result_id: uuid.UUID, kind: str, title: str, body: str, s
             for s in {s.dataset_id: s for s in sources}.values():
                 conn.execute("INSERT INTO result_sources (result_id, dataset_id, version_id, user_id) VALUES (%s, %s, %s, %s)",
                              (result_id, s.dataset_id, s.version_id, str(owner)))
+            also(conn)
     except psycopg.errors.ForeignKeyViolation:          # one of its datasets was deleted meanwhile: so is what was made from it
         if path:
             os.remove(os.path.join(folder(owner), os.path.basename(path)))

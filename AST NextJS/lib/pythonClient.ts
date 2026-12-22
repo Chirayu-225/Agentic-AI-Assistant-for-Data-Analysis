@@ -30,12 +30,10 @@ if (!process.env.PYTHON_SERVICE_URL || !process.env.PYTHON_SERVICE_SECRET) {
 const FETCH_TIMEOUT_MS = 35_000;
 
 // Every route that calls a language model gets a little more time than the Python service's own request
-// budget for it (REQUEST_DEADLINE_S 120 s, CLEANING_AGENT_DEADLINE_S 180 s, AUTO_ANALYZE_DEADLINE_S 300 s),
+// budget for it (REQUEST_DEADLINE_S 120 s),
 // so the backend gives up first and the user sees its plain message instead of a generic client abort.
-// Keep these about 10 s above the backend numbers if those are changed.
+// Keep it about 10 s above the backend's number if that is changed. Auto-Analyze and the Data Quality Agent take longer; no request waits for them (lib/jobProgress.ts).
 const MODEL_TIMEOUT_MS = 130_000;
-const CLEAN_AGENT_MODEL_TIMEOUT_MS = 190_000;
-const AUTO_ANALYZE_MODEL_TIMEOUT_MS = 310_000;
 
 /** What became of saving an answer: where it is in the history, or a sentence for the user when it is not (fully) there. */
 export interface SavedMark {
@@ -730,35 +728,51 @@ export function removeDuplicates(who: SignedIn, req: { fileUrl: string; filename
   return callPythonService<RemoveDuplicatesResponse>(who, "/clean/duplicates", req, FILE_READ_TIMEOUT_MS);
 }
 
-// LIVE BUG: a 5-sheet, 18MB workbook (hotel_revenue_historical_full-2.xlsx,
-// the same file that filed the /profile timeout above) took 46253ms here
-// and got aborted at the old 45s ceiling — "Cleaning agent service
-// unavailable: The operation was aborted due to timeout", again our own
-// client-side abort, not a Python crash (backend log showed the request
-// reached the LLM stage and printed "[cleaning-agent] 0 defects
-// diagnosed" — it was still running, just past our deadline).
-//
-// WHY THIS ROUTE IS SLOWER THAN /profile'S FILE_READ_TIMEOUT_MS ALONE:
-// cleaning_agent.py's run_cleaning_agent() does NOT share session_cache
-// (that cache only covers /analyze) and does NOT reuse the /profile or
-// /clean call the user already made — it calls read_tabular_file() on
-// its own, fresh, every time. So this endpoint pays that same ~24s
-// large-sheet parse cost (see file_reader.py's _pick_best_excel_sheet
-// docstring) EVERY time it's invoked, THEN does rule_based_clean(),
-// THEN one LLM call to diagnose defects, and — only if defects are
-// found — a SECOND LLM call to generate a fix plus a sandboxed exec
-// (run_sandboxed(..., timeout_seconds=20)) on top of that. 45s was sized
-// as if this were one LLM call over a small in-memory frame; it doesn't
-// have room for a real file parse plus up to two LLM calls plus a
-// sandbox exec, stacked sequentially. 120s covers the worst realistic
-// case (large-sheet parse + diagnose call + fix call + a full 20s
-// sandbox timeout) with headroom, same order of magnitude as this app's
-// other worst-case budget (FETCH_TIMEOUT_SECONDS on the Python side is
-// already 120s for exactly this class of large-file cost).
-const CLEAN_AGENT_TIMEOUT_MS = CLEAN_AGENT_MODEL_TIMEOUT_MS;
+/** Auto-Analyze and the Data Quality Agent are done by the worker: starting one returns its id at once, and the page asks how it goes. */
+export type LongJobKind = "auto_analyze" | "clean_agent";
 
-export function runCleaningAgent(who: SignedIn, req: CleanAgentRequest): Promise<CleanAgentResponse> {
-  return callPythonService<CleanAgentResponse>(who, "/clean/agent", req, CLEAN_AGENT_TIMEOUT_MS);
+export interface JobStart {
+  success: boolean;
+  jobId?: string;
+  error?: string;
+}
+
+export interface JobStatus {
+  success: boolean;
+  jobId?: string;
+  kind?: LongJobKind;
+  status?: "waiting" | "running" | "done" | "interrupted" | "lost";
+  stage?: string;
+  aiCalls?: number; // asked so far
+  elapsed?: number;
+  before?: number; // waiting: jobs that come first
+  worker?: boolean; // waiting: false when no worker runs
+  cancelled?: boolean;
+  canRunAgain?: boolean;
+  result?: unknown; // what the kind answers: AutoAnalyzeResponse or CleanAgentResponse
+  changed?: boolean; // the data has changed since
+  endedAt?: string | null;
+  error?: string;
+}
+
+export function startCleaningAgent(who: SignedIn, req: CleanAgentRequest): Promise<JobStart> {
+  return callPythonService<JobStart>(who, "/clean/agent/start", req);
+}
+
+export function startAutoAnalyze(who: SignedIn, req: AutoAnalyzeRequest): Promise<JobStart> {
+  return callPythonService<JobStart>(who, "/auto-analyze/start", req);
+}
+
+export function jobStatus(who: SignedIn, req: { jobId: string }): Promise<JobStatus> {
+  return callPythonService<JobStatus>(who, "/jobs/status", req);
+}
+
+export function cancelJob(who: SignedIn, req: { jobId: string }): Promise<{ success: boolean; cancelled?: boolean; error?: string }> {
+  return callPythonService(who, "/jobs/cancel", req);
+}
+
+export function latestJobs(who: SignedIn, req: AutoAnalyzeRequest): Promise<{ success: boolean; jobs?: Partial<Record<LongJobKind, JobStatus>>; error?: string }> {
+  return callPythonService(who, "/jobs/latest", req);
 }
 
 export interface AutoAnalyzeRequest {
@@ -820,19 +834,11 @@ export interface AutoAnalyzeResponse {
   droppedUnverified?: number;
   charts?: AutoAnalyzeChart[];
   chartsError?: string | null;
+  redosUsed?: Record<number, number>; // of a report that was opened again
+  followUps?: FollowUpQaPair[];
   timedOut?: boolean; // the request ran out of time part-way: what finished is returned, chartsError says how far it got
   error?: string;
   llmFallbackUsed?: boolean;
-}
-
-// Costs the most of any endpoint here: 1 LLM call for insights, 1 for the
-// chart plan, then up to 3 more LLM calls + sandboxed execs (one per
-// chart), all sequential. Give it more room than the cleaning agent's
-// single LLM call + single sandbox exec.
-const AUTO_ANALYZE_TIMEOUT_MS = AUTO_ANALYZE_MODEL_TIMEOUT_MS;
-
-export function runAutoAnalyze(who: SignedIn, req: AutoAnalyzeRequest): Promise<AutoAnalyzeResponse> {
-  return callPythonService<AutoAnalyzeResponse>(who, "/auto-analyze", req, AUTO_ANALYZE_TIMEOUT_MS);
 }
 
 export interface FollowUpQaPair {

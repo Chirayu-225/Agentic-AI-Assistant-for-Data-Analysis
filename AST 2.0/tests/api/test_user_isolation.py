@@ -61,6 +61,8 @@ def main():
     # several model calls each, and tested elsewhere: here only who may reach them matters
     for name in ("run_auto_analyze", "redo_chart", "answer_followup", "run_cleaning_agent"):
         setattr(api, name, ok)
+    from jobs import dataset_jobs
+    dataset_jobs.run_auto_analyze = dataset_jobs.run_cleaning_agent = ok
 
     def send(who, path, body, **extra):
         signed.reset_limits()
@@ -76,6 +78,7 @@ def main():
     contract = upload(ben, BEN_TEXT, "contract.txt")
     made = send(ben, "/rag/index", {"fileUrl": contract, "filename": "contract.txt"}).json()
     job = send(ben, "/rag/index/start", {"fileUrl": contract, "filename": "contract.txt"}).json()["jobId"]
+    long = send(ben, "/auto-analyze/start", {"fileUrl": orders, "filename": "orders.csv"}).json()["jobId"]
     tables = [{"alias": "orders", "fileUrl": orders, "filename": "orders.csv"}, {"alias": "people", "fileUrl": people, "filename": "people.csv"}]
     joined = send(ben, "/multi-table/query", {"datasets": tables, "query": "orders with their country"}).json()
     check("Ben has files, a document, a job and a join result", made.get("doc_id") and job and joined.get("resultId"), (made, joined))
@@ -88,7 +91,8 @@ def main():
     cases = {       # path: (body with Ben's id, the same body with an id that never existed)
         "/analyze": [{**file(u), "query": "total amount"} for u in (orders, nobody)],
         **{p: [file(u) for u in (orders, nobody)] for p in ("/profile", "/clean", "/pii/scan", "/data-checks", "/clean/agent", "/clean/fill", "/clean/audit",
-                                                              "/clean/audit/csv", "/clean/duplicates", "/auto-analyze", "/rag/index", "/rag/index/start")},
+                                                              "/clean/audit/csv", "/clean/duplicates", "/auto-analyze", "/rag/index", "/rag/index/start",
+                                                              "/auto-analyze/start", "/clean/agent/start", "/jobs/latest")},
         "/clean/scale": [{**file(u), "columns": ["amount"]} for u in (orders, nobody)],
         "/auto-analyze/chart": [{**file(u), "title": "t", "spec": "s"} for u in (orders, nobody)],
         "/auto-analyze/follow-up": [{**file(u), **story} for u in (orders, nobody)],
@@ -96,6 +100,8 @@ def main():
         "/multi-table/result": [{"resultId": i, "kind": "csv"} for i in (joined["resultId"], "0" * 32)],
         "/rag/index/status": [{"jobId": i} for i in (job, "0" * 32)],
         "/rag/index/cancel": [{"jobId": i} for i in (job, "0" * 32)],
+        "/jobs/status": [{"jobId": i} for i in (long, "0" * 32)],
+        "/jobs/cancel": [{"jobId": i} for i in (long, "0" * 32)],
         "/rag/query": [{"docId": i, "filename": "contract.txt", "query": "the notice period?"} for i in (made["doc_id"], "0" * 16)],
         "/rag/insights": [{"docId": i, "filename": "contract.txt"} for i in (made["doc_id"], "0" * 16)],
     }

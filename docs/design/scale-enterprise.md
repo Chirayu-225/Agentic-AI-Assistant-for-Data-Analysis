@@ -77,6 +77,16 @@ As built in S4 (migration 0010, `storage/job_queue.py`, `jobs/`), with these dif
 - `python -m start` starts one backend and one worker. Several backends come with S6.
 - *Measured*: the worker takes 0.55 GB before the model is loaded, 1.6 GB with it, and at most 1.9 GB while indexing 500 passages.
 
+As built in S5 (migration 0011, `jobs/dataset_jobs.py`), with these differences:
+- *Any kind of job*: a kind is a line in `job_queue.KINDS` (its lane, and how often it is started again after a crash) and a function in the worker. A job has a dataset, a document or neither, and settings. The database accepts ids, numbers, switches and single key words there, and nothing else.
+- *Lanes*: jobs of different lanes do not wait for each other, and "one running job for each user" and "5 waiting" hold for each lane. A worker is one process that does one short job (indexing) and two long ones at a time. A second worker process would have cost 1.5 GB more for the libraries and the model.
+- *Results*: `job_results` holds the agent's answer, or the id of the saved report. The last good one for each dataset is kept; other finished jobs go after a day.
+- *The agent saves at the end*, not after each of its two steps, so a cancelled or lost job changes nothing.
+- *Told to end*: a job that has asked the AI is marked interrupted. One that has not goes back into the queue.
+- *Tables in memory* are used only while they are the dataset's current version, because the worker makes versions that the backend has not seen.
+- `/auto-analyze` and `/clean/agent` still do the work in the request, for scripts and tests. The page does not use them.
+- *Measured* with a table of 150,000 rows: the worker takes at most 2.2 GB with two long jobs and a document, and each calculation 0.6 GB in a process of its own; 3.2 GB in all. Indexing one document took 3.5 s alone, 4.3 s beside one long job and 5.1 s beside two.
+
 ### 3.3 Locks and signals between processes
 
 - **Work lock.** Each process keeps one extra connection. Work on a user or document takes a *shared* PostgreSQL advisory lock for it there; a delete asks for the *exclusive* one and waits up to 20 s, as today. *Measured*: a delete is refused while another process works, and gets the lock 0.01 s after that process was killed. A lock does not stop the process that holds it itself, so the count in `in_use.py` stays for work inside one process.
@@ -286,7 +296,7 @@ Each step is one commit and leaves the app working. Every step also runs the ful
 | **S2** (built) | Work locks, stop and forget signals, one finisher | Delete in A while B works, uploads or indexes; B killed; the signal connection cut; nothing of the marker text left | M, 700 |
 | **S3** (built) | Document index in files instead of Chroma, existing ones copied over | The same passages as before on the test documents; stop at each point of the copy; delete leaves no text; 2 processes read and write | L, 900 |
 | **S4** (built) | Job table and worker, for indexing | Each job once with 3 workers; killed worker; late worker cannot save; fair order; A cannot see B's job; cancel | L, 900 |
-| **S5** | Auto-Analyze and the cleaning agent as jobs | Same results as today; closed page; a crash spends no call twice; limits count for the right person | M, 600 |
+| **S5** (built) | Auto-Analyze and the cleaning agent as jobs | Same results as today; closed page; a crash spends no call twice; limits count for the right person | M, 600 |
 | **S6** | Several backends: start command, start-up that leaves others' work alone | The restart, isolation and deletion tests again with 2 backends and a worker; clean in A, ask in B: the new version is used | M, 400 |
 | **S7** | Locust load test with the fake model | The rules of 3.6; a try to reach a real address fails | M, 500 |
 | **A1** | Tables for workspaces, renamed columns, personal workspaces | Migration on a copy of a filled test database: every row, file and hash is the same afterwards | L, 900 |

@@ -3,10 +3,13 @@
 import { NO_WORKER, STAGES, type Progress, type Waiting } from "@/lib/indexProgress";
 
 /** "2 jobs before yours", in words. */
+export function queuePlace(before: number): string {
+  if (before === 0) return "Yours is next.";
+  return before === 1 ? "1 job before yours." : `${before.toLocaleString()} jobs before yours.`;
+}
+
 function place(waiting: Waiting): string {
-  if (!waiting.worker) return NO_WORKER;
-  if (waiting.before === 0) return "Yours is next.";
-  return waiting.before === 1 ? "1 job before yours." : `${waiting.before.toLocaleString()} jobs before yours.`;
+  return waiting.worker ? queuePlace(waiting.before) : NO_WORKER;
 }
 
 /** The stages of indexing, the one running now, and the time so far; before that, the place in the queue. */

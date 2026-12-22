@@ -83,14 +83,13 @@ def document(name: str = "asha", file_name: str = "n.txt") -> str:
 def worker():
     """A worker inside this process, for tests that start an indexing job and follow it. Real ones in processes of their own:
     tests/support/job_worker.py."""
-    import threading
     from jobs import worker as app_worker
     if not os.environ.get("AST_DATABASE_URL"):         # a program started by a test has its database already
         database()
     app_worker.LOOK_EVERY_S = 0.02
     w = app_worker.Worker()
     atexit.register(w.end)              # before the database goes
-    threading.Thread(target=w._loop, name="test-worker", daemon=True).start()
+    w.start()
     return w
 
 

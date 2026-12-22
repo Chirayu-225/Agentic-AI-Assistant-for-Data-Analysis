@@ -87,6 +87,7 @@ class CachedFile:
     csv_bytes: bytes
     cleaned_df: pd.DataFrame
     cached_at: float
+    version: Optional[str] = None      # of the saved version it is; None: the original file (working_table.py)
 
 
 _cache: dict[tuple[str, str], CachedFile] = {}
@@ -117,7 +118,7 @@ def get(session_id: str, file_url: str) -> Optional[CachedFile]:
         return entry
 
 
-def put(session_id: str, file_url: str, filename: str, csv_bytes: bytes, cleaned_df: pd.DataFrame) -> None:
+def put(session_id: str, file_url: str, filename: str, csv_bytes: bytes, cleaned_df: pd.DataFrame, version: Optional[str] = None) -> None:
     """Stores the ALREADY-cleaned DataFrame — the whole point is that the
     next call to get() hands back something query routing + sandboxed
     exec can run against directly, with parsing and cleaning already
@@ -130,7 +131,7 @@ def put(session_id: str, file_url: str, filename: str, csv_bytes: bytes, cleaned
             oldest_key = min(_cache, key=lambda k: _cache[k].cached_at)
             del _cache[oldest_key]
         _cache[key] = CachedFile(
-            filename=filename, csv_bytes=csv_bytes, cleaned_df=cleaned_df, cached_at=time.time(),
+            filename=filename, csv_bytes=csv_bytes, cleaned_df=cleaned_df, cached_at=time.time(), version=version,
         )
 
 

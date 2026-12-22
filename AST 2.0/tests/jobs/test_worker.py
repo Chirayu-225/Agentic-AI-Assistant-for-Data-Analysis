@@ -36,11 +36,11 @@ def until(what, seconds=20):
 class Process:
     """A worker. `hold`: it stops while it embeds a text with this word, until go()."""
 
-    def __init__(self, hold="", lease="", module="tests.support.job_worker", args=("--with-parent",)):
+    def __init__(self, hold="", lease="", module="tests.support.job_worker", args=("--with-parent",), **more):
         self.go_file = os.path.join(os.environ["AST_TEST_STATE"], f"go{id(self)}")
         self.log = []
         self.p = subprocess.Popen([sys.executable, "-m", module, *args], cwd=ROOT, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace",
-                                  env={**os.environ, "PYTHONUTF8": "1", "AST_TEST_HOLD": hold, "AST_TEST_GO": self.go_file, "AST_TEST_LEASE": lease})
+                                  env={**os.environ, "PYTHONUTF8": "1", "AST_TEST_HOLD": hold, "AST_TEST_GO": self.go_file, "AST_TEST_LEASE": lease, **more})
         threading.Thread(target=lambda: [self.log.append(line) for line in self.p.stdout], daemon=True).start()
 
     def said(self, what, seconds=60):

@@ -42,6 +42,13 @@ def main():
         doc, job = documents.claim(owner, sha(name), name, False, here)
         names[doc.id] = name
         return doc.id
+
+    def sql_id(q, *p):
+        return root.execute(q, p).fetchone()[0]
+
+    def others() -> None:
+        found = sql("SELECT DISTINCT lane, settings::text FROM jobs")
+        check("... a document's job has no settings", found == [("short", "{}")], found)
     take = lambda: (lambda j: (j, names[j.document_id]) if j else (None, None))(job_queue.take())
     done = lambda job: documents.finish(job, {"chunk_count": 1}, [], uuid.uuid4())
     late = lambda job: sql("UPDATE jobs SET lease_until = now() - interval '1 second' WHERE id = %s", job.id)
@@ -131,7 +138,7 @@ def main():
     check("another user may still add one", add(cleo, "c2.txt") and documents.cancel(cleo, [d for d in names if names[d] == "c2.txt"][0]))
     check("Asha cannot see, count or cancel Ben's job", job_queue.of_document(asha, fine[0]) is None and documents.cancel(asha, fine[0]) is False and job_queue.of_document(ben, fine[0]).status == "waiting")
     with database.transaction(asha) as conn:
-        check("... nor ask how many come before it", conn.execute("SELECT ast_jobs_before(%s)", (fine[0],)).fetchone()[0] is None)
+        check("... nor ask how many come before it", conn.execute("SELECT ast_jobs_before((SELECT id FROM jobs WHERE document_id = %s))", (fine[0],)).fetchone()[0] is None)
     job, name = take()
     check("a running job is cancelled: its worker can save nothing", documents.cancel(ben, job.document_id) and done(job) == (None, None) and documents.get(ben, job.document_id).status == "interrupted")
     check("... and the document says that it was cancelled", documents.get(ben, job.document_id).error == documents.CANCELLED)
@@ -147,7 +154,8 @@ def main():
     text = json.dumps(sql("SELECT * FROM jobs"), default=str)
     check("no file name", len(sql("SELECT 1 FROM jobs")) > 40 and not [n for n in names.values() if n in text or n.split(".")[0] + "." in text])
     columns = {r[0]: r[1] for r in sql("SELECT column_name, data_type FROM information_schema.columns WHERE table_name = 'jobs'")}
-    check("the only words in it: its kind, its state and its stage", {k for k, t in columns.items() if t not in ("uuid", "integer", "timestamp with time zone")} == {"kind", "status", "stage"}, columns)
+    check("the only words in it: its kind, its lane, its state, its stage and its settings", {k for k, t in columns.items() if t not in ("uuid", "integer", "timestamp with time zone")} == {"kind", "lane", "status", "stage", "settings"}, columns)
+    others()
     job, _ = take()
     try:
         job_queue.renew(job, "My file.pdf")
@@ -159,6 +167,88 @@ def main():
     sql("UPDATE jobs SET ended_at = now() - interval '2 days' WHERE id = %s", job.id)
     job_queue.take()
     check("a finished job is kept for a day", sql("SELECT count(*) FROM jobs WHERE id = %s", job.id) == [(0,)])
+
+    print("\n== a kind of job nobody has thought of yet ==")
+    data = {who: sql_id("INSERT INTO datasets (user_id, name, file_sha256, bytes, source) VALUES (%s, 'My sales.csv', %s, 1, 'upload') RETURNING id", who, "c" * 64) for who in (asha, ben)}
+    job_queue.KINDS["watch_figures"] = job_queue.Kind("night", 2)
+    first, new = job_queue.start(asha, "watch_figures", data[asha], {"metric": uuid.uuid4(), "limit": 2.5, "above": True, "every": "day"})
+    check("it needs a line in KINDS and nothing else: queued with its settings", new and job_queue.get(asha, first).state.status == "waiting")
+    check("... the lanes of the others do not see it", job_queue.take("long") is None)
+    job = job_queue.take("night")
+    check("... its own lane gets it, with everything it needs", (job.id, job.owner, job.dataset_id, job.settings["limit"], job.settings["every"]) == (first, asha, data[asha], 2.5, "day"), job)
+    for n in range(2):
+        late(job)
+        job = job_queue.take("night")
+        check(f"... started again after crash {n + 1}, as its kind says", job is not None and job.id == first)
+    late(job)
+    check("... and not a third time", job_queue.take("night") is None and job_queue.get(asha, first).state.status == "interrupted")
+    alone, _ = job_queue.start(asha, "watch_figures")
+    check("one about nothing in particular works too", job_queue.take("night").id == alone)
+    del job_queue.KINDS["watch_figures"]
+    with database.transaction(ben) as conn:
+        conn.execute("INSERT INTO jobs (user_id, kind, lane) VALUES (%s, 'from_the_future', 'long')", (ben,))
+    check("a kind this worker does not know is left for one that does", job_queue.take("long") is None)
+    sql("DELETE FROM jobs WHERE kind = 'from_the_future'")
+
+    print("\n== what settings may hold ==")
+    def tries(fn):
+        try:
+            fn()
+            return "accepted"
+        except Exception as e:
+            return type(e).__name__
+
+    def past_the_app(value):
+        with database.transaction(asha) as conn:
+            conn.execute("INSERT INTO jobs (user_id, kind, settings) VALUES (%s, 'some_work', %s::jsonb)", (asha, json.dumps(value)))
+    bad = {"a file name": {"file": "My sales.csv"}, "a question": {"q": "who sold most?"}, "a text in a list": {"x": ["day", "Jane Doe"]}, "a text deep inside": {"x": {"y": [{"z": "a@example.com"}]}},
+           "a text as a key": {"Jane Doe": 1}, "a text as a deep key": {"x": [{"Jane Doe": 1}]}}
+    for what, value in bad.items():
+        check(f"{what} is refused, by the app and by the database", (tries(lambda: job_queue.start(asha, job_queue.REPORT, data[asha], value)), tries(lambda: past_the_app(value))) in (("ValueError", "CheckViolation"),),
+              (tries(lambda: job_queue._plain(value)), tries(lambda: past_the_app(value))))
+
+    print("\n== long jobs ==")
+    one, new = job_queue.start(asha, job_queue.REPORT, data[asha])
+    with ThreadPoolExecutor(6) as pool:
+        again = list(pool.map(lambda _: job_queue.start(asha, job_queue.REPORT, data[asha]), range(6)))
+    check("asked for seven times, it is one job", new and set(again) == {(one, False)}, again)
+    two, _ = job_queue.start(asha, job_queue.AGENT, data[asha])
+    three, _ = job_queue.start(ben, job_queue.REPORT, data[ben])
+    before_long = [job_queue.get(w, j).state.before for w, j in ((asha, one), (ben, three), (asha, two))]
+    check("users take turns here too, and documents do not count", before_long == [0, 1, 2], before_long)
+    add(asha, "beside.txt")
+    job = job_queue.take("long")
+    check("one of them runs, and a document of the same user is still taken", job.id == one and take()[1] == "beside.txt")
+    check("... but no second long one of this user", job_queue.take("long").id == three and job_queue.take("long") is None)
+    check("Ben cannot see or cancel it", job_queue.get(ben, one) is None and job_queue.cancel_job(ben, one) is False and job_queue.latest(ben, data[asha]) == [])
+    check("something that is no id at all is simply not there", job_queue.get(asha, "x; DROP TABLE jobs") is None)
+    late(job)
+    check("its worker is gone: shown as interrupted at once, because it may have asked the AI", job_queue.get(asha, one).state.status == "interrupted")
+    fresh, new = job_queue.start(asha, job_queue.REPORT, data[asha])
+    check("... and its user can start another at once, before any worker has looked", new and fresh != one)
+    job = job_queue.take("long")
+    check("the lost one is not taken again", job.id == two and job_queue.get(asha, one).state.status == "interrupted" and sql("SELECT attempt FROM jobs WHERE id = %s", one) == [(1,)], job)
+    job_queue.renew(job, job_queue.FINISHING)
+    check("one that is saving its result is not cancelled any more", job_queue.cancel_job(asha, two) is False)
+    with database.transaction(asha) as conn:
+        check("it ends with its answer", job_queue.end(conn, job, "done", response=b"the answer"))
+    with database.transaction(asha) as conn:
+        check("... once", job_queue.end(conn, job, "done", response=b"another") is False)
+    sql("UPDATE jobs SET ended_at = now() - interval '9 days', created_at = created_at - interval '9 days' WHERE id IN (%s, %s)", two, one)
+    job_queue.take("long")
+    check("the last answer is kept longer than a day, an interrupted job is not", job_queue.get(asha, two).response == b"the answer" and job_queue.get(asha, one) is None)
+    job_queue.cancel_job(asha, fresh)
+    third, _ = job_queue.start(asha, job_queue.AGENT, data[asha])
+    sql("UPDATE jobs SET status = 'running', attempt = 1, started_at = now(), lease_until = now() + interval '1 minute' WHERE id = %s", third)
+    with database.transaction(asha) as conn:
+        job_queue.end(conn, job_queue.Job(third, asha, job_queue.AGENT, None, 1, data[asha]), "done", response=b"newer")
+    job_queue.take("long")
+    check("... until there is a newer one", job_queue.get(asha, two) is None and job_queue.get(asha, third).response == b"newer")
+    for n in range(7):
+        extra = sql_id("INSERT INTO datasets (user_id, name, file_sha256, bytes, source) VALUES (%s, 'x', %s, 1, 'upload') RETURNING id", cleo, f"{n}" * 64)
+        said = tries(lambda: job_queue.start(cleo, job_queue.REPORT, extra))
+    check("five long ones of a user may wait, with a plain sentence for the sixth", said == "TooMany" and str(job_queue.TooMany()) == "You already have 5 jobs waiting. Try again when one of them is done."
+          and tries(lambda: add(cleo, "still.txt")) == "accepted", said)
 
     print("\n== the AI calls of a job ==")
     from jobs import ai_calls, indexing, worker

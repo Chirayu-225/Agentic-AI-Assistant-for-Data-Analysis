@@ -1,12 +1,16 @@
 """
-worker.py - does the waiting jobs (storage/job_queue.py), one after the other. Without it no document is indexed.
+worker.py - does the waiting jobs (storage/job_queue.py). Without it no document is indexed, and neither Auto-Analyze nor the Data
+Quality Agent runs.
 
     python -m jobs.worker           in a window of its own; Ctrl+C ends it
     python -m start                 the backend and a worker together
 
-Any number of workers may run: a job is taken by one of them. Each works for one user at a time and does everything under that user's
-id, so the row rules, the folders and the AI limits are that user's. Told to end, it puts its job back into the queue. When it is
-killed, its lease runs out and another worker, or this one after its restart, does the job.
+Any number of workers may run: a job is taken by one of them. A worker does one short job and two long ones at a time (AT_ONCE), so
+a long job does not hold up the documents of others. They share one process, and with it the memory for the libraries. Each job is
+done under its user's id, so the row rules, the folders and the AI limits are that user's.
+
+Told to end, a worker puts its jobs back into the queue. When it is killed, their leases run out and another worker, or this one
+after its restart, does them. Neither holds for a job that has asked the AI: that one is marked interrupted, and its user decides.
 """
 from __future__ import annotations
 
@@ -15,7 +19,8 @@ import signal
 import sys
 import threading
 import time
-from typing import Callable, Optional
+from dataclasses import dataclass
+from typing import Callable
 
 if __name__ == "__main__":
     from dotenv import load_dotenv
@@ -25,12 +30,14 @@ if __name__ == "__main__":
 from audit import audit_log
 from auth import service as auth_service
 from erasure import erase           # noqa: F401 - from now on this process follows the signals of a deletion
-from jobs import ai_calls, indexing
+from jobs import ai_calls, dataset_jobs, indexing
 from jobs.lease import Lease, Lost
 from rag.warmup import start_warmup
 from storage import database, documents, in_use, job_queue, work_locks
 
 LOOK_EVERY_S = 2.0
+AT_ONCE = {job_queue.SHORT: 1, job_queue.LONG: 2}       # a long job mostly waits for the AI
+SAVE_WAIT_S = 5.0                   # told to end: how long a job that is saving its result may go on
 PUT_BACK_S = 5.0                    # a deletion is waiting for the job's document: it is decided within that time, or a few of them
 WITH_PARENT = "--with-parent"       # end when the program that started this one does: its end of the pipe closes
 
@@ -38,10 +45,10 @@ WITH_PARENT = "--with-parent"       # end when the program that started this one
 class Worker:
     def __init__(self):
         self.ending = threading.Event()
-        self._wake = threading.Event()
-        self._job: Optional[job_queue.Job] = None
+        self._wake = {(lane, n): threading.Event() for lane, many in AT_ONCE.items() for n in range(many)}
+        self._doing: list[Lease] = []
         self._alive = work_locks.Lock(*job_queue.WORKER, shared=True)
-        work_locks.on_signal("job", lambda s: self._wake.set())
+        work_locks.on_signal("job", lambda s: self._wake_all())
         work_locks.on_new_connection(self._say_alive)
 
     def _say_alive(self) -> None:
@@ -49,34 +56,44 @@ class Worker:
 
     def end(self) -> None:
         self.ending.set()
-        self._wake.set()
+        self._wake_all()
+
+    def _wake_all(self) -> None:
+        for event in self._wake.values():
+            event.set()
 
     def run(self) -> None:
-        """Until end(). What it is doing then goes back into the queue."""
-        doing = threading.Thread(target=self._loop, name="jobs", daemon=True)
-        doing.start()
-        while doing.is_alive() and not self.ending.wait(0.5):
-            pass
-        job = self._job
-        if job is not None:
+        """Until end(). What it is doing then goes back into the queue, or is marked interrupted."""
+        self.start()
+        self.ending.wait()
+        until = time.monotonic() + SAVE_WAIT_S
+        while any(lease.saving for lease in self._doing) and time.monotonic() < until:
+            time.sleep(0.05)
+        for lease in list(self._doing):
             try:
-                if job_queue.put_back(job):
-                    job_queue.wake_workers()
-                    print("[worker] put its job back into the queue", flush=True)
+                said = let_go(lease)
+                if said:
+                    print(f"[worker] {said}", flush=True)
             except database.DatabaseUnavailable:
-                print("[worker] could not put its job back; it is taken again in a minute", flush=True)
+                print("[worker] could not put its job back; that is seen to in a minute", flush=True)
+        job_queue.wake_workers()
 
-    def _loop(self) -> None:
+    def start(self) -> None:
+        for lane, n in self._wake:
+            threading.Thread(target=self._loop, args=(lane, n), name=f"jobs-{lane}-{n}", daemon=True).start()
+
+    def _loop(self, lane: str, n: int) -> None:
+        wake = self._wake[lane, n]
         while not self.ending.is_set():
-            self._wake.clear()
-            if not self.one():
-                self._wake.wait(LOOK_EVERY_S)
+            wake.clear()
+            if not self.one(lane):
+                wake.wait(LOOK_EVERY_S)
 
-    def one(self) -> bool:
-        """Does the next job. False when there was none, or no database."""
+    def one(self, lane: str) -> bool:
+        """Does the next job of this lane. False when there was none, or no database."""
         try:
             work_locks.ready()
-            job = job_queue.take()
+            job = job_queue.take(lane)
         except database.DatabaseUnavailable:
             return False
         except Exception as e:
@@ -84,35 +101,48 @@ class Worker:
             return False
         if job is None:
             return False
-        self._job = job
-        if self.ending.is_set():            # told to end while it was taking it
-            return True
+        lease = Lease(job)
+        self._doing.append(lease)
         try:
-            do(job)
+            if self.ending.is_set():        # told to end while it was taking it
+                let_go(lease)
+            else:
+                do(job, lease)
+        except database.DatabaseUnavailable:
+            pass                            # its lease runs out
         finally:
-            self._job = None
+            self._doing.remove(lease)
         return True
 
 
-def do(job: job_queue.Job) -> None:
+def let_go(lease: Lease, seconds: float = 0) -> str:
+    """Not done by this worker any more, and not crashed: it waits again. One that has asked the AI does not, so that no call is
+    made twice. Says what became of it; "" when it was not this worker's any more."""
+    if lease.ai_calls == 0:
+        return "put a job back into the queue" if job_queue.put_back(lease.job, seconds) else ""
+    with database.transaction(lease.job.owner) as conn:
+        return "a job that has asked the AI is interrupted, and not started again by itself" if job_queue.end(conn, lease.job, "interrupted") else ""
+
+
+def do(job: job_queue.Job, lease: Lease | None = None) -> None:
     """Never raises. The log names ids and kinds of errors, nothing of the user's."""
     began, how = time.monotonic(), "done"
     _, context = audit_log.begin_request(method="JOB", path="/jobs/" + job.kind.replace("_", "-"))
     try:
         audit_log.bind(actor=auth_service.audit_actor(job.owner))
-        with Lease(job) as lease:
+        with lease or Lease(job) as lease:
             try:
-                how = "done" if WORK[job.kind](job, lease) else "failed"
+                how = "done" if WORK[job.kind].run(job, lease) else "failed"
             except in_use.BeingDeleted:
                 how = "stopped for a deletion"
-                job_queue.put_back(job, PUT_BACK_S)         # the row goes with what is deleted. If nothing was, it is done later
+                let_go(lease, PUT_BACK_S)                   # the row goes with what is deleted. If nothing was, it is done later
             except Lost:
                 how = "cancelled, or taken by another worker"
             except database.DatabaseUnavailable:
-                how = "stopped: the database is not available, so it is done again"
+                how = "stopped: the database is not available"         # its lease runs out
             except Exception as e:
                 how = f"failed ({type(e).__name__})"
-                documents.fail(job, documents.FAILED)
+                WORK[job.kind].failed(job, e)
     except Exception as e:                                  # not even that could be recorded: its lease runs out
         how += f"; not recorded ({type(e).__name__})"
     finally:
@@ -120,7 +150,18 @@ def do(job: job_queue.Job) -> None:
     print(f"[worker] job {job.id} {how} ({time.monotonic() - began:.1f} s)", flush=True)
 
 
-WORK: dict[str, Callable] = {job_queue.INDEX: indexing.run}
+@dataclass(frozen=True)
+class Work:
+    """How a kind of job is done. run() records its own end; failed() records what stopped it."""
+    run: Callable[[job_queue.Job, Lease], object]
+    failed: Callable[[job_queue.Job, Exception], object] = dataset_jobs.failed
+
+
+WORK: dict[str, Work] = {
+    job_queue.INDEX: Work(indexing.run, lambda job, e: documents.fail(job, documents.FAILED)),
+    job_queue.REPORT: Work(dataset_jobs.report),
+    job_queue.AGENT: Work(dataset_jobs.agent),
+}
 
 
 def _end_with_parent(worker: Worker) -> None:
@@ -155,7 +196,7 @@ def main(args: list[str]) -> int:
     if WITH_PARENT in args:
         _end_with_parent(worker)
     start_warmup()
-    print("[worker] ready. It indexes documents until it is stopped", flush=True)
+    print("[worker] ready. It does the waiting jobs until it is stopped", flush=True)
     worker.run()
     audit_log.flush()
     database.close()
@@ -163,5 +204,13 @@ def main(args: list[str]) -> int:
     os._exit(0)                             # a step that cannot be interrupted may still be running; its result does not count
 
 
+def _start_small() -> None:
+    """Each calculation runs in a process of its own. On Windows that one would first load this whole program again."""
+    program = sys.modules["__main__"]
+    program.__spec__ = None
+    vars(program).pop("__file__", None)
+
+
 if __name__ == "__main__":
+    _start_small()
     sys.exit(main(sys.argv[1:]))

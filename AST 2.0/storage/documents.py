@@ -105,7 +105,7 @@ def claim(owner, sha256: str, name: str, again: bool, here: bool = False) -> tup
             return doc, None
         conn.execute("UPDATE documents SET status = 'indexing', started_at = now(), error = NULL, name = %s WHERE id = %s AND user_id = %s",
                      (clean_name(name), doc.id, str(owner)))
-        job = job_queue.add(conn, owner, doc.id, here)
+        job = job_queue.add(conn, owner, job_queue.INDEX, doc.id, here=here)
     if not here:
         job_queue.wake_workers()
     return doc, job
