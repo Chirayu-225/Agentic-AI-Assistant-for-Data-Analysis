@@ -214,6 +214,10 @@ def _run_one_chart(plan: dict, schema_text: str, df: pd.DataFrame, session_id: s
     from analysis.query_engine import build_chart_code_prompt, llm_with_fallback, extract_and_clean_code
     from execution.sandbox_limits import run_sandboxed
 
+    from security.question_mask import QuestionMask
+    # A redo gets this text back from the browser, so it is masked like anything a person typed.
+    mask = QuestionMask(plan["spec"], {"": df})
+
     base = {"title": plan["title"], "why": plan.get("supports", "")}
     MAX_ATTEMPTS = 2
     last_error = "unknown error"
@@ -221,13 +225,17 @@ def _run_one_chart(plan: dict, schema_text: str, df: pd.DataFrame, session_id: s
     try:
         for attempt in range(1, MAX_ATTEMPTS + 1):
             if attempt == 1:
-                prompt = build_chart_code_prompt(schema_text, plan["spec"])
+                prompt = build_chart_code_prompt(schema_text, mask.question)
             else:
-                prompt = _build_chart_repair_prompt(schema_text, plan["spec"], code, last_error)
+                prompt = _build_chart_repair_prompt(schema_text, mask.question, written, mask.safe(last_error))
                 _log(f"[auto-analyze] chart '{plan['title']}' attempt 1 failed ({last_error}); retrying once")
 
             raw = llm_with_fallback(prompt, temperature=0.1, session_id=session_id)
-            code = extract_and_clean_code(raw)
+            written = extract_and_clean_code(raw)
+            if problem := mask.unusable(written):
+                last_error = problem
+                continue
+            code = mask.restore_code(written)
 
             sbr = run_sandboxed(code, df, timeout_seconds=20)
             if not sbr.success:
@@ -508,14 +516,24 @@ def answer_followup(
                 f"Q: {qa['question']}\nA: {qa['answer']}" for qa in prior_qa
             ) + "\n"
 
+        # The person's own words, now and earlier in this conversation, reach the model with names for the personal values in
+        # them (security/question_mask.py). Earlier answers may repeat such a value, so it is taken out of them too.
+        from security.question_mask import QuestionMask
+        mask = QuestionMask(question, {"": df}, earlier=[qa["question"] for qa in prior_qa])
+        insights_text, prior_qa_text = mask.text(insights_text), mask.text(prior_qa_text)
+        asked = mask.question
+
         schema_text = ", ".join(df.columns.tolist())
-        decision_prompt = build_followup_decision_prompt(schema_text, insights_text, prior_qa_text, question)
+        decision_prompt = build_followup_decision_prompt(schema_text, insights_text, prior_qa_text, asked)
         decision_raw = llm_with_fallback(decision_prompt, temperature=0.1, session_id=session_id)
 
         computed_facts: list[tuple[str, str]] = []  # (what was measured, value)
         if "NO_CODE_NEEDED" not in decision_raw.upper():
             for label, code in _extract_labelled_code_blocks(decision_raw)[:3]:
-                sbr = run_sandboxed(code, df, include_charts=False, timeout_seconds=15)
+                if mask.unusable(code):
+                    print("[auto-analyze followup] one angle looks for a masked text, skipping it", flush=True)
+                    continue
+                sbr = run_sandboxed(mask.restore_code(code), df, include_charts=False, timeout_seconds=15)
                 if sbr.success and sbr.produced:
                     computed_facts.append((label, _format_computed_value(sbr.value)))
                 else:
@@ -543,12 +561,12 @@ def answer_followup(
         from security.pii_redaction import redact_pii_logged
         from security.prompt_injection_guard import wrap_untrusted
         computed_facts = [
-            (redact_pii_logged(label, context="follow-up angle label")[:160],
-             wrap_untrusted(redact_pii_logged(f, context="follow-up computed fact"), source_label="computed result"))
+            (redact_pii_logged(mask.hide(label), context="follow-up angle label")[:160],
+             wrap_untrusted(redact_pii_logged(mask.hide(f), context="follow-up computed fact"), source_label="computed result"))
             for label, f in computed_facts
         ]
-        answer_prompt = build_followup_answer_prompt(insights_text, prior_qa_text, computed_facts, question, currencies)
-        answer = insight_llm(answer_prompt, temperature=0.2)
+        answer_prompt = build_followup_answer_prompt(insights_text, prior_qa_text, computed_facts, asked, currencies)
+        answer = mask.restore_text(insight_llm(answer_prompt, temperature=0.2))
 
         return {"success": True, "answer": answer.strip(), "error": None}
     except UserFacingError as e:

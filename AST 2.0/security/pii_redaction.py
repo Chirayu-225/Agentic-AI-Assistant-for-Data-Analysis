@@ -150,6 +150,9 @@ _UPI_HANDLES = (
     "freecharge|postbank|rbl|yesbank|kotak|airtel|jio"
 )
 
+# "2022 2023 2024" has the shape of a phone number, but it is a list of years.
+_YEARS = re.compile(r"(?:19|20)\d\d(?:[ -](?:19|20)\d\d){2,3}")
+
 # (label, compiled pattern, optional validator). Order matters: more
 # specific / checksum-validated patterns first, the loose phone pattern last.
 _PATTERNS: list[tuple[str, re.Pattern, Optional[Callable[[str], bool]]]] = [
@@ -168,7 +171,7 @@ _PATTERNS: list[tuple[str, re.Pattern, Optional[Callable[[str], bool]]]] = [
     # separator so plain numeric IDs/quantities are not flagged.
     ("PHONE", re.compile(
         r"(?:\+\d{1,3}[ -]?)?(?:\(\d{2,4}\)[ -]?)?\d{2,4}[ -]\d{3,4}[ -]\d{3,4}(?:[ -]\d{2,4})?"
-    ), None),
+    ), lambda s: not _YEARS.fullmatch(s)),
 ]
 
 PATTERN_LABELS = [label for label, _, _ in _PATTERNS]
@@ -207,7 +210,7 @@ def _load_spacy_backend() -> Optional[Callable[[str], list[tuple[int, int]]]]:
     return spans
 
 
-def _apply_ner(text: str) -> tuple[str, int]:
+def _apply_ner(text: str, named: Optional[Callable[[str, str], str]] = None) -> tuple[str, int]:
     global _ner_backend, _ner_init_attempted
     if _ner_backend is None and not _ner_init_attempted and os.environ.get("PII_USE_NER") == "1":
         _ner_init_attempted = True
@@ -220,7 +223,7 @@ def _apply_ner(text: str) -> tuple[str, int]:
         print(f"[pii_redaction] NER backend failed ({e}); skipping name redaction for this text", flush=True)
         return text, 0
     for start, end in spans:
-        text = text[:start] + "[REDACTED_NAME]" + text[end:]
+        text = text[:start] + (named("NAME", text[start:end]) if named else "[REDACTED_NAME]") + text[end:]
     return text, len(spans)
 
 
@@ -258,9 +261,11 @@ def _restore_uuids(text: str, found: list[str]) -> str:
     return _SENTINEL_RE.sub(repl, text)
 
 
-def _redact(text: str, sink: Optional[list] = None) -> tuple[str, dict[str, int]]:
+def _redact(text: str, sink: Optional[list] = None,
+            named: Optional[Callable[[str, str], str]] = None) -> tuple[str, dict[str, int]]:
     """The one redaction pass. `sink`, when given, receives (label, matched value) for every match,
-    for reporting; redact_pii never passes one, so matched values are not kept anywhere."""
+    for reporting; redact_pii never passes one, so matched values are not kept anywhere. `named`, when given,
+    says what to write in place of a match (question_mask.py)."""
     text, uuids = _protect_uuids(text)
     counts: dict[str, int] = {}
     for label, pattern, validator in _PATTERNS:
@@ -273,14 +278,14 @@ def _redact(text: str, sink: Optional[list] = None) -> tuple[str, dict[str, int]
                 n += 1
                 if sink is not None:
                     sink.append((_label, s))
-                return f"[REDACTED_{_label}]"
+                return named(_label, s) if named else f"[REDACTED_{_label}]"
             return s
 
         text = pattern.sub(repl, text)
         if n:
             counts[label] = n
 
-    text, n_names = _apply_ner(text)
+    text, n_names = _apply_ner(text, named)
     if n_names:
         counts["NAME"] = n_names
     return _restore_uuids(text, uuids), counts
@@ -292,6 +297,11 @@ def redact_pii(text: str) -> tuple[str, dict[str, int]]:
     nothing matched — the common case, and not itself worth logging.
     UUIDs are never treated as personal data (see module docstring)."""
     return _redact(text)
+
+
+def redact_with(text: str, named: Callable[[str, str], str]) -> tuple[str, dict[str, int]]:
+    """redact_pii with the same rules, but `named(kind, value)` says what stands in place of each value."""
+    return _redact(text, named=named)
 
 
 def redact_pii_logged(text: str, context: str) -> str:
@@ -387,6 +397,25 @@ def personal_columns(columns) -> list:
     if not withholding_enabled():
         return []
     return [c for c in columns if classify_column_name(c) == "personal"]
+
+
+# A column ending in "name" that has one of these words before it names a thing, not a person.
+_THINGS = {"product", "item", "sku", "category", "city", "region", "state",
+           "country", "company", "brand", "branch", "store", "team",
+           "department", "dept", "plan", "file", "sheet", "project",
+           "vendor", "supplier", "warehouse", "zone", "segment", "channel"}
+
+
+def withheld_columns(columns) -> list:
+    """Columns whose values are not listed for the AI when it is told what a table holds. Stricter than personal_columns,
+    because actual VALUES would be listed: any column that is (or might be) a person's name is withheld unless its name
+    says it names a thing (product_name, city_name, ...). Values of these columns are masked in a typed question too."""
+    held = set(personal_columns(columns))
+    for col in columns:
+        toks = re.split(r"[^a-z0-9]+", str(col).lower())
+        if classify_column_name(col) == "review" or (toks[-1] in ("name", "names") and not (set(toks[:-1]) & _THINGS)):
+            held.add(col)
+    return [c for c in columns if c in held]
 
 
 WITHHELD = "<personal data withheld>"

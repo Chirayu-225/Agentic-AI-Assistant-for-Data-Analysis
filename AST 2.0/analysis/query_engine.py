@@ -78,23 +78,9 @@ def describe_schema(df: pd.DataFrame, max_values: int = 15) -> str:
     Personal-looking columns (names, emails, phones...) get no values, value
     text is PII-redacted, and the caller fences the block as untrusted data.
     """
-    from security.pii_redaction import classify_column_name, personal_columns, redact_pii
+    from security.pii_redaction import redact_pii, withheld_columns
 
-    # Stricter than the global classifier, because this lists actual VALUES:
-    # any column that is (or might be) a person's name is withheld unless
-    # its name says it names a thing (product_name, city_name, ...).
-    non_person = {"product", "item", "sku", "category", "city", "region", "state",
-                  "country", "company", "brand", "branch", "store", "team",
-                  "department", "dept", "plan", "file", "sheet", "project",
-                  "vendor", "supplier", "warehouse", "zone", "segment", "channel"}
-    personal = set(personal_columns(df.columns))
-    for col in df.columns:
-        toks = re.split(r"[^a-z0-9]+", str(col).lower())
-        maybe_person = classify_column_name(col) == "review" or (
-            toks and toks[-1] in ("name", "names") and not (set(toks[:-1]) & non_person)
-        )
-        if maybe_person:
-            personal.add(col)
+    personal = set(withheld_columns(df.columns))
     lines = []
     for col in df.columns:
         s = df[col]

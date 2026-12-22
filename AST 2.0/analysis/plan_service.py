@@ -17,7 +17,9 @@ from typing import Callable, Optional
 import pandas as pd
 
 from analysis import answer_guard
+from analysis import masked_question
 from analysis import query_plan as qp
+from security.question_mask import QuestionMask
 
 PLAN_PROMPT_MARKER = "JSON QUERY PLAN"
 
@@ -86,6 +88,7 @@ class PlanAttempt:
     fallback_reason: Optional[str]
     retried: bool = False
     unmappable: bool = False  # the plan was only a stand-in for the question: do not answer
+    ignored: Optional[str] = None  # why the plan may have left out a masked value of the question
 
 
 def _unsupported(raw: str) -> bool:
@@ -100,26 +103,30 @@ def _unsupported(raw: str) -> bool:
 
 
 def answer_with_plan(df: pd.DataFrame, question: str, schema_text: str,
-                     llm: Callable, session_id: str = "") -> PlanAttempt:
+                     llm: Callable, session_id: str = "", mask: Optional[QuestionMask] = None) -> PlanAttempt:
+    """`question` stays here; the model gets the masked one."""
+    mask = mask or QuestionMask(question, {"": df})
+    fill = masked_question.plan_filler(mask, df)
     if not plan_path_enabled():
         return PlanAttempt(None, 0, "plan route disabled")
     if wants_chart(question):
         return PlanAttempt(None, 0, "chart request")
 
-    raw = llm(build_plan_prompt(schema_text, question), temperature=0.0, session_id=session_id)
+    raw = llm(build_plan_prompt(schema_text, mask.question), temperature=0.0, session_id=session_id)
     calls, retried = 1, False
     if _unsupported(raw):
         return PlanAttempt(None, calls, "model reported the question is outside the plan language")
     try:
-        plan = qp.parse_plan(raw, df)
+        plan = qp.parse_plan(raw, df, fill)
     except qp.PlanError as first_error:
-        raw2 = llm(build_plan_prompt(schema_text, question, error=str(first_error), previous=raw),
+        raw2 = llm(build_plan_prompt(schema_text, mask.question, error=mask.safe(first_error), previous=raw),
                    temperature=0.0, session_id=session_id)
         calls, retried = 2, True
         if _unsupported(raw2):
             return PlanAttempt(None, calls, "model reported the question is outside the plan language", True)
         try:
-            plan = qp.parse_plan(raw2, df)
+            plan = qp.parse_plan(raw2, df, fill)
+            raw = raw2
         except qp.PlanError as second_error:
             return PlanAttempt(None, calls, f"invalid plan after repair: {second_error}", True)
 
@@ -131,4 +138,4 @@ def answer_with_plan(df: pd.DataFrame, question: str, schema_text: str,
         result = qp.execute_plan(plan, df)
     except qp.PlanExecutionError as e:
         return PlanAttempt(None, calls, f"plan failed to execute: {e}", retried)
-    return PlanAttempt(result, calls, None, retried)
+    return PlanAttempt(result, calls, None, retried, ignored=masked_question.unused_value(mask, raw))

@@ -37,7 +37,7 @@ from data_cleaning.cleaning import rule_based_clean
 from ingestion.file_reader import read_tabular_file, should_use_large_csv_path, MAX_RESULT_ROWS
 from ingestion import file_reader as _file_reader
 from ingestion.date_display import plain_date, show_plain_dates
-from execution.sandbox_limits import run_sandboxed
+from execution.sandbox_limits import SandboxResult, run_sandboxed
 from llm.resilience import UserFacingError
 from security.error_scrub import plain_run_error
 
@@ -226,16 +226,20 @@ def _run_large_csv_analysis(csv_bytes: bytes, filename: str, query: str, session
         )
 
         alias = "data"
-        prompt = build_large_csv_sql_prompt(schema_text, query, alias=alias)
+        from analysis.masked_question import large_file_values
+        from security.question_mask import QuestionMask
+        mask = QuestionMask(query, {"": large_file_values(csv_bytes, sample_df, query)})
+        prompt = build_large_csv_sql_prompt(schema_text, mask.question, alias=alias)
         raw = llm_with_fallback(prompt, temperature=0.1, session_id=session_id)
         _reasoning, code = _parse_sql_response(raw)
 
-        if not code:
+        if not code or mask.unusable(code):
             return {
                 "success": False, "resultType": "error", "resultData": None,
                 "error": "This question could not be turned into a query. Try rephrasing it.",
             }
 
+        code = mask.restore_code(code, sql=True)
         sbr = run_large_csv_sql_sandboxed(code, tmp_path, alias=alias, timeout_seconds=60)
     except Exception as e:
         return _failed(e, "large-file analysis failed")
@@ -305,7 +309,13 @@ def _execute_query_against_df(df: pd.DataFrame, query: str, session_id: str) -> 
             extract_and_clean_code,
         )
 
-        shortcut_code = detect_shortcut(query, df)
+        # Personal data in the typed question never reaches the model: it gets names for the values, and the
+        # values are put back here, in the plan or the code that runs. See security/question_mask.py.
+        from security.question_mask import QuestionMask
+        mask = QuestionMask(query, {"": df})
+
+        # A shortcut answers for the whole table, so it is wrong for a question about one person.
+        shortcut_code = None if mask else detect_shortcut(query, df)
         shortcut_used = shortcut_code is not None
         # Column names PLUS value spellings / date ranges, so generated
         # filters match the data (see query_engine.describe_schema). It's
@@ -319,7 +329,7 @@ def _execute_query_against_df(df: pd.DataFrame, query: str, session_id: str) -> 
             # Preferred route for ordinary questions: the model proposes DATA (a plan),
             # code validates and compiles it. See analysis/plan_service.py.
             from analysis import plan_service
-            attempt = plan_service.answer_with_plan(df, query, schema_text, llm_with_fallback, session_id)
+            attempt = plan_service.answer_with_plan(df, query, schema_text, llm_with_fallback, session_id, mask)
             if attempt.unmappable:
                 # Never swap in a different computation, and do not try the code route either.
                 return answer_guard.unmappable_response(df)
@@ -332,7 +342,7 @@ def _execute_query_against_df(df: pd.DataFrame, query: str, session_id: str) -> 
                 verification = plan_verify.verify(res.plan, df, res.frame)
                 # A plan that both engines agree on can still have ignored part of
                 # the question. Where that is detectable, do not claim a cross-check.
-                dropped = plan_verify.dropped_condition(query, res.plan)
+                dropped = plan_verify.dropped_condition(query, res.plan) or attempt.ignored
                 if verification.status == "verified" and dropped:
                     verification = plan_verify.Verification("unverified", [dropped], verification.checks)
                 if verification.status == "disagreement":
@@ -380,9 +390,10 @@ def _execute_query_against_df(df: pd.DataFrame, query: str, session_id: str) -> 
         if shortcut_used:
             code = shortcut_code
         else:
-            prompt = build_analysis_prompt(schema_text, query)
+            prompt = build_analysis_prompt(schema_text, mask.question)
             raw = llm_with_fallback(prompt, temperature=0.1, session_id=session_id)
-            code = extract_and_clean_code(raw)
+            written = extract_and_clean_code(raw)       # as the model wrote it, with the names
+            code = mask.restore_code(written)
 
         # 25s, not sandbox_limits.py's 10s default: on Windows (spawn-only,
         # no fork), each sandboxed run cold-imports pandas/numpy/matplotlib/
@@ -390,7 +401,8 @@ def _execute_query_against_df(df: pd.DataFrame, query: str, session_id: str) -> 
         # 10s locally. Render (Linux, fork) doesn't pay this cost, so
         # production should rarely need anywhere near this ceiling — this
         # is a local-dev accommodation, not evidence the pipeline is slow.
-        sbr = run_sandboxed(code, df, timeout_seconds=25)
+        problem = None if shortcut_used else mask.unusable(written)
+        sbr = SandboxResult(False, error=problem) if problem else run_sandboxed(code, df, timeout_seconds=25)
 
         # One repair attempt, same as Auto-Analyze charts already get: show
         # the model its own code and the exact error. Generated code varies
@@ -399,10 +411,11 @@ def _execute_query_against_df(df: pd.DataFrame, query: str, session_id: str) -> 
         # aren't retried; the repaired code goes through the same sandbox.
         retried = False
         if not sbr.success and not shortcut_used and "timed out" not in (sbr.error or "").lower():
-            retry_prompt = _build_query_repair_prompt(schema_text, query, code, sbr.error)
+            retry_prompt = _build_query_repair_prompt(schema_text, mask.question, written, mask.safe(sbr.error))
             raw = llm_with_fallback(retry_prompt, temperature=0.0, session_id=session_id)
-            repaired = extract_and_clean_code(raw)
-            if repaired.strip() and repaired.strip() != code.strip():
+            rewritten = extract_and_clean_code(raw)
+            repaired = mask.restore_code(rewritten)
+            if repaired.strip() and repaired.strip() != code.strip() and not mask.unusable(rewritten):
                 retried = True
                 first_error = sbr.error
                 code = repaired

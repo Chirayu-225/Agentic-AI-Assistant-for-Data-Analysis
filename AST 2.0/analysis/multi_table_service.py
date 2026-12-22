@@ -497,6 +497,7 @@ def _run_multi_table_query(datasets: list[dict], query: str, session_id: str, in
     file_tables: dict[str, str] = {}          # alias -> temp file path, large CSV/TXT only
     schema_dfs: dict[str, pd.DataFrame] = {}  # alias -> full df (small) or small SAMPLE df (large)
     large_aliases: set[str] = set()
+    contents: dict[str, bytes] = {}           # alias -> the file, large CSV/TXT only
     tmp_paths: list[str] = []
     used_aliases: set[str] = set()
 
@@ -537,6 +538,7 @@ def _run_multi_table_query(datasets: list[dict], query: str, session_id: str, in
                     return _unreadable(filename, e)
 
                 file_tables[alias] = tmp_path
+                contents[alias] = csv_bytes
                 schema_dfs[alias] = sample_df
                 large_aliases.add(alias)
             else:
@@ -551,14 +553,20 @@ def _run_multi_table_query(datasets: list[dict], query: str, session_id: str, in
 
         try:
             from analysis.query_engine import llm_with_fallback
-            from execution.sandbox_limits import run_multi_table_mixed_sql_sandboxed, DEFAULT_MEMORY_MB, LARGE_FILE_MEMORY_MB
+            from execution.sandbox_limits import run_multi_table_mixed_sql_sandboxed, SandboxResult, DEFAULT_MEMORY_MB, LARGE_FILE_MEMORY_MB
 
             all_aliases = list(schema_dfs.keys())  # preserves original dataset order across both branches
             info["relationships"] = describe_relationships(schema_dfs, frozenset(large_aliases))
             schema_text = _build_schema_text(schema_dfs, large_aliases=frozenset(large_aliases))
-            prompt = build_multi_table_prompt(schema_text, query)
+            # The model gets names for the personal values in the question; they are put back here (security/question_mask.py).
+            from analysis.masked_question import large_file_values
+            from security.question_mask import QuestionMask
+            mask = QuestionMask(query, {**dataframe_tables, **{
+                alias: large_file_values(contents[alias], schema_dfs[alias], query) for alias in file_tables}})
+            prompt = build_multi_table_prompt(schema_text, mask.question)
             raw = llm_with_fallback(prompt, temperature=0.1, session_id=session_id)
-            reasoning, code = _parse_sql_response(raw)
+            reasoning, written = _parse_sql_response(raw)          # `written`: as the model wrote it, with the names
+            reasoning, code = mask.restore_text(reasoning), mask.restore_code(written, sql=True)
 
             if not code:
                 print(f"[multi-table] no code block parsed. Raw response:\n{raw}", flush=True)
@@ -577,7 +585,9 @@ def _run_multi_table_query(datasets: list[dict], query: str, session_id: str, in
             # widening the ceiling for every join just because this
             # function is also able to handle large ones.
             memory_mb = LARGE_FILE_MEMORY_MB if file_tables else DEFAULT_MEMORY_MB
-            sbr = run_multi_table_mixed_sql_sandboxed(code, dataframe_tables, file_tables, memory_mb=memory_mb)
+            problem = mask.unusable(written)
+            sbr = SandboxResult(False, error=problem) if problem else run_multi_table_mixed_sql_sandboxed(
+                code, dataframe_tables, file_tables, memory_mb=memory_mb)
 
             # One repair attempt, like single-table questions get: show the
             # model its SQL and the exact DuckDB error (e.g. "Binder Error:
@@ -588,16 +598,17 @@ def _run_multi_table_query(datasets: list[dict], query: str, session_id: str, in
             if not sbr.success and "exceeded" not in (sbr.error or "").lower():
                 repair_prompt = (
                     prompt
-                    + "\n\nYOUR PREVIOUS QUERY FAILED.\nPrevious code:\n```python\n" + code + "\n```\n"
-                    + "Error: " + str(sbr.error) + "\n\n"
+                    + "\n\nYOUR PREVIOUS QUERY FAILED.\nPrevious code:\n```python\n" + written + "\n```\n"
+                    + "Error: " + mask.safe(sbr.error) + "\n\n"
                     + "Rewrite it so it answers the same question and runs. Common causes: a table "
                     + "alias used outside the subquery that defines it, a column that doesn't exist, "
                     + "or a type mismatch in a join (CAST both sides to VARCHAR). Keep the same "
                     + "REASONING + ```python``` format."
                 )
                 repair_raw = llm_with_fallback(repair_prompt, temperature=0.0, session_id=session_id)
-                repair_reasoning, repair_code = _parse_sql_response(repair_raw)
-                if repair_code and repair_code.strip() != code.strip():
+                repair_reasoning, rewritten = _parse_sql_response(repair_raw)
+                repair_reasoning, repair_code = mask.restore_text(repair_reasoning), mask.restore_code(rewritten, sql=True)
+                if repair_code and not mask.unusable(rewritten) and repair_code.strip() != code.strip():
                     first_error = sbr.error
                     retried = True
                     reasoning, code = repair_reasoning or reasoning, repair_code

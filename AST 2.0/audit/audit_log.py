@@ -59,7 +59,7 @@ import os
 import threading
 import time
 import uuid
-from typing import Any, Optional
+from typing import Any, Callable, Optional
 
 from audit import audit_store
 from storage import database
@@ -187,6 +187,15 @@ def bind(**fields) -> None:
         ctx.update({k: v for k, v in fields.items() if v is not None})
 
 
+_hide: contextvars.ContextVar[Optional[Callable[[str], str]]] = contextvars.ContextVar("audit_hide", default=None)
+_QUOTING_FIELDS = ("error", "code", "code_preview", "sql", "reasons")       # these can quote what a person typed
+
+
+def hide_with(fn: Callable[[str], str]) -> None:
+    """`fn` takes the personal values of the typed question out of the later entries of this request."""
+    _hide.set(fn)
+
+
 def current_context() -> dict:
     return _request_ctx.get() or {}
 
@@ -203,6 +212,10 @@ def record(event: str, **fields) -> Optional[dict]:
     if _disabled():
         return None
     try:
+        hide = _hide.get()
+        if hide is not None:
+            fields = {k: ([hide(x) for x in v] if isinstance(v, list) else hide(v)) if k in _QUOTING_FIELDS and v else v
+                      for k, v in fields.items()}
         rec = {"ts": round(time.time(), 3), "event": event, **current_context(), **fields}
         where = _destination()
         if where == "database":

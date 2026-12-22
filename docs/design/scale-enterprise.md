@@ -1,6 +1,6 @@
 # Design: scale, workspaces, admin dashboard and private-data policy
 
-Status: **design only, nothing here is built**. It continues [login-persistence.md](login-persistence.md). Limits: this computer only, no Docker, free tools and free tiers only.
+Status: **design accepted on 22 December 2026, with every recommended answer in section 9**. The steps in section 8 say what is built. It continues [login-persistence.md](login-persistence.md). Limits: this computer only, no Docker, free tools and free tiers only.
 
 Facts marked *measured* were tried on this computer (16 logical processors, 15.7 GB of memory) with throwaway data. Numbers marked *start value* are a first guess, to be changed after the load test.
 
@@ -200,7 +200,7 @@ A page **Service**, shown only to accounts marked with `python -m auth.make_admi
 **What is missing:**
 - Nobody can choose anything for their own data.
 - A personal column with an unusual name is not recognised.
-- **The question you type is sent as it is.** *Measured* with a fake model: an email address typed in a question about a table was in all three texts made for the AI.
+- ~~The question you type is sent as it is.~~ Fixed before step S1: the typed question is masked with the rules of the data, and the real value is put back only on this computer (`security/question_mask.py`).
 - The free backup provider follows other rules. Google's [terms for unpaid use](https://ai.google.dev/gemini-api/terms-archive/terms_11_20_25) say that content may be used to improve its products and read by people, and ask not to send personal data. This was read in archived versions, so check the current one.
 
 ### 6.2 Proposal
@@ -209,7 +209,7 @@ The owner chooses one level for the workspace:
 
 | Level | What may go to the AI provider | What the user notices |
 |---|---|---|
-| **Standard** | As today, and the question is masked too | Nothing new |
+| **Standard** | As today | Nothing new |
 | **Strict** | Column names, types and counts, and the question, masked. No values from cells, no text of documents | Questions about tables still work, sometimes less well. Written insights, follow-ups and questions about documents are off, and the page says why |
 | **No AI** | Nothing | Profile, rule-based cleaning, data checks, joins already made and saved answers still work |
 
@@ -277,7 +277,7 @@ Each step is one commit and leaves the app working. Every step also runs the ful
 | **A2** | Person and workspace apart in the code; roles in the row rules | Every route for owner, editor, viewer, former member and stranger; the row rules with the app's checks switched off | L, 1,200 |
 | **A3** | Pages: switch, members, invitations | Wrong, unverified and expired invitation; two tabs with two workspaces; last owner | M, 800 |
 | **A4** | Deleting with workspaces | Every row of 4.4; stop at each point; the audit chain; other teams unchanged | L, 900 |
-| **C1** | The gate, with today's rules as Standard, and the question masked | Marker texts of each kind through every AI feature; a call without a declaration; the answers of the eval gate unchanged | M, 700 |
+| **C1** | The gate, with today's rules as Standard (the typed question is masked already) | Marker texts of each kind through every AI feature; a call without a declaration; the answers of the eval gate unchanged | M, 700 |
 | **C2** | Levels, switches, private columns, the line that says what is sent | Every level with every feature; policy changed while a job waits; policy not readable; viewer and editor cannot change it | L, 900 |
 | **B1** | Figures and the read-only page | Not an administrator: refused, also in the database; no marker text in any reply; totals right with 2 backends | M, 700 |
 | **B2** | Limit and pause | Paused account: requests and jobs stop; entry in My activity; an administrator cannot pause themselves | S, 300 |
@@ -290,7 +290,9 @@ Two backends may run only after S6. Until then the app is started with one, as t
 
 ## 9. Questions
 
-| # | Question | Recommended answer |
+All 12 recommended answers were accepted on 22 December 2026. They are the decisions for the build.
+
+| # | Question | Decision |
 |---|---|---|
 | 1 | Replace Chroma with one index file for each document? | **Yes.** Chroma does not support several processes on one folder, and deleting becomes simpler. The other way is a separate Chroma server: one more program to run |
 | 2 | How many processes? | **2 backends and 1 worker**, about 5 GB. Changed by one setting |

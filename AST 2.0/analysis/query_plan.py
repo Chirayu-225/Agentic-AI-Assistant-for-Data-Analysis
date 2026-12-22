@@ -325,8 +325,9 @@ def validate_plan(plan: Any, df: pd.DataFrame) -> Plan:
                 order_by=tuple(order), limit=int(limit))
 
 
-def parse_plan(text: str, df: pd.DataFrame) -> Plan:
-    """Extract and validate a JSON plan from raw model output."""
+def parse_plan(text: str, df: pd.DataFrame, fill=None) -> Plan:
+    """Extract and validate a JSON plan from raw model output. `fill` may change the plan before it is checked
+    (masked_question.plan_filler)."""
     if not isinstance(text, str) or not text.strip():
         raise PlanError("the model returned no plan")
     if len(text) > MAX_PLAN_CHARS:
@@ -338,7 +339,7 @@ def parse_plan(text: str, df: pd.DataFrame) -> Plan:
         obj = json.loads(text[start:end + 1])
     except (ValueError, RecursionError):
         raise PlanError("the plan is not valid JSON") from None
-    return validate_plan(obj, df)
+    return validate_plan(fill(obj) if fill else obj, df)
 
 
 # ── compilation ────────────────────────────────────────────────────────────

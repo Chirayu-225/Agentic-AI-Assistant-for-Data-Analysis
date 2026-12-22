@@ -488,7 +488,11 @@ MAX_BULLETS = 6
 MAX_WORDS_PER_BULLET = 25
 MAX_NARROW_SENTENCES = 2
 
-def build_rag_prompt(query: str, chunks: list[str], doc_name: str) -> str:
+def build_rag_prompt(query: str, chunks: list[str], doc_name: str, mask=None) -> str:
+    """The question goes in masked. A value it names has the same name in the passages, so the model can still connect them."""
+    from security.question_mask import QuestionMask
+    mask = mask or QuestionMask(query, for_text=True)
+    doc_name = mask.safe(doc_name)
     # AI SECURITY: these chunks are raw text pulled straight from a
     # user-uploaded document — the single least controlled input this
     # app handles (unlike a CSV's structured columns, a PDF/DOCX can
@@ -501,7 +505,7 @@ def build_rag_prompt(query: str, chunks: list[str], doc_name: str) -> str:
     from security.pii_redaction import redact_pii_logged
     from security.prompt_injection_guard import wrap_untrusted
     context = "\n\n---\n\n".join(
-        f"[Passage {i+1}]\n{redact_pii_logged(chunk, context=f'RAG passage {i+1}')}"
+        f"[Passage {i+1}]\n{redact_pii_logged(mask.hide(chunk), context=f'RAG passage {i+1}')}"
         for i, chunk in enumerate(chunks)
     )
     context = wrap_untrusted(context, source_label=f'document "{doc_name}"')
@@ -511,7 +515,7 @@ RETRIEVED PASSAGES:
 {context}
 
 USER QUESTION:
-{query}
+{mask.question}
 
 Instructions:
 - Answer the question using ONLY the information in the passages above.
@@ -541,8 +545,9 @@ Write nothing else: no headings, tables or closing remarks.
 
 def build_insight_extraction_prompt(chunks: list[str], doc_name: str) -> str:
     # Same redact-then-fence treatment as build_rag_prompt above.
-    from security.pii_redaction import redact_pii_logged
+    from security.pii_redaction import redact_pii, redact_pii_logged
     from security.prompt_injection_guard import wrap_untrusted
+    doc_name = redact_pii(doc_name)[0]
     # Use first 8 chunks for overview — enough for a 3B model context window
     sample = "\n\n---\n\n".join(
         f"[Passage {i+1}]\n{redact_pii_logged(chunk, context=f'RAG insight passage {i+1}')}"
@@ -613,7 +618,9 @@ def rag_answer_with_sources(doc_id: str, query: str, doc_name: str,
     from security.pii_redaction import redact_pii_logged
     scored = retrieve_with_scores(doc_id, query, top_k=top_k, owner=owner)
     chunks = [c for c, _ in scored]
-    prompt = build_rag_prompt(query, chunks, doc_name)
+    from security.question_mask import QuestionMask
+    mask = QuestionMask(query, for_text=True)
+    prompt = build_rag_prompt(query, chunks, doc_name, mask)
     answer = llm_chat_call(prompt, temperature).strip()
     sources = []
     for i, (chunk, dist) in enumerate(scored, start=1):
@@ -626,7 +633,8 @@ def rag_answer_with_sources(doc_id: str, query: str, doc_name: str,
             "text": text,
             "distance": round(float(dist), 4) if dist is not None else None,
         })
-    return {"answer": answer, "sources": sources, "figureCheck": _figure_check(answer, sources)}
+    # The figures are checked before the values are put back: digits of a phone number are not a figure of the document.
+    return {"answer": mask.restore_text(answer), "sources": sources, "figureCheck": _figure_check(answer, sources)}
 
 
 def extract_document_insights(doc_id: str, doc_name: str,
