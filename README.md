@@ -13,7 +13,7 @@ Ask plain-English questions about a spreadsheet and get numbers you can check. T
 
 | | |
 |---|---|
-| Automated test modules | **177**, all offline (no network, no API key) |
+| Automated test modules | **178**, all offline (no network, no API key) |
 | Eval gate | **56** hand-checked questions over 4 datasets: 56 correct, **0 wrong answers shown as verified** |
 | Adversarial suite | **92** attack checks: query-plan, sandbox, prompt injection, hijacked model, cross-session, resource |
 | Double computation | **10 of 10** injected engine faults caught; no false alarms over **2,500** random plans |
@@ -60,10 +60,11 @@ All screenshots use the sample file `AST 2.0/eval_data/sample_sales.csv`.
 3. [Features](#features)
 4. [Architecture](#architecture)
 5. [Getting started (Windows)](#getting-started-windows)
-6. [Configuration](#configuration)
-7. [Testing and evaluation](#testing-and-evaluation)
-8. [API](#api)
-9. [Known limitations](#known-limitations)
+6. [Outside AI programs](#outside-ai-programs)
+7. [Configuration](#configuration)
+8. [Testing and evaluation](#testing-and-evaluation)
+9. [API](#api)
+10. [Known limitations](#known-limitations)
 
 ---
 
@@ -381,6 +382,40 @@ Open `http://localhost:3000` (`http://127.0.0.1:3000` leads there). [docs/manual
 
 **What is stored.** The files and every version of your datasets are in `AST 2.0\data`, their records in the accounts database. A backup needs both.
 
+## Outside AI programs
+
+An AI program on this computer, such as Claude Desktop or Claude Code, can ask this app for file names, columns and saved answers. It is off until an owner of the workspace turns it on. What it gets goes on to that program's provider.
+
+The connection is a small program of its own in `AST outside`. It holds no rules: every check is in the backend. It has its own Python environment, so nothing of it gets into the app's. Install it once, in PowerShell from the project folder:
+
+```powershell
+cd "AST outside"
+```
+```powershell
+python -m venv venv
+```
+```powershell
+.\venv\Scripts\python.exe -m pip install --require-hashes --only-binary :all: -r requirements.txt
+```
+
+`python` must be 3.11 or newer, 64 bit. Each package has a fixed version and the hash of its file; pip refuses anything else.
+
+Then:
+
+1. **Privacy**, *AI programs outside of this app*: choose *Figures*.
+2. **Account**, *AI programs with access*: make an access token. The page then shows the finished settings for Claude Desktop and the finished command for Claude Code. They are shown only this once.
+3. Claude Desktop: Settings, Developer, Edit Config. Paste, save, quit Claude Desktop completely and start it again. Claude Code: run the command in PowerShell. `claude mcp list` shows whether it is connected.
+
+To end it, press **End access** on the Account page. To take it out of the programs, delete the entry `ai-data-assistant` in the settings of Claude Desktop, or run:
+
+```powershell
+claude mcp remove --scope user ai-data-assistant
+```
+
+If it does not work: the app must be running. Claude Desktop writes what went wrong to `%APPDATA%\Claude\logs`.
+
+> **Be careful with files from others.** A file can hold text that gives the AI orders. This app marks such text and lets no program change anything, but it does not control what the AI program does with its other tools. Do not connect one that can send messages or change files without asking you.
+
 ## Owner commands
 
 Run from the `AST 2.0` folder. Those that use a database ask for the password on the screen; it is not stored or logged, and `.env` is not read.
@@ -482,7 +517,7 @@ From the `AST 2.0` folder, in PowerShell (the whole suite takes several minutes)
 .\astfs\Scripts\python.exe run_tests.py
 ```
 
-That runs all 177 test modules, offline. Words after it run only the modules whose name contains them:
+That runs all 178 test modules, offline. Words after it run only the modules whose name contains them:
 
 ```powershell
 .\astfs\Scripts\python.exe run_tests.py storage llm
@@ -518,6 +553,7 @@ npm.cmd run build
 - **Old data.** `tests/storage/test_clean_old_data.py` runs the clean-up command on a pretend computer and a throwaway database.
 - **Saved answers.** `tests/api/test_history.py` saves every kind of answer, reopens them in a second process whose model must not be asked, makes saving fail, and looks for planted secrets in everything that was stored.
 - **Documents after a restart.** `tests/api/test_documents.py` kills a process while it indexes, starts a new one, and checks that the job waits for a worker and says *interrupted* after the second time, that every document is listed and answers from its kept index, and that saved document answers reopen without a model call.
+- **Outside AI programs.** `tests/api/test_outside_reading.py` looks for planted names in everything an outside program can get. `tests/outside/test_bridge.py` plays such a program with the package's own client. It uses port 8100 and needs the environment in `AST outside/venv`; without it the test is reported as SKIPPED.
 - **Long jobs.** `tests/jobs/test_dataset_jobs.py` compares Auto-Analyze and the Data Quality Agent in a real worker with the same work in a request. `tests/jobs/test_long_jobs.py` kills the worker, cancels and deletes in the middle, and counts every AI call of a stand-in model.
 - **Datasets after a restart.** `tests/api/test_datasets.py` cleans a dataset, starts a second process with nothing in memory, and compares everything the pages show.
 

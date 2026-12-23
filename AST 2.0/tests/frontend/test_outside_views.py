@@ -18,6 +18,8 @@ FAIL = []
 SHOW = r"""
 const panel = load("components/OutsideProgramsPanel"), sw = load("components/OutsideSwitchForm");
 const change = (more) => out(h(sw.default, { saved: "off", mayChange: true, noAi: false, busy: false, onSave() {}, ...more }));
+const settings = load("lib/outsideSettings");
+const bridge = { python: "C:\\Users\\O'Neil\\AST outside\\venv\\Scripts\\python.exe", script: "C:\\Users\\O'Neil\\AST outside\\bridge.py", installed: true, port: 8000 };
 const found = { success: true, items: [], outside: "figures", level: "standard", mayCompute: true, mostDays: 90 };
 const form = (more) => out(h(panel.NewProgramForm, { found: { ...found, ...more }, workspace: "the team “Sales <b>”", busy: false, onMake() {} }));
 const items = [{ id: "1", name: "Helper <i>", team: "Sales", rights: ["read", "compute"], expiresAt: "2027-01-22T10:00:00+00:00", lastUsedAt: null },
@@ -25,7 +27,8 @@ const items = [{ id: "1", name: "Helper <i>", team: "Sales", rights: ["read", "c
 process.stdout.write(JSON.stringify({
   owner: change({}), member: change({ mayChange: false }), noAi: change({ noAi: true }),
   form: form({}), text: form({ outside: "figures_and_text" }), viewer: form({ mayCompute: false }), strict: form({ level: "strict", outside: "figures_and_text" }), off: form({ outside: "off" }), none: form({ level: "no_ai" }),
-  token: out(h(panel.TokenShown, { token: "ast_out_<b>x", onDone() {} })), list: out(h(panel.ProgramList, { items, busy: false, onEnd() {} })), empty: out(h(panel.ProgramList, { items: [], busy: false, onEnd() {} })),
+  token: out(h(panel.TokenShown, { token: "ast_out_<b>x", bridge, onDone() {} })), missing: out(h(panel.ConnectSteps, { token: "t", bridge: { ...bridge, installed: false } })),
+  json: settings.settingsText("ast_out_x", bridge), json2: settings.settingsText("ast_out_x", { ...bridge, port: 8100 }, "3100"), command: settings.addCommand("ast_out_x", bridge, "3000"), list: out(h(panel.ProgramList, { items, busy: false, onEnd() {} })), empty: out(h(panel.ProgramList, { items: [], busy: false, onEnd() {} })),
 }));
 """
 
@@ -47,6 +50,18 @@ def main():
     if r.returncode:
         raise SystemExit(1)
     page = {name: html.replace("<!-- -->", "") for name, html in json.loads(r.stdout).items()}
+    print("== how to connect ==")
+    python, script = (f"C:\\Users\\O'Neil\\AST outside\\{p}" for p in ("venv\\Scripts\\python.exe", "bridge.py"))
+    now, other = json.loads(page["json"]), json.loads(page["json2"])
+    check("the settings start this folder's bridge with the token", now == {"mcpServers": {"ai-data-assistant": {"command": python, "args": [script], "env": {"AST_OUTSIDE_TOKEN": "ast_out_x"}}}}, now)
+    check("... and name the ports only when they are not the usual ones", other["mcpServers"]["ai-data-assistant"]["env"] == {"AST_OUTSIDE_TOKEN": "ast_out_x", "AST_PORT": "8100", "AST_WEB_PORT": "3100"}, other)
+    shell = shutil.which("powershell")
+    if shell:                           # what PowerShell makes of the command: a function in the place of the program shows its parts
+        told = subprocess.run([shell, "-NoProfile", "-Command", "function claude { ConvertTo-Json -Compress @($args) }\n" + page["command"]], capture_output=True, text=True, encoding="utf-8", timeout=60)
+        check("PowerShell passes the command on whole", json.loads(told.stdout or "[]") == ["mcp", "add", "--scope", "user", "--env", "AST_OUTSIDE_TOKEN=ast_out_x", "--transport", "stdio", "ai-data-assistant", "--", python, script], told.stdout + told.stderr)
+    check("the full command is on the page, for both programs", all(w in page["token"] for w in ("CLAUDE DESKTOP", "CLAUDE CODE", "bridge.py", "claude mcp add", "history")))
+    check("it says when the bridge is not installed", "not installed yet" in page["missing"] and "not installed yet" not in page["token"])
+
     print("== the owner's switch ==")
     check("three choices, and where results go", all(w in page["owner"] for w in ("Nothing", "Figures and text", "Results go to the AI program and to its provider", "cannot call them back")))
     check("an owner can save, the others see it locked", ">Save this choice</button>" in page["owner"] and ">Save this choice</button>" not in page["member"] and "<fieldset disabled" in page["member"])

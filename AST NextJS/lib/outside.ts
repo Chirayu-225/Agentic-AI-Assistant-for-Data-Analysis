@@ -1,4 +1,5 @@
 /** lib/outside.ts — AI programs outside of this app: the owner's switch and the access tokens (AST 2.0/auth/outside_tokens.py). */
+import type { Bridge } from "@/lib/outsideSettings";
 import type { PrivacyLevel } from "@/lib/privacy";
 
 export type OutsideSwitch = "off" | "figures" | "figures_and_text";
@@ -21,6 +22,7 @@ export interface OutsidePrograms {
   level: PrivacyLevel;
   mayCompute: boolean;
   mostDays: number;
+  bridge: Bridge;
 }
 
 export interface NewOutsideToken {

@@ -195,7 +195,8 @@ def frontend_strings(node, sample=""):
 
 
 # Names settings in the server log; what the visitor reads comes from lib/auth/messages.ts.
-FRONTEND_INTERNAL = {"lib/auth/config.ts"}
+# lib/bridgePlace.ts has no text for the screen, only the place of a program that the copied settings have to name.
+FRONTEND_INTERNAL = {"lib/auth/config.ts", "lib/bridgePlace.ts"}
 
 
 def frontend_offenders(found):

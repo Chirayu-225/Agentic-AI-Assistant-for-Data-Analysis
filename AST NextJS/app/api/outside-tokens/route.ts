@@ -4,6 +4,7 @@
  */
 import { NextResponse, type NextRequest } from "next/server";
 import { requireUser } from "@/lib/auth/session";
+import { bridgePlace } from "@/lib/bridgePlace";
 import { OUTSIDE_RIGHTS } from "@/lib/outside";
 import { INCOMPLETE_REQUEST, listOutsidePrograms, makeOutsideToken, upstreamErrorResponse } from "@/lib/pythonClient";
 
@@ -14,7 +15,7 @@ export async function GET() {
   if (who instanceof NextResponse) return who;
 
   try {
-    return NextResponse.json(await listOutsidePrograms(who), NOT_KEPT);
+    return NextResponse.json({ ...(await listOutsidePrograms(who)), bridge: bridgePlace() }, NOT_KEPT);
   } catch (err) {
     return upstreamErrorResponse(err, "The list could not be loaded");
   }

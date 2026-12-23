@@ -210,6 +210,13 @@ Short sections for the project report, one for each feature. "Tested" means an a
 **How it was tested.** `test_outside_reading.py` tries every route with the wrong kind of sign-in, and as owner, editor, viewer, former member and stranger. It plants marker names in files, titles and answers and looks for them in every result. A separate reviewer then found six ways to get more than allowed; each is closed and has its own check. Two real processes ask 40 times at once: exactly 20 calls go through.
 **Limits.** An instruction hidden in a file name still reaches the outside program, as marked data. What that program then does is outside of this app.
 
+## The bridge to an outside AI program
+
+**What it does.** Claude Desktop, Claude Code and similar programs can use the app's tools through the Model Context Protocol (MCP).
+**How it works.** The AI program starts a small Python program and talks to it over standard input and output. The small program turns each tool call into one request to the app on 127.0.0.1. It has its own environment, imports nothing from the app and holds only the access token and four fixed descriptions. All checks are in the app, so changing the small program gains nothing.
+**How it was tested.** `test_bridge.py` uses the test client of the official package, with the newest protocol and an older one, and an old client written by hand. It tries 14 kinds of failure, a proxy, a redirect, and a print in the wrong place. It checks that only 127.0.0.1 is contacted.
+**Limits.** It was tested with the package's client, not with Claude Desktop or Claude Code themselves. That is in the manual checklist.
+
 ## Clean-up of old data
 
 **What it does.** A command lists data left from before accounts and removes it only when asked.

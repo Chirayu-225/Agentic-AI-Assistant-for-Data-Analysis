@@ -14,6 +14,7 @@ import sys
 BACKEND = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 ROOT = os.path.dirname(BACKEND)
 PAGES = [os.path.join(ROOT, "README.md"), os.path.join(ROOT, "docs", "manual-checklist.md")]
+BRIDGE = os.path.join(ROOT, "AST outside")
 INSTALLED = {"pip", "venv", "uvicorn"}          # not modules of this project
 
 FAIL = []
@@ -61,6 +62,13 @@ def check_command(line, scripts):
         return
     if words[0] == "npx.cmd":
         check(line, words[1:] == ["tsc", "--noEmit"])
+        return
+    if words[0] == "claude":                        # the user's own program: that the entry has the name the page gives it
+        name = re.search(r'^NAME = "(.+)"', read(os.path.join(BRIDGE, "tools.py")), re.M).group(1)
+        check(line, words[1:] in (["mcp", "remove", "--scope", "user", name], ["mcp", "list"]))
+        return
+    if words[0] == ".\\venv\\Scripts\\python.exe":        # the connection's own environment (AST outside)
+        check(line, words[1:4] == ["-m", "pip", "install"] and "--require-hashes" in words and os.path.isfile(os.path.join(BRIDGE, words[words.index("-r") + 1])))
         return
     check(line + " : starts with a Python", words[0] in ("python", ".\\astfs\\Scripts\\python.exe"), words[0])
     if words[1] == "-c":

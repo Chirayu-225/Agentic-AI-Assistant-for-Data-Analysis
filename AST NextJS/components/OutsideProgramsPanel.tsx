@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { useWorkspace, WorkspaceLink } from "@/components/OpenWorkspace";
 import { ask } from "@/lib/ask";
 import { DAYS, OUTSIDE_RIGHTS, type NewOutsideToken, type OutsidePrograms, type OutsideRight } from "@/lib/outside";
+import { addCommand, settingsText, type Bridge } from "@/lib/outsideSettings";
 import { plainError } from "@/lib/plainError";
 
 const day = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric" });
@@ -95,8 +96,42 @@ export function NewProgramForm({ found, workspace, busy, onMake }: { found: Outs
   );
 }
 
+function Copied({ label, text }: { label: string; text: string }) {
+  const [copied, setCopied] = useState(false);
+  return (
+    <div className="flex flex-col gap-2">
+      <pre className="overflow-x-auto rounded-md border border-border bg-canvas p-3 font-mono text-sm text-text select-all">{text}</pre>
+      <button type="button" onClick={() => navigator.clipboard.writeText(text).then(() => setCopied(true), () => setCopied(false))} className={`self-start ${button}`}>
+        {copied ? "Copied" : label}
+      </button>
+    </div>
+  );
+}
+
+/** What to put where, with the token in it. The full command is shown, because the AI program will start it. */
+export function ConnectSteps({ token, bridge, webPort = "" }: { token: string; bridge: Bridge; webPort?: string }) {
+  return (
+    <div className="flex flex-col gap-4">
+      {!bridge.installed && (
+        <p role="alert" className="text-danger text-base">
+          The connection program is not installed yet. The commands are in the README under “Outside AI programs”. Without it the steps below do not work.
+        </p>
+      )}
+      <p className={title}>CLAUDE DESKTOP</p>
+      <p className="text-text text-base">
+        Open Settings, then Developer, then Edit Config. If the file is empty, paste this. If it already has “mcpServers”, add only the part inside it. Save, close Claude Desktop completely and start it again.
+      </p>
+      <Copied label="Copy the settings" text={settingsText(token, bridge, webPort)} />
+      <p className={title}>CLAUDE CODE</p>
+      <p className="text-text text-base">Run this once in PowerShell. PowerShell keeps what you type in its history, so the token stays there too.</p>
+      <Copied label="Copy the command" text={addCommand(token, bridge, webPort)} />
+      <p className="text-muted text-sm">Both start the same program from this folder. It connects only to this app on this computer. Compare the two paths with your own folder before you save.</p>
+    </div>
+  );
+}
+
 /** The new token, for this one time. */
-export function TokenShown({ token, onDone }: { token: string; onDone: () => void }) {
+export function TokenShown({ token, bridge, webPort, onDone }: { token: string; bridge: Bridge; webPort?: string; onDone: () => void }) {
   return (
     <div role="status" className="border border-accent/40 rounded-lg p-5 flex flex-col gap-3">
       <p className="text-text text-base">This is the access token. It is shown only now: copy it into the settings of the program before you close this.</p>
@@ -109,6 +144,7 @@ export function TokenShown({ token, onDone }: { token: string; onDone: () => voi
           I have copied it
         </button>
       </div>
+      <ConnectSteps token={token} bridge={bridge} webPort={webPort} />
     </div>
   );
 }
@@ -155,8 +191,8 @@ export default function OutsideProgramsPanel() {
       )}
       {!found && !problem && <p className="font-mono text-base text-accent animate-pulse">▸ Loading...</p>}
       {found && <ProgramList items={found.items} busy={busy} onEnd={(id) => change("/api/outside-tokens/end", { id })} />}
-      {token ? (
-        <TokenShown token={token} onDone={() => setToken(null)} />
+      {token && found ? (
+        <TokenShown token={token} bridge={found.bridge} webPort={window.location.port} onDone={() => setToken(null)} />
       ) : (
         found && <NewProgramForm key={found.items.length} found={found} workspace={team ? `the team “${name}”` : "your personal workspace"} busy={busy} onMake={(n, rights, days) => change("/api/outside-tokens", { name: n, rights, days })} />
       )}

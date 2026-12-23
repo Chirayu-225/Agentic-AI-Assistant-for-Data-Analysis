@@ -60,3 +60,16 @@ One section for each step X1 to X6 of [the design](design/mcp-a2a.md). Every che
 
   Four smaller points are fixed too: a column marked private during a call, the answer to somebody who is removed during a call, the new token that started at zero, and the number of columns of a file that waits.
 - **Risks:** a name of a person in a file without any private column is not recognised, for example when somebody typed it into a question. File names are given to the outside program, and a name of a person in one is not recognised either. A first line of data that holds only words looks like names of columns.
+
+## X4: the bridge
+
+- **Checks:** 178 modules: 177 passed in the full run. `test_readme_commands` did not know the new commands in the README; it now checks them too and passes. Eval gate 56/56 with 0 verified-wrong, type check and build pass. The connection page was looked at in the browser.
+- **Safeguards broken:** 20 of 20 caught; two unbroken controls passed.
+- **Migration:** none.
+- **Package:** `mcp` 2.3.0 of 2 October 2026, with 28 others, all with exact versions and hashes. Versions 2.4.0 and 2.4.1 were five days and one day old, so they were not taken. No known security problem was listed for any of the 29.
+- **Changes from the design:**
+  - The names of the package changed with version 2. The bridge uses its low-level server, where every description and field is written out, so nothing is made from the code.
+  - The settings text and the command are made in the browser. The web app's server only says where the folder is.
+  - Results are text only. The package could send them a second time in another form, which would double what the AI reads.
+- **Found while building:** a stray print could reach standard output when the bridge ended, because Python kept it in a buffer. The test shows it, and it is fixed.
+- **Risks:** not tried with Claude Desktop or Claude Code, because their settings are yours. The steps are in the manual checklist. `claude mcp add` puts the token into the history of PowerShell, and the page says so.
