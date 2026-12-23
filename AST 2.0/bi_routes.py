@@ -4,7 +4,7 @@ with add(), and hands in what every route there uses: who may look (Reads), who 
 
 No `from __future__ import annotations` here: FastAPI has to see Reads and Changes themselves, not their names.
 """
-from datetime import date
+from datetime import date, time
 from types import SimpleNamespace
 from typing import Annotated, Literal, Optional
 
@@ -19,14 +19,15 @@ from llm.resilience import UserFacingError
 from metrics import catalogue, definition, periods, source, values
 from monitoring import arrivals, rules, words
 from auth import workspaces
-from storage import checks, datasets, feeds, kpi_rows, metric_rows
+from storage import checks, datasets, feeds, kpi_rows, metric_rows, schedules
 
 NO_SUCH_FEED = {"success": False, "error": "This regular table is not available. Reload the page to see your list."}
 NO_SUCH_METRIC = {"success": False, "error": "This metric is not available. Reload the page to see your list."}
+NO_SUCH_SCHEDULE = {"success": False, "error": "This is not available. Reload the page."}
 NO_SUCH_KPI = {"success": False, "error": "This figure is not watched any more. Reload the page to see your list."}
 NO_SUCH_ALERT = {"success": False, "error": "This alert is not available. Reload the page to see your list."}
 NO_SUCH_FILE = {"success": False, "error": "This dataset is not available. Reload the page to see your list."}
-IN_PATH = "feeds|metrics|kpis|alerts"                       # the first parts of these addresses, for the log, which leaves the ids out
+IN_PATH = "feeds|metrics|kpis|alerts|schedules"                       # the first parts of these addresses, for the log, which leaves the ids out
 SAID = (UserFacingError, rules.Refused, metric_specialist.Refused, feeds.Refused, arrivals.Refused, catalogue.Refused, source.NotReadable, definition.Unusable)        # their text is written for the user
 
 Id = Annotated[str, Field(max_length=64)]
@@ -138,6 +139,12 @@ def _series(s: catalogue.Series, period: str) -> dict:
 def _last(s: Optional[catalogue.Series], period: str) -> Optional[dict]:
     """For a list: the last two periods. None: nothing was computed for this file yet."""
     return s and _series(catalogue.Series(s.values[-2:], s.complete_to, s.without_date, s.open_rows, s.problem), period)
+
+
+def _schedule(s: schedules.Schedule, names: dict) -> dict:
+    return {"id": str(s.id), "kind": s.kind, "feedId": str(s.feed_id) if s.feed_id else None, "weekday": s.weekday, "time": s.at_time.strftime("%H:%M"), "timeZone": s.time_zone, "enabled": s.enabled,
+            "nextDue": s.next_due.isoformat(timespec="seconds") if s.next_due else None, "runAs": names.get(str(s.run_as)) if s.run_as else None,
+            "stopped": "It switched itself off, because the person who had switched it on is not an owner any more. An owner can switch it on again." if s.stopped else ""}
 
 
 SHOWN = 13                      # so many periods are in the small line of a watched figure
@@ -459,4 +466,19 @@ def add(app, tools: SimpleNamespace) -> None:
                 return NO_SUCH_ALERT
             audit_log.record("alert_handled", kind=req.state)
             return {"success": True, "alert": _alert(kpi_rows.alert(space, found.id), workspaces.names(space) if space.team else {})}
+        return answer(work)
+
+    # ── work that comes back by itself ───────────────────────────────────────
+    @app.get("/schedules")
+    def list_schedules(space: Reads):
+        def work():
+            names = workspaces.names(space) if space.team else {}
+            return {"success": True, "mayChange": space.role == "owner", "schedules": [_schedule(s, names) for s in schedules.list_all(space)]}
+        return answer(work)
+
+    @app.get("/schedules/{schedule_id}")
+    def one_schedule(schedule_id: str, space: Reads):
+        def work():
+            found = schedules.get(space, schedule_id)
+            return {"success": True, "schedule": _schedule(found, workspaces.names(space) if space.team else {})} if found else NO_SUCH_SCHEDULE
         return answer(work)

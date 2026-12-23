@@ -62,8 +62,18 @@ One section for each step of section 13 in [the design](design/phase-2.md), in t
 
 ## K1: checks, watched figures, alerts
 
+- **Commit:** `c85fb91`
 - **Checks:** suite 181 of 181; the eval gate (56 of 56 correct), the type check and the build passed.
 - **Safeguards broken:** 8, all caught.
 - **Migration:** `0033_monitoring.sql`
 - **Changes from the design:** checks have their own lane in the queue. Only the last finished period raises an alert. A limit or an unusual value is not repeated while it stays outside. The value of a day is compared with the same day of the week.
 - **Risks:** badly chosen limits give too many or too few alerts.
+
+## K2: schedules and late data
+
+- **Checks:** suite 181 of 182 in the full run; the eval gate (56 of 56 correct), the type check and the build passed. `test_load_rules` passed after the correction below.
+- **Safeguards broken:** 6, all caught. One was caught only after a test was made stricter.
+- **Migration:** `0034_schedules.sql`
+- **Changes from the design:** a schedule whose person is no owner any more switches itself off, and says so. That of a paused person waits.
+- **Corrected in a test:** the people of `test_load_rules` choose at random what they do, and one of them began a sixth job, where the test wanted five. It now compares the jobs that were done with those that somebody began.
+- **Risks:** nothing happens while the worker is off; afterwards only the latest one is made up.

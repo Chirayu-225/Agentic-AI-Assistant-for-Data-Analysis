@@ -15,6 +15,7 @@ import io
 import json
 import os
 import uuid
+from datetime import time
 
 from tests.support.fake_ai import declared
 from tests.support import checks, signed, signing
@@ -26,9 +27,9 @@ ORDERS = b"order_id,customer_id,amount,note,day\n" + b"".join(b"%d,%d,%d,Zanziba
 PEOPLE = b"customer_id,country\n0,Zanzibar\n1,Kenya\n2,Japan\n3,Chile\n"
 TEXT = b"The Zanzibar contract. The notice period is 30 days."
 DOC, DATA, ITEM, RESULT = "/documents/{document_id}", "/datasets/{dataset_id}", "/history/{item_id}", "/results/{item_id}"
-FEED, METRIC, KPI, ALERT = "/feeds/{feed_id}", "/metrics/{metric_id}", "/kpis/{kpi_id}", "/alerts/{alert_id}"
+FEED, METRIC, KPI, ALERT, SCHEDULE = "/feeds/{feed_id}", "/metrics/{metric_id}", "/kpis/{kpi_id}", "/alerts/{alert_id}", "/schedules/{schedule_id}"
 READS = {("POST", p) for p in ("/profile", "/pii/scan", "/clean", "/data-checks", "/clean/audit", "/jobs/status", "/jobs/latest", "/rag/index/status", "/privacy/preview", DATA + "/open", DOC + "/open")} \
-    | {("GET", p) for p in ("/workspace", "/privacy", "/datasets", "/documents", "/history", "/results", "/feeds", "/metrics", "/kpis", "/alerts", DATA, DOC, ITEM, RESULT, FEED, FEED + "/columns", METRIC, KPI, ALERT)}
+    | {("GET", p) for p in ("/workspace", "/privacy", "/datasets", "/documents", "/history", "/results", "/feeds", "/metrics", "/kpis", "/alerts", "/schedules", DATA, DOC, ITEM, RESULT, FEED, FEED + "/columns", METRIC, KPI, ALERT, SCHEDULE)}
 DOWNLOADS = {("POST", "/clean/audit/csv"), ("POST", "/multi-table/result")}
 CHANGES = {("POST", p) for p in ("/upload", "/connect/google-drive", "/connect/mysql", "/connect/postgres", "/analyze", "/auto-analyze", "/auto-analyze/start", "/auto-analyze/chart",
                                  "/auto-analyze/follow-up", "/clean/agent", "/clean/agent/start", "/clean/fill", "/clean/scale", "/clean/duplicates", "/jobs/cancel", "/rag/index",
@@ -39,7 +40,7 @@ TEAM = {("POST", "/workspace/" + p) for p in ("rename", "invite", "withdraw", "r
 PERSON = {("GET", "/workspaces"), ("POST", "/workspaces"), ("POST", "/invitations/answer"), ("GET", "/me"), ("GET", "/me/deletion"), ("POST", "/me/delete"), ("GET", "/my-activity"), ("POST", "/auth/sign-out"), ("GET", "/admin/stats"),
           ("GET", "/admin/service"), ("GET", "/admin/people"), ("GET", "/admin/jobs"), ("POST", "/admin/limit"), ("POST", "/admin/pause")}
 NO_USER = {("GET", "/health"), ("POST", "/auth/sign-in")}
-TEAM_TABLES = ("datasets", "dataset_versions", "documents", "history", "results", "result_sources", "jobs", "job_results", "workspace_members", "workspaces", "feeds", "feed_files", "metrics", "metric_versions", "metric_runs", "metric_values", "kpis", "alert_rules", "alerts")
+TEAM_TABLES = ("datasets", "dataset_versions", "documents", "history", "results", "result_sources", "jobs", "job_results", "workspace_members", "workspaces", "feeds", "feed_files", "metrics", "metric_versions", "metric_runs", "metric_values", "kpis", "alert_rules", "alerts", "schedules")
 
 
 def check(label, cond, detail=""):
@@ -77,6 +78,7 @@ class Things:
     """One of everything, made by this person in the workspace that is open."""
 
     def __init__(self, who, prefix=""):
+        from storage import schedules
         up = lambda data, name: send(who, "POST", "/upload", data=data, headers={"x-filename": prefix + name}).json()["url"]
         self.prefix, self.orders, self.people, self.contract = prefix, up(ORDERS + prefix.encode(), "orders.csv"), up(PEOPLE, "people.csv"), up(TEXT + prefix.encode(), "contract.txt")
         self.doc = send(who, "POST", "/rag/index", self.file(self.contract, "contract.txt")).json()["doc_id"]
@@ -90,6 +92,7 @@ class Things:
         self.kpi = send(who, "POST", "/kpis", {"metricId": self.metric, **self.watched()}).json()["kpi"]["id"]
         checks.do()
         self.alert = next(a["id"] for a in send(who, "GET", "/alerts").json()["alerts"] if a["kpiId"] == self.kpi)
+        self.schedule = str(schedules.put(signed.space(who.workspace, "asha", "owner") if who.workspace else who.user_id, "brief", None, 1, time(8), "UTC", True).id)
 
     def file(self, url=None, name="orders.csv"):
         return {"fileUrl": url or self.orders, "filename": self.prefix + name}
@@ -119,7 +122,7 @@ class Things:
         return special.get(path, self.file())
 
     def ask(self, who, method, path):
-        ids = {"dataset_id": self.dataset, "document_id": self.doc, "item_id": self.result if path.startswith("/results") else self.answer, "feed_id": self.feed, "metric_id": self.metric, "kpi_id": self.kpi, "alert_id": self.alert}
+        ids = {"dataset_id": self.dataset, "document_id": self.doc, "item_id": self.result if path.startswith("/results") else self.answer, "feed_id": self.feed, "metric_id": self.metric, "kpi_id": self.kpi, "alert_id": self.alert, "schedule_id": self.schedule}
         if path == "/upload":
             return send(who, method, path, data=b"a,b\n1,2\n", headers={"x-filename": "new.csv"})
         return send(who, method, path.format(**ids), None if method in ("GET", "DELETE") else self.body(path))
@@ -229,7 +232,7 @@ def main():
     add = "INSERT INTO datasets (workspace_id, name, file_sha256, bytes, source) VALUES (%s, 'planted', repeat('c', 64), 1, 'upload')"
     check("adding a row: editor yes, viewer, former member and stranger no", [attempt(n, add, sales) for n in ("cleo", "dan", "eve")] == ["InsufficientPrivilege"] * 3, attempt("cleo", add, sales))
     check("... nor into another workspace than the one that is open", attempt("ben", add, other) == attempt("asha", add, str(asha.user_id)) == "InsufficientPrivilege")
-    updates = [f"UPDATE {t} SET {c}" for t, c in (("datasets", "name = 'x'"), ("documents", "name = 'x'"), ("results", "title = 'x'"), ("jobs", "status = 'cancelled'"), ("feeds", "name = 'x'"), ("feed_files", "state = 'held'"), ("metrics", "name = 'x'"), ("kpis", "target = 9"), ("alert_rules", "enabled = false"), ("alerts", "state = 'closed'"))]
+    updates = [f"UPDATE {t} SET {c}" for t, c in (("datasets", "name = 'x'"), ("documents", "name = 'x'"), ("results", "title = 'x'"), ("jobs", "status = 'cancelled'"), ("feeds", "name = 'x'"), ("feed_files", "state = 'held'"), ("metrics", "name = 'x'"), ("kpis", "target = 9"), ("alert_rules", "enabled = false"), ("alerts", "state = 'closed'"), ("schedules", "enabled = false"))]
     check("changing rows: none for the three", {attempt(n, u) for n in ("cleo", "dan", "eve") for u in updates} == {0}, [attempt(n, u) for n in ("cleo", "dan") for u in updates])
     functions = {"ast_erase_dataset": things.dataset, "ast_erase_document": things.doc, "ast_erase_history": things.answer, "ast_erase_result": things.result, "ast_erase_feed": things.feed, "ast_erase_metric": things.metric, "ast_erase_kpi": things.kpi}
     before = state()

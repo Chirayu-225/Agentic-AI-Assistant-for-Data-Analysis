@@ -30,7 +30,7 @@ if __name__ == "__main__":
 from audit import audit_log
 from auth import service as auth_service
 from erasure import erase           # noqa: F401 - from now on this process follows the signals of a deletion
-from jobs import ai_calls, check_job, dataset_jobs, indexing
+from jobs import ai_calls, check_job, clock, dataset_jobs, indexing
 from jobs.lease import Lease, Lost
 from rag.warmup import start_warmup
 from llm import llm_provider, resilience
@@ -204,6 +204,7 @@ def main(args: list[str]) -> int:
         _end_with_parent(worker)
     start_warmup()
     alive = pulse.Pulse("worker", lambda: resilience.providers(llm_provider.fallback_configured())).start()
+    clock.start(worker.ending)
     print("[worker] ready. It does the waiting jobs until it is stopped", flush=True)
     worker.run()
     alive.stop()

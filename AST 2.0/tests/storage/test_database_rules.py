@@ -17,7 +17,7 @@ from tests.support import postgres as pg
 
 FAIL = []
 OWNED = ["datasets", "dataset_versions", "documents", "history", "results", "result_sources", "usage_daily", "jobs", "job_results", "feeds", "feed_files", "metrics", "metric_versions",
-         "metric_runs", "metric_values", "kpis", "alert_rules", "alerts"]
+         "metric_runs", "metric_values", "kpis", "alert_rules", "alerts", "schedules"]
 SHA = "a" * 64
 
 
@@ -69,6 +69,7 @@ def fill(u):
         c.execute("INSERT INTO kpis (id, workspace_id, metric_id, period) VALUES (%s,%s,%s,'week')", (i["kpi"], u, i["metric"]))
         c.execute("INSERT INTO alert_rules (id, workspace_id, feed_id, kpi_id, kind) VALUES (%s,%s,%s,%s,'unusual')", (i["rule"], u, i["feed"], i["kpi"]))
         c.execute("INSERT INTO alerts (workspace_id, rule_id, dataset_id, period_start, facts) VALUES (%s,%s,%s,'2026-11-23','{}')", (u, i["rule"], i["dataset"]))
+        c.execute("INSERT INTO schedules (workspace_id, kind, feed_id, at_time, time_zone) VALUES (%s,'fetch',%s,'06:00','UTC')", (u, i["feed"]))
         c.execute("INSERT INTO usage_daily (user_id, day, calls) VALUES (%s, current_date, 3)", (u,))
         c.execute("INSERT INTO jobs (workspace_id, kind, document_id) VALUES (%s, 'index_document', %s)", (u, i["document"]))
         for thing, answer in (("dataset", "'x', NULL"), ("derived", f"NULL, '{i['result']}'")):         # an answer, and a saved report
@@ -202,6 +203,8 @@ def rights(db, a):
             ("metrics", "name"), ("metrics", "description"),
             # 0033: watched figures, rules and alerts
             ("kpis", "target"), ("kpis", "changed_at"), ("alert_rules", "settings"), ("alert_rules", "enabled"), *(("alerts", x) for x in ("facts", "state", "note", "handled_by", "handled_at")),
+            # 0034: work that comes back by itself. Never for whom, and never when it is due: the database sets both
+            *(("schedules", x) for x in ("weekday", "at_time", "time_zone", "enabled")),
             *(("jobs", x) for x in ("status", "not_before", "lease_until", "ended_at", "stage", "stage_done", "stage_total"))},
               sorted(updatable))
         check("USAGE on the schema, no CREATE", c.execute("SELECT has_schema_privilege('ast_app', 'public', 'USAGE'), "
@@ -278,7 +281,7 @@ def erasing(db, a, b, mine, theirs, want, actors):
     got = counts(a)
     check("... while the document and the dataset made from the join stay", got == {
         "datasets": 1, "dataset_versions": 0, "documents": 1, "history": 1, "results": 0, "result_sources": 0, "usage_daily": 1, "jobs": 2, "job_results": 0,
-        "feeds": 1, "feed_files": 1, "metrics": 1, "metric_versions": 1, "metric_runs": 0, "metric_values": 0, "kpis": 1, "alert_rules": 1, "alerts": 0}, got)
+        "feeds": 1, "feed_files": 1, "metrics": 1, "metric_versions": 1, "metric_runs": 0, "metric_values": 0, "kpis": 1, "alert_rules": 1, "alerts": 0, "schedules": 1}, got)
     with database.transaction() as c:
         paths = {r[0] for r in c.execute("SELECT path FROM erasures")}
     check("... and its files are noted for removal", paths == {
@@ -288,7 +291,7 @@ def erasing(db, a, b, mine, theirs, want, actors):
         left = [r[0] for r in c.execute("SELECT detail FROM audit_entries ORDER BY seq")]
     check("... and the file name is gone from that dataset's audit entries only", left == [None, "orders.csv", "orders.csv"], left)
     check("a regular table goes with its list of files, its metrics and their values, and the datasets stay", erase(b, "ast_erase_feed(%s)", theirs["feed"])
-          and {t: n for t, n in counts(b).items() if t.startswith(("feed", "metric", "kpi", "alert"))} == dict.fromkeys(("feeds", "feed_files", "metrics", "metric_versions", "metric_runs", "metric_values", "kpis", "alert_rules", "alerts"), 0) and counts(b)["datasets"] == 2, counts(b))
+          and {t: n for t, n in counts(b).items() if t.startswith(("feed", "metric", "kpi", "alert", "schedule"))} == dict.fromkeys(("feeds", "feed_files", "metrics", "metric_versions", "metric_runs", "metric_values", "kpis", "alert_rules", "alerts", "schedules"), 0) and counts(b)["datasets"] == 2, counts(b))
     check("a single answer, result and document of the other user", erase(b, "ast_erase_history(%s)", theirs["question"])
           and erase(b, "ast_erase_result(%s)", theirs["result"]) and erase(b, "ast_erase_document(%s)", theirs["document"])
           and counts(b)["history"] == counts(b)["results"] == counts(b)["documents"] == 0 and (counts(b)["jobs"], counts(b)["job_results"]) == (2, 1) and counts(b)["datasets"] == 2, counts(b))
@@ -316,7 +319,7 @@ def main():
             for u, mail in ((a, "a@example.com"), (b, "b@example.com")):
                 c.execute("INSERT INTO users (id, email) VALUES (%s, %s)", (u, mail))
         mine, theirs = fill(a), fill(b)
-        want = {"datasets": 2, "dataset_versions": 2, "documents": 1, "history": 2, "results": 1, "result_sources": 1, "usage_daily": 1, "jobs": 3, "job_results": 2, "feeds": 1, "feed_files": 2, "metrics": 1, "metric_versions": 1, "metric_runs": 1, "metric_values": 1, "kpis": 1, "alert_rules": 1, "alerts": 1}
+        want = {"datasets": 2, "dataset_versions": 2, "documents": 1, "history": 2, "results": 1, "result_sources": 1, "usage_daily": 1, "jobs": 3, "job_results": 2, "feeds": 1, "feed_files": 2, "metrics": 1, "metric_versions": 1, "metric_runs": 1, "metric_values": 1, "kpis": 1, "alert_rules": 1, "alerts": 1, "schedules": 1}
         row_rules(a, b, mine, theirs, want)
         rights(db, a)
         actors = never_changed(db, a, b, mine, theirs)
