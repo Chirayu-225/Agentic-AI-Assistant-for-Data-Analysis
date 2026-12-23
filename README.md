@@ -13,7 +13,7 @@ Ask plain-English questions about a spreadsheet and get numbers you can check. T
 
 | | |
 |---|---|
-| Automated test modules | **171**, all offline (no network, no API key) |
+| Automated test modules | **172**, all offline (no network, no API key) |
 | Eval gate | **56** hand-checked questions over 4 datasets: 56 correct, **0 wrong answers shown as verified** |
 | Adversarial suite | **92** attack checks: query-plan, sandbox, prompt injection, hijacked model, cross-session, resource |
 | Double computation | **10 of 10** injected engine faults caught; no false alarms over **2,500** random plans |
@@ -148,7 +148,7 @@ Every calculated spreadsheet answer has a **"How this was computed"** panel with
 - **Privacy level**: the owner of a workspace chooses on the page *Privacy*. *Standard* sends what a step needs, masked. *Strict* sends no values from cells and no text of documents, only the masked question, column names, types and counts. *No AI* sends nothing; profiles, rule-based cleaning, checks and saved answers go on working. Three switches: whether the backup provider may be used (at the start not for files with a lot of personal data, never at *Strict*), whether such a file is refused, asked about first (at the start) or allowed, and whether viewers may download. An editor can mark a column as private. Before the first AI step a line says what will be sent, made from the text that is really sent.
 - **PII protection**: checksum-validated detection (cards, Aadhaar, PAN, UPI, SSN, email, phone); columns named like personal data are withheld from every prompt by default. Personal values typed in a question are masked by the same rules, and put back only on this computer, in the query that runs.
 - **Tamper-evident audit log** in Postgres: entries chained with SHA-256 under one database lock, so several processes can write. It stores no request bodies, prompts or data values, and names a user only by a random id. File names and error texts are kept apart from the chain and can be erased without breaking it. `python -m audit.verify` checks the chain. Each user sees their own entries in plain words under *My activity*.
-- **Service page** for administrators (`python -m auth.make_admin`): processes, AI providers, space, the audit chain, totals of 30 days, people with counts, and jobs without file names. It never shows file names, questions, answers, contents or the names of teams. The database itself refuses everybody else.
+- **Service page** for administrators (`python -m auth.make_admin`): processes, AI providers, space, the audit chain, totals of 30 days, people with counts, and jobs without file names. It never shows file names, questions, answers, contents or the names of teams. The database itself refuses everybody else. Two things can be changed there: the daily limit of a person, and pausing an account. While it is paused, its requests are refused and its jobs are cancelled; nothing is deleted. The person finds both in *My activity*.
 - **Rate limits** per user (and per address for requests without one), upload size caps, and a daily model-call budget.
 - **Sign-in with Google or GitHub** (required). The same verified email on both is one account; an unverified one is refused. The cookie is encrypted and holds two random ids. A session ends after 7 days without use, after 30 days in any case, or at sign-out, in the database and not only in the browser. Every request that can change something must come from the app's own pages. The web app signs a token that names the user for every single backend call; the backend checks it on every route.
 - **Workspaces**: everybody has a personal workspace that nobody else sees. Anyone can create a team and invite people by email address as viewer (looks), editor (adds and changes) or owner (also members, settings and deleting). Nothing is mailed: the invitation is shown when that person signs in with that verified address, and ends after 14 days. The address of the page names the open workspace, so two tabs can show two. AI calls count for the person who asks.
@@ -390,7 +390,7 @@ Let one account see the service's totals (never anyone's data); `--remove` takes
 .\astfs\Scripts\python.exe -m auth.make_admin you@example.com
 ```
 
-Set how many AI calls one account may make a day (`0` for none, the word `default` for the usual limit):
+Set how many AI calls one account may make a day, here or on the page *Service* (`0` for none, the word `default` for the usual limit):
 
 ```powershell
 .\astfs\Scripts\python.exe -m auth.set_limit you@example.com 20
@@ -481,7 +481,7 @@ From the `AST 2.0` folder, in PowerShell (the whole suite takes several minutes)
 .\astfs\Scripts\python.exe run_tests.py
 ```
 
-That runs all 171 test modules, offline. Words after it run only the modules whose name contains them:
+That runs all 172 test modules, offline. Words after it run only the modules whose name contains them:
 
 ```powershell
 .\astfs\Scripts\python.exe run_tests.py storage llm
@@ -617,6 +617,7 @@ All routes are `POST` unless noted, take JSON, and require the `X-Service-Secret
 | `GET /health` | Liveness |
 | `GET /my-activity` | The signed-in user's own audit entries in plain words, with search and pages |
 | `GET /admin/service`, `/admin/people`, `/admin/jobs` | The Service page: totals, people with counts, jobs. Administrators only |
+| `/admin/limit`, `/admin/pause` | Change a person's daily limit; pause or resume an account. Administrators only |
 | `GET /admin/stats` | Cache hit rates, limiter counters, audit-chain status, circuit breakers, model calls today and how many the backup answered or failed |
 
 ---

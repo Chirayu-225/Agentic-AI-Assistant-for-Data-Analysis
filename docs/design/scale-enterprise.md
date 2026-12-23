@@ -308,7 +308,7 @@ Each step is one commit and leaves the app working. Every step also runs the ful
 | **C1** (built) | The gate, with today's rules as Standard (the typed question is masked already) | Marker texts of each kind through every AI feature; a call without a declaration; the answers of the eval gate unchanged | M, 700 |
 | **C2** (built) | Levels, switches, private columns, the line that says what is sent | Every level with every feature; policy changed while a job waits; policy not readable; viewer and editor cannot change it | L, 900 |
 | **B1** (built) | Figures and the read-only page | Not an administrator: refused, also in the database; no marker text in any reply; totals right with 2 backends | M, 700 |
-| **B2** | Limit and pause | Paused account: requests and jobs stop; entry in My activity; an administrator cannot pause themselves | S, 300 |
+| **B2** (built) | Limit and pause | Paused account: requests and jobs stop; entry in My activity; an administrator cannot pause themselves | S, 300 |
 
 Two backends run since S6.
 

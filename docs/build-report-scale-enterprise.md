@@ -108,9 +108,18 @@ One section for each step of section 8 in [the design](design/scale-enterprise.m
 
 ## B1: the Service page
 
-- **Commit:** the one with this section
+- **Commit:** `8957e31`
 - **Checks:** backend suite 171 of 171, eval gate 56/56 with 0 verified-wrong, type check and build pass.
 - **Safeguards broken:** 11 of 11 caught.
 - **Migration:** `0018_service.sql`
 - **Changes from the design:** the state of the AI providers is kept with each process in `processes`, because each has its own. Space of a person is the folder of their personal workspace; what they added to teams is counted as items.
 - **Risks:** a killed process loses the totals of its last ten seconds.
+
+## B2: limit and pause
+
+- **Commit:** the one with this section
+- **Checks:** backend suite 172 of 172, eval gate 56/56 with 0 verified-wrong, type check and build pass. The new pages were looked at once in a browser with made-up people.
+- **Safeguards broken:** 12 of 12 caught.
+- **Migration:** `0019_limit_and_pause.sql`
+- **Changes from the design:** a pause cancels waiting and running jobs instead of keeping them waiting. Also signing in is refused, with the reason. An administrator can pause another administrator, but at least one always stays.
+- **Risks:** an AI call on its way is not cut off.

@@ -182,6 +182,13 @@ Short sections for the project report, one for each feature. "Tested" means an a
 **How it was tested.** `test_service_page.py` plants a marker in file names, questions, contents and a team name, and looks for it in every reply. Somebody who is no administrator is refused by the app and by the database. Two processes that count at the same time lose nothing.
 **Limits.** A process that is killed loses the numbers of its last seconds. The audit chain and the size of the files are looked at every ten minutes at most.
 
+## Limit and pause
+
+**What it does.** The administrator can change how many AI calls a person has a day, and pause or resume an account.
+**How it works.** While an account is paused, its requests and sign-ins are refused with the reason. Its waiting and running jobs are cancelled, and the database shows it no rows. Nothing is deleted. The person finds each change in *My activity*. Nobody can pause themselves.
+**How it was tested.** `test_limit_and_pause.py` pauses an account while a job of it runs: the job makes no more AI call and saves nothing. Others in the same team go on working. After resuming, the same session works again. Two administrators who pause each other at the same moment: one always stays.
+**Limits.** An AI call that is already on its way is not cut off. Cancelled jobs must be started again by hand.
+
 ## Clean-up of old data
 
 **What it does.** A command lists data left from before accounts and removes it only when asked.

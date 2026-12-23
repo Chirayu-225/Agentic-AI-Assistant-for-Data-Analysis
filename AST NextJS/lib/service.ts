@@ -38,6 +38,7 @@ export interface ServicePerson {
   items: number;
   bytes: number;
   admin: boolean;
+  paused: boolean;
 }
 
 export interface ServicePeople {
@@ -66,6 +67,16 @@ export interface ServiceJobs {
 
 export const SERVICE_PARTS = ["service", "people", "jobs"] as const;
 export type ServicePart = (typeof SERVICE_PARTS)[number];
+
+/** What an administrator can change. limit null: the usual one again. */
+export type ServiceChange = { change: "limit"; person: string; limit: number | null } | { change: "pause"; person: string; paused: boolean };
+
+/** "" -> null (the usual limit), "30" -> 30, anything else -> undefined */
+export function typedLimit(text: string): number | null | undefined {
+  const t = text.trim();
+  if (!t) return null;
+  return /^\d{1,7}$/.test(t) && Number(t) <= 1_000_000 ? Number(t) : undefined;
+}
 
 export const JOB_NAMES: Record<string, string> = { index_document: "Index a document", auto_analyze: "Auto-Analyze", clean_agent: "Data Quality Agent" };
 

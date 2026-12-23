@@ -465,6 +465,8 @@ def _auth_errors(fn):
         return fn()
     except auth_service.NotSignedIn as e:
         raise HTTPException(status_code=401, detail=str(e)) from None
+    except auth_service.Paused as e:
+        raise HTTPException(status_code=403, detail=str(e)) from None
     except auth_assertion.NotConfigured:
         print("[api] refused: AUTH_ASSERTION_SECRET is missing or shorter than 32 characters", flush=True)
         raise HTTPException(status_code=503, detail=auth_service.NOT_SET_UP) from None
@@ -2181,6 +2183,8 @@ def _for_administrator(user, work) -> dict:
         return {"success": True, **work(Person(user.id))}
     except administration.NotAdministrator as e:
         raise HTTPException(status_code=403, detail=str(e)) from None
+    except administration.NotDone as e:
+        return {"success": False, "error": str(e)}
     except Exception as e:
         return _server_error(e)
 
@@ -2216,6 +2220,39 @@ def admin_people(user: SignedIn, search: Annotated[str, Query(max_length=200)] =
         for i in items:
             i["bytes"] = local_store.bytes_of(personal(Person(i["id"])))
         return {"items": items, "page": page, "pages": max(1, math.ceil(total / administration.PAGE)), "total": total}
+    return _for_administrator(user, work)
+
+
+class PersonLimitRequest(BaseModel):
+    person: uuid.UUID
+    limit: int | None = Field(default=None, ge=0, le=1_000_000)       # none: the usual one again
+
+
+class PersonPauseRequest(BaseModel):
+    person: uuid.UUID
+    paused: bool
+
+
+def _administered(whom: uuid.UUID, event: str, kind: str, **fields) -> dict:
+    """Two entries: one the person finds in their own activity, and one for the administrator, which names nobody."""
+    audit_log.record(event, actor=auth_service.audit_actor(str(whom)), **fields)
+    audit_log.record("administered", kind=kind)
+    return {}
+
+
+@app.post("/admin/limit")
+def admin_limit(req: PersonLimitRequest, user: SignedIn):
+    def work(me):
+        administration.set_limit(me, req.person, req.limit)
+        return _administered(req.person, "limit_changed", "limit", call_limit=req.limit)
+    return _for_administrator(user, work)
+
+
+@app.post("/admin/pause")
+def admin_pause(req: PersonPauseRequest, user: SignedIn):
+    def work(me):
+        administration.pause(me, req.person, req.paused)
+        return _administered(req.person, "account_paused" if req.paused else "account_resumed", "pause" if req.paused else "resume")
     return _for_administrator(user, work)
 
 

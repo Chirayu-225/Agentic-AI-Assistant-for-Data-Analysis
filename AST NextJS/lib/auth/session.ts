@@ -15,9 +15,9 @@ import { authSettings, type AuthSettings } from "@/lib/auth/config";
 import { askWhoThisIs, type AiCalls, type LinkedProvider, type SignedIn, type SignedInUser } from "@/lib/auth/backend";
 import { readCookie, sessionCookie } from "@/lib/auth/cookie";
 import { WORKSPACE_HEADER, workspaceId } from "@/lib/workspaceAddress";
-import { DATABASE_DOWN, NOT_SET_UP, SERVICE_DOWN, SIGNED_OUT, tooManyRequests } from "@/lib/auth/messages";
+import { ACCOUNT_PAUSED, DATABASE_DOWN, NOT_SET_UP, SERVICE_DOWN, SIGNED_OUT, tooManyRequests } from "@/lib/auth/messages";
 
-const CLOSED = { database: DATABASE_DOWN, service: SERVICE_DOWN, "not-set-up": NOT_SET_UP } as const;
+const CLOSED = { database: DATABASE_DOWN, service: SERVICE_DOWN, "not-set-up": NOT_SET_UP, paused: ACCOUNT_PAUSED } as const;
 
 export type Who =
   | ({ state: "active" } & SignedIn)
@@ -43,6 +43,7 @@ async function look(): Promise<Who> {
     return { state: "active", settings, user, workspace: workspaceId((await headers()).get(WORKSPACE_HEADER)) };
   }
   if (res.status === 401 && data.detail === SIGNED_OUT) return { state: "ended" };
+  if (res.status === 403 && data.detail === ACCOUNT_PAUSED) return { state: "paused" };
   if (res.status === 429) return { state: "busy", wait: Number(res.headers.get("Retry-After")) || 30 };
   if (res.status === 503) return { state: data.detail === NOT_SET_UP ? "not-set-up" : "database" };
   console.error(`[auth] the analysis service did not accept the web app (${res.status})`);
@@ -61,7 +62,7 @@ export async function requireUser(): Promise<SignedIn | NextResponse> {
   if (who.state === "busy") {
     return NextResponse.json({ success: false, error: tooManyRequests(who.wait) }, { status: 429, headers: { "Retry-After": String(who.wait) } });
   }
-  return NextResponse.json({ success: false, error: CLOSED[who.state] }, { status: 503 });
+  return NextResponse.json({ success: false, error: CLOSED[who.state] }, { status: who.state === "paused" ? 403 : 503 });
 }
 
 /** The user, or the sentence to show instead of the page. Signed out: goes to the sign-in page and does not return. */

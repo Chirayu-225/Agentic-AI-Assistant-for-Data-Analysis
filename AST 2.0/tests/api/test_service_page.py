@@ -100,7 +100,7 @@ def main():
     jobs = get(boss, "/admin/jobs").json()["items"]
     check("a job is a kind, a state and times", len(jobs) == 2 and all(set(j) == {"kind", "status", "createdAt", "startedAt", "endedAt", "attempt"} for j in jobs), jobs)
     people = {p["email"].split("@")[0]: p for p in get(boss, "/admin/people").json()["items"]}
-    check("a person is an email, a time and counts", set(people["asha"]) == {"id", "email", "lastSeen", "aiCalls", "limit", "ownLimit", "items", "admin", "bytes"}, people)
+    check("a person is an email, a time and counts", set(people["asha"]) == {"id", "email", "lastSeen", "aiCalls", "limit", "ownLimit", "items", "admin", "bytes", "paused"}, people)
     check("... what they added in every workspace, and their calls of today", people["asha"]["items"] >= 4 and people["asha"]["aiCalls"] >= 1 and people["asha"]["bytes"] > 0 and people["boss"]["items"] == 0, people)
     check("the search is by email, and % is only a character", [p["email"].split("@")[0] for p in get(boss, "/admin/people?search=ASH").json()["items"]] == ["asha"] and get(boss, "/admin/people?search=%25").json()["items"] == [])
 

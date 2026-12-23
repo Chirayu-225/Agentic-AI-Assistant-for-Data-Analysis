@@ -35,7 +35,7 @@ CHANGES = {("POST", p) for p in ("/upload", "/connect/google-drive", "/connect/m
     | {("PATCH", DATA)} | {(m, p + d) for p in (DATA, DOC, ITEM, RESULT) for m, d in (("GET", "/deletion"), ("DELETE", ""))}
 TEAM = {("POST", "/workspace/" + p) for p in ("rename", "invite", "withdraw", "role", "remove", "delete")} | {("GET", "/workspace/deletion"), ("POST", "/privacy")}          # who may do what there: tests/api/test_teams.py, test_privacy_levels.py
 PERSON = {("GET", "/workspaces"), ("POST", "/workspaces"), ("POST", "/invitations/answer"), ("GET", "/me"), ("GET", "/me/deletion"), ("POST", "/me/delete"), ("GET", "/my-activity"), ("POST", "/auth/sign-out"), ("GET", "/admin/stats"),
-          ("GET", "/admin/service"), ("GET", "/admin/people"), ("GET", "/admin/jobs")}
+          ("GET", "/admin/service"), ("GET", "/admin/people"), ("GET", "/admin/jobs"), ("POST", "/admin/limit"), ("POST", "/admin/pause")}
 NO_USER = {("GET", "/health"), ("POST", "/auth/sign-in")}
 TEAM_TABLES = ("datasets", "dataset_versions", "documents", "history", "results", "result_sources", "jobs", "job_results", "workspace_members", "workspaces")
 
@@ -165,7 +165,7 @@ def main():
     before = state()
     send(inside["viewer"], "POST", "/profile", {"fileUrl": fresh, "filename": "unread.txt"})
     check("... not even on a file that nobody has read yet", state() == before)
-    for method, path in sorted(PERSON - {("POST", "/workspaces"), ("POST", "/invitations/answer"), ("POST", "/me/delete"), ("GET", "/admin/stats"), ("GET", "/admin/service"), ("GET", "/admin/people"), ("GET", "/admin/jobs"), ("POST", "/auth/sign-out")}):
+    for method, path in sorted(PERSON - {("POST", "/workspaces"), ("POST", "/invitations/answer"), ("POST", "/me/delete"), ("GET", "/admin/stats"), ("GET", "/admin/service"), ("GET", "/admin/people"), ("GET", "/admin/jobs"), ("POST", "/admin/limit"), ("POST", "/admin/pause"), ("POST", "/auth/sign-out")}):
         a, b = (things.ask(who, method, path) for who in (everybody["former member"], inside["former member"]))
         check(f"{method} {path}: about the person, whichever workspace the page still names", a.status_code == b.status_code == 200 and MARK not in b.text, (a.text[:200], b.text[:200]))
 

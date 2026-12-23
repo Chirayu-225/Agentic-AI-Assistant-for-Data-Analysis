@@ -10,7 +10,7 @@
  *                          could call the service directly
  */
 
-import type { ServicePart } from "@/lib/service";
+import type { ServiceChange, ServicePart } from "@/lib/service";
 import type { PrivacyAnswer, PrivacyChoices, PrivacyStep } from "@/lib/privacy";
 import { NextResponse } from "next/server";
 import { fetchAs, type SignedIn } from "@/lib/auth/backend";
@@ -1203,6 +1203,10 @@ export async function listActivity(who: SignedIn, query: string): Promise<Activi
 /** The administrator's figures: ServiceNow, ServicePeople or ServiceJobs (lib/service.ts). */
 export async function getServicePart(who: SignedIn, part: ServicePart, query: string): Promise<{ success: boolean; error?: string }> {
   return (await send(who, "GET", `/admin/${part}${query && `?${query}`}`, null, FILE_READ_TIMEOUT_MS)).json();
+}
+
+export async function changePerson(who: SignedIn, { change, ...body }: ServiceChange): Promise<{ success: boolean; error?: string }> {
+  return callPythonService(who, `/admin/${change}`, body);
 }
 
 export async function getAnswer(who: SignedIn, id: string): Promise<SavedItemResponse> {

@@ -3,7 +3,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { ask } from "@/lib/ask";
 import { plainError } from "@/lib/plainError";
-import { JOB_NAMES, size, type ProviderState, type ServiceJob, type ServiceJobs, type ServiceNow, type ServicePart, type ServicePeople, type ServicePerson } from "@/lib/service";
+import { JOB_NAMES, size, typedLimit, type ProviderState, type ServiceChange, type ServiceJob, type ServiceJobs, type ServiceNow, type ServicePart, type ServicePeople, type ServicePerson } from "@/lib/service";
 
 const small = "font-mono text-[13px] text-muted tracking-widest mb-3";
 const cell = "py-2 pr-5 text-left whitespace-nowrap";
@@ -101,6 +101,7 @@ export function PersonRow({ person: p, children }: { person: ServicePerson; chil
       <td className={cell}>
         {p.email}
         {p.admin && <span className="text-muted"> (administrator)</span>}
+        {p.paused && <span className="text-danger-soft"> (paused)</span>}
       </td>
       <td className={cell}>{time(p.lastSeen)}</td>
       <td className={cell}>
@@ -133,6 +134,65 @@ export function JobRows({ jobs }: { jobs: ServiceJob[] }) {
   );
 }
 
+/** The two actions. A pause is asked for twice, because it stops what the person is doing. */
+export function PersonActions({ person: p, change, busy }: { person: ServicePerson; change: (c: ServiceChange) => void; busy: boolean }) {
+  const [open, setOpen] = useState<"" | "limit" | "pause">("");
+  const [typed, setTyped] = useState(p.ownLimit ? String(p.limit) : "");
+  const limit = typedLimit(typed);
+  const button = "px-2.5 py-1 rounded-md border border-border text-accent text-sm disabled:opacity-40";
+  const send = (c: ServiceChange) => {
+    setOpen("");
+    change(c);
+  };
+  if (open === "limit")
+    return (
+      <span className="flex flex-wrap items-center gap-2">
+        <input
+          aria-label={`AI calls a day for ${p.email}. Empty for the usual limit`}
+          inputMode="numeric"
+          placeholder="usual"
+          value={typed}
+          onChange={(e) => setTyped(e.target.value)}
+          className="w-24 rounded-md border border-border bg-canvas px-2 py-1 text-text"
+        />
+        <button type="button" disabled={busy || limit === undefined} onClick={() => limit !== undefined && send({ change: "limit", person: p.id, limit })} className={button}>
+          Save
+        </button>
+        <button type="button" onClick={() => setOpen("")} className={button}>
+          Cancel
+        </button>
+      </span>
+    );
+  if (open === "pause")
+    return (
+      <span className="flex flex-wrap items-center gap-2">
+        <span className="basis-full">Stop everything they are doing here? Nothing is deleted.</span>
+        <button type="button" disabled={busy} onClick={() => send({ change: "pause", person: p.id, paused: true })} className={button}>
+          Yes, pause
+        </button>
+        <button type="button" onClick={() => setOpen("")} className={button}>
+          Cancel
+        </button>
+      </span>
+    );
+  return (
+    <span className="flex flex-wrap items-center gap-2">
+      <button type="button" disabled={busy} onClick={() => setOpen("limit")} className={button}>
+        Change limit
+      </button>
+      {p.paused ? (
+        <button type="button" disabled={busy} onClick={() => send({ change: "pause", person: p.id, paused: false })} className={button}>
+          Resume
+        </button>
+      ) : (
+        <button type="button" disabled={busy} onClick={() => setOpen("pause")} className={button}>
+          Pause
+        </button>
+      )}
+    </span>
+  );
+}
+
 async function load<T extends { success: boolean; error?: string }>(part: ServicePart, query = ""): Promise<T> {
   const res = await ask(`/api/service/${part}${query}`, { cache: "no-store" });
   const data = (await res.json()) as T;
@@ -148,6 +208,7 @@ export default function ServicePanel() {
   const [page, setPage] = useState(1);
   const [again, setAgain] = useState(0);
   const [problem, setProblem] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
 
   useEffect(() => {
     let stale = false;
@@ -179,6 +240,21 @@ export default function ServicePanel() {
       clearTimeout(timer);
     };
   }, [typed, page, again]);
+
+  async function change(c: ServiceChange) {
+    setBusy(true);
+    setProblem(null);
+    try {
+      const res = await ask("/api/service/people", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(c) });
+      const data = (await res.json()) as { success: boolean; error?: string };
+      if (!res.ok || !data.success) throw new Error(data.error ?? "This could not be changed. Please try again.");
+      setAgain((n) => n + 1);
+    } catch (err) {
+      setProblem(plainError(err));
+    } finally {
+      setBusy(false);
+    }
+  }
 
   const step = "px-3 py-1.5 rounded-md border border-border text-accent font-mono text-sm disabled:opacity-40";
   return (
@@ -220,9 +296,13 @@ export default function ServicePanel() {
         />
         {people && people.items.length === 0 && <p className="text-text text-base">Nobody has an address like that.</p>}
         {people && people.items.length > 0 && (
-          <Table head={["Email", "Last seen", "AI calls today", "Items added", "Personal files"]}>
+          <Table head={["Email", "Last seen", "AI calls today", "Items added", "Personal files", "Change"]}>
             {people.items.map((p) => (
-              <PersonRow key={p.id} person={p} />
+              <PersonRow key={p.id} person={p}>
+                <td className="py-2 text-left">
+                  <PersonActions person={p} change={change} busy={busy} />
+                </td>
+              </PersonRow>
             ))}
           </Table>
         )}

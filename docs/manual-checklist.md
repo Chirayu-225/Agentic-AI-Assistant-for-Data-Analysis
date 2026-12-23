@@ -83,6 +83,22 @@ Use a small made-up spreadsheet with the columns `region`, `project`, `email`, `
 
 What this cannot show: whether real models answer as well at *Strict*. Try your usual questions at both levels and note where the answers get worse.
 
+## Service page (A as administrator)
+
+```powershell
+.\astfs\Scripts\python.exe -m auth.make_admin a@example.com
+```
+
+Use the address A signs in with.
+
+| Do | Expect |
+|---|---|
+| As A: account menu, **Service** | Backends and workers running, the AI calls of today, "intact" for the audit chain, and the list of people. No file name, question or team name |
+| As B: open the address `/service` | B does not get the page |
+| As A: *Change limit* of B to 1. As B: ask two new questions | The second is refused with the real number in the sentence. A question can need more than one call, so the first may be refused too |
+| As A: leave the limit empty and save, then *Pause* B. As B: do anything | B is told that the account is paused, and cannot sign in again |
+| As A: *Resume* B. As B: sign in | Everything of B is still there |
+
 ## Delete
 
 | Do | Expect |

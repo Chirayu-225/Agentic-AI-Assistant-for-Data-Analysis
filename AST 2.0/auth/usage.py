@@ -58,14 +58,16 @@ def take(person, day, cap: int = 0, before: Callable[[], dict] = dict) -> Option
     with database.transaction(person) as conn:
         counted = conn.execute("""
             INSERT INTO usage_daily AS used (user_id, day, calls)
-            SELECT id, %(day)s, 1 FROM users WHERE id = %(user)s AND coalesce(daily_call_limit, %(default)s::int, 1) > 0
+            SELECT id, %(day)s, 1 FROM users WHERE id = %(user)s AND paused_at IS NULL AND coalesce(daily_call_limit, %(default)s::int, 1) > 0
             ON CONFLICT (user_id, day) DO UPDATE SET calls = used.calls + 1
                 WHERE used.calls < coalesce((SELECT daily_call_limit FROM users WHERE id = %(user)s), %(default)s::int, 2147483647)
             RETURNING calls""", {"user": str(only_person(person)), "day": day, "default": default}).fetchone()
         if counted:
             _take_for_all(conn, day, cap, before)       # raises AllUsed, which also takes the user's own count back
             return None
-        row = conn.execute("SELECT coalesce(daily_call_limit, %s::int) FROM users WHERE id = %s", (default, str(person))).fetchone()
+        row = conn.execute("SELECT coalesce(daily_call_limit, %s::int), paused_at IS NOT NULL FROM users WHERE id = %s", (default, str(person))).fetchone()
+    if row and row[1]:
+        return "Your account was paused by an administrator, so no AI call was made."
     return limit_reached(row[0] if row and row[0] is not None else 0)
 
 

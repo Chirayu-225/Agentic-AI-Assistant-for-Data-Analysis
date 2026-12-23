@@ -18,6 +18,12 @@ SIGNED_OUT = "You have been signed out. Sign in to continue."
 NOT_SET_UP = "Sign-in is not set up on this server yet."
 
 
+class Paused(Exception):
+    """An administrator paused the account. str(e) is for the user."""
+    def __init__(self):
+        super().__init__(accounts.PAUSED)
+
+
 class NotSignedIn(Exception):
     """str(e) is SIGNED_OUT."""
 
@@ -56,6 +62,8 @@ def current_user(token: str, path: str) -> User:
         raise _refused(e.reason) from None
     with database.transaction() as conn:
         user, why = sessions.check(conn, session_id, user_id)
+    if why == sessions.PAUSED:
+        raise Paused()
     if user is None:
         raise _refused(why)
     audit_log.bind(actor=str(user.audit_actor))

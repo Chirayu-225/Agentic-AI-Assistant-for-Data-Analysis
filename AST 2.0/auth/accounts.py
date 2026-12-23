@@ -75,6 +75,9 @@ _NOREPLY = "@users.noreply.github.com"        # GitHub's own forwarding addresse
 _LOCK = 7_215_002                              # first sign-ins take turns, see sign_in()
 
 
+PAUSED = "This account was paused by an administrator. Nothing was deleted. Ask them to resume it."
+
+
 class SignInRefused(Exception):
     """str(e) is written for the user; `code` is for the web app and the audit log."""
 
@@ -125,6 +128,7 @@ def _refuse(code: str, provider: str) -> SignInRefused:
         "no_verified_email": f"Your {name} account has no verified email address. Verify one {where}, then sign in again.",
         "main_email_not_verified": f"The main email address of your {name} account is not verified. Verify it {where}, then sign in again.",
         "two_accounts": "These email addresses belong to two different accounts here. Sign in the way you did before.",
+        "paused": PAUSED,
         "being_deleted": "This account is being deleted. Please try again in a moment.",
     }[code])
 
@@ -137,26 +141,30 @@ def sign_in(conn, provider: str, account_id: str, display_name: str, emails: lis
     conn.execute("SELECT pg_advisory_xact_lock(%s)", (_LOCK,))
     addresses, main = verified_addresses(provider, emails)
 
-    known = conn.execute("SELECT u.id, u.audit_actor, u.erasing FROM identities i JOIN users u ON u.id = i.user_id "
+    known = conn.execute("SELECT u.id, u.audit_actor, u.erasing, u.paused_at FROM identities i JOIN users u ON u.id = i.user_id "
                          "WHERE i.provider = %s AND i.provider_account_id = %s", (provider, account_id)).fetchone()
     if known:
         if known[2]:
             raise _refuse("being_deleted", provider)
+        if known[3]:
+            raise _refuse("paused", provider)
         conn.execute("UPDATE identities SET email = coalesce(%s, email), verified_emails = %s WHERE provider = %s AND provider_account_id = %s",
                      (main or (addresses[0] if addresses else None), addresses, provider, account_id))
         return SignIn(known[0], known[1], "known")
 
     if not addresses:
         raise _refuse("no_verified_email", provider)
-    matches = conn.execute("SELECT u.id, u.audit_actor, u.erasing FROM users u WHERE u.email = ANY(%s) OR EXISTS "
+    matches = conn.execute("SELECT u.id, u.audit_actor, u.erasing, u.paused_at FROM users u WHERE u.email = ANY(%s) OR EXISTS "
                            "(SELECT 1 FROM identities i WHERE i.user_id = u.id AND i.verified_emails && %s)",
                            (addresses, addresses)).fetchall()
     if len(matches) > 1:
         raise _refuse("two_accounts", provider)
     if matches:
-        user_id, actor, erasing = matches[0]
+        user_id, actor, erasing, paused = matches[0]
         if erasing:
             raise _refuse("being_deleted", provider)
+        if paused:
+            raise _refuse("paused", provider)
         outcome = "linked"
     else:
         # Google reports a single address, which is the main one.

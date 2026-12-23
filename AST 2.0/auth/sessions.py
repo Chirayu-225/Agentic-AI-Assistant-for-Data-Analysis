@@ -16,6 +16,7 @@ from typing import Optional
 
 IDLE = timedelta(days=7)
 LONGEST = timedelta(days=30)
+PAUSED = "account_paused"       # an administrator did that. The session stays, for when the account is resumed
 _TOUCH = timedelta(minutes=5)      # last_seen is written at most this often, not on every request
 
 
@@ -47,15 +48,15 @@ def open_session(conn, user_id: uuid.UUID, provider: str) -> str:
 
 def check(conn, session_id: str, user_id: uuid.UUID) -> tuple[Optional[User], str]:
     """(the user, "") for an active session of exactly this user, else (None, why). The reason is for the audit log."""
-    row = conn.execute("SELECT s.last_seen, s.expires_at, s.ended_at, u.id, u.email, u.display_name, u.audit_actor, u.is_admin, u.erasing "
+    row = conn.execute("SELECT s.last_seen, s.expires_at, s.ended_at, u.id, u.email, u.display_name, u.audit_actor, u.is_admin, u.erasing, u.paused_at "
                        "FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.id_hash = %s AND s.user_id = %s",
                        (_hash(session_id), user_id)).fetchone()
     now = _now()
     if row is None:
         return None, "unknown_session"
-    last_seen, expires_at, ended_at, uid, email, name, actor, is_admin, erasing = row
+    last_seen, expires_at, ended_at, uid, email, name, actor, is_admin, erasing, paused_at = row
     why = ("signed_out" if ended_at is not None else "session_expired" if now >= expires_at else
-           "session_idle" if now - last_seen >= IDLE else "account_being_deleted" if erasing else "")
+           "session_idle" if now - last_seen >= IDLE else "account_being_deleted" if erasing else PAUSED if paused_at is not None else "")
     if why:
         return None, why
     if now - last_seen >= _TOUCH:
