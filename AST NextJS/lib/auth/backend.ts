@@ -34,6 +34,7 @@ export interface AiCalls {
 export interface SignedIn {
   readonly user: SignedInUser;
   readonly settings: AuthSettings;
+  readonly workspace: string; // the one the page asks for, "" for the personal one. The backend decides whether it may
 }
 
 export interface LinkedProvider {
@@ -97,7 +98,8 @@ function call(
 
 /** Any request for the signed-in user: the only door to the analysis routes. */
 export function fetchAs(who: SignedIn, path: string, init: RequestInit & { headers?: Record<string, string> }): Promise<Response> {
-  return send(who.settings, path, "ast-backend", { sub: who.user.userId, sid: who.user.sessionId }, init);
+  const headers = who.workspace ? { ...(init.headers as Record<string, string>), "X-Workspace": who.workspace } : init.headers;
+  return send(who.settings, path, "ast-backend", { sub: who.user.userId, sid: who.user.sessionId }, { ...init, headers });
 }
 
 /** For lib/auth/session.ts, which turns the answer into a SignedInUser. */

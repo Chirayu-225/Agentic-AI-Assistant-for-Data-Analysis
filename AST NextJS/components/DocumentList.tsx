@@ -6,6 +6,9 @@ import DeleteDialog, { DeleteButton } from "@/components/DeleteDialog";
 import { useOpenFile } from "@/components/OpenFile";
 import { plainError } from "@/lib/plainError";
 import type { DocumentListResponse, OpenDocumentResponse, StoredDocument } from "@/lib/pythonClient";
+import { ask } from "@/lib/ask";
+import { inWorkspace } from "@/lib/workspaceAddress";
+import { useWorkspace } from "@/components/OpenWorkspace";
 
 const day = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric" });
 const plural = (n: number, word: string) => `${n.toLocaleString("en-US")} ${word}${n === 1 ? "" : "s"}`;
@@ -43,7 +46,7 @@ export function DocumentRows({
             <p className="font-mono text-base text-text truncate" title={d.name}>
               {d.name}
             </p>
-            <p className={`font-mono text-[13px] mt-1 ${d.status === "ready" ? "text-muted" : "text-warn"}`}>{STATUS[d.status] ?? "not ready"}</p>
+            <p className={`font-mono text-[13px] mt-1 ${d.status === "ready" ? "text-muted" : "text-warn"}`}>{STATUS[d.status] ?? "not ready"}{d.addedBy && ` · added by ${d.addedBy}`}</p>
           </div>
           <p className="font-mono text-sm text-muted w-32">{d.passages === null ? "no passages yet" : plural(d.passages, "passage")}</p>
           <p className="font-mono text-sm text-muted w-48">{personalData(d.personalData)}</p>
@@ -82,6 +85,7 @@ export function NoDocuments({ search }: { search: string }) {
 /** The "// DOCUMENTS" part of My datasets. Opening one uses its kept index: nothing is indexed or scanned again. */
 export default function DocumentList({ search, onDeleted }: { search: string; onDeleted: () => void }) {
   const router = useRouter();
+  const workspace = useWorkspace();
   const { open } = useOpenFile();
   const [shown, setShown] = useState<{ search: string; data: DocumentListResponse } | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
@@ -95,7 +99,7 @@ export default function DocumentList({ search, onDeleted }: { search: string; on
     const timer = setTimeout(
       async () => {
         try {
-          const res = await fetch(`/api/documents?${new URLSearchParams({ search })}`, { cache: "no-store" });
+          const res = await ask(`/api/documents?${new URLSearchParams({ search })}`, { cache: "no-store" });
           const data = (await res.json()) as DocumentListResponse;
           if (stale) return;
           if (!res.ok || !data.success) throw new Error(data.error ?? "Your documents could not be listed. Please try again.");
@@ -117,12 +121,12 @@ export default function DocumentList({ search, onDeleted }: { search: string; on
     setOpening(d.id);
     setProblem(null);
     try {
-      const res = await fetch(`/api/documents/${d.id}/open`, { method: "POST" });
+      const res = await ask(`/api/documents/${d.id}/open`, { method: "POST" });
       const data = (await res.json()) as OpenDocumentResponse;
       // A document that cannot be asked about is opened too: the Documents tab says why and offers to index it again.
       if (!res.ok || !data.fileUrl) throw new Error(data.error ?? "This document could not be opened. Please try again.");
       open({ to: "document", file: { url: data.fileUrl, filename: data.filename ?? d.name, documentId: d.id, opened: data } });
-      router.push("/");
+      router.push(inWorkspace(workspace.id, "/"));
     } catch (err) {
       setProblem(plainError(err));
       setOpening(null);
@@ -140,7 +144,7 @@ export default function DocumentList({ search, onDeleted }: { search: string; on
         </p>
       )}
       {!shown && !problem && <p className="font-mono text-base text-accent animate-pulse">▸ Loading your documents...</p>}
-      {shown && (list.length > 0 ? <DocumentRows documents={list} opening={opening} onOpen={handleOpen} onDelete={setDeleting} /> : <NoDocuments search={shown.search} />)}
+      {shown && (list.length > 0 ? <DocumentRows documents={list} opening={opening} onOpen={handleOpen} onDelete={workspace.mayChange ? setDeleting : undefined} /> : <NoDocuments search={shown.search} />)}
       {more > 0 && <p className="font-mono text-sm text-muted">{plural(more, "more document")}. Search by name to find them.</p>}
       {deleting && (
         <DeleteDialog

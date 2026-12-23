@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import { WorkspaceLink } from "@/components/OpenWorkspace";
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { signOut } from "@/lib/signOut";
 
@@ -13,6 +13,7 @@ export function AccountProvider({ email, children }: { email: string; children: 
 const PAGES = [
   { href: "/datasets", label: "My datasets" },
   { href: "/history", label: "History" },
+  { href: "/team", label: "Team" },
   { href: "/account", label: "Account" },
 ];
 
@@ -53,9 +54,9 @@ export default function AccountMenu() {
       {open && (
         <div role="menu" className="absolute right-0 mt-2 w-52 border border-border rounded-md bg-panel py-1 z-20 shadow-lg">
           {PAGES.map((p) => (
-            <Link key={p.href} role="menuitem" href={p.href} onClick={() => setOpen(false)} className={item}>
+            <WorkspaceLink key={p.href} role="menuitem" href={p.href} onClick={() => setOpen(false)} className={item}>
               {p.label}
-            </Link>
+            </WorkspaceLink>
           ))}
           <button
             type="button"

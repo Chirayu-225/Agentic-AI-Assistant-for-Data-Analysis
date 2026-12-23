@@ -11,6 +11,7 @@ import ShowWork from "@/components/ShowWork";
 import { TablePiiNotice } from "@/components/PiiNotice";
 import type { MultiTableQueryResponse, PiiReport, PiiScanResponse } from "@/lib/pythonClient";
 import { plainError } from "@/lib/plainError";
+import { ask } from "@/lib/ask";
 
 interface RegisteredDataset extends UploadedFile {
   alias: string;
@@ -96,7 +97,7 @@ export default function MultiTableTab({
     if (pending.length === 0) return;
     setPii((prev) => ({ ...prev, ...Object.fromEntries(pending.map((d) => [d.url, { status: "checking" } as PiiState])) }));
     for (const d of pending) {
-      fetch("/api/pii-scan", {
+      ask("/api/pii-scan", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ fileUrl: d.url, filename: d.filename }),
@@ -170,7 +171,7 @@ export default function MultiTableTab({
     setRunning(true);
     setResult(null);
     try {
-      const response = await fetch("/api/multi-table/query", {
+      const response = await ask("/api/multi-table/query", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({

@@ -50,7 +50,7 @@ One section for each step of section 8 in [the design](design/scale-enterprise.m
 
 ## A2: roles
 
-- **Commit:** the one with this section
+- **Commit:** `6003223`
 - **Checks:** 158 of 160 test modules in the last full run. The two others were mistakes of the tests that show on a busy computer: `test_long_jobs.py` counted the AI calls a moment too early, and `test_index_files.py` took it for a mistake of ours when Chroma missed a near passage. Both were corrected and pass. Eval gate 56 of 56 correct, 0 verified but wrong; type check and build without errors.
 - **Safeguards broken:** 18. The first round missed three, because no test asked for them: whether removing a member cancels their waiting job, whether a job of somebody who may only look is taken, and whether an audit entry may name a personal workspace. With three more checks all 18 are caught.
 - **Migration:** `0013_roles.sql`
@@ -62,3 +62,13 @@ One section for each step of section 8 in [the design](design/scale-enterprise.m
 - **Left as they are:** a former member still sees, in their own *My activity*, the names of files they worked with; a request that was running when somebody was removed still shows its answer, but nothing is saved.
 - **Changes from the design:** none.
 - **Risks:** whoever knows the password of the database owner can read everything.
+
+## A3: pages for teams
+
+- **Commit:** the one with this section
+- **Checks:** backend suite 163 of 163, eval gate 56/56 with 0 verified-wrong, type check and build pass. Afterwards one sentence on the sign-in page was corrected (it said that nobody else sees your files, which is not so in a team), and the four test modules about it passed again.
+- **Safeguards broken:** 14 of 14 caught. One was tried against the wrong test module at first.
+- **Migration:** `0014_invitations.sql`
+- **Changes from the design:** the design did not say what happens to an invitation when the owner who made it leaves or loses the role. A review showed that a removed owner could come back with one sent to a second address of their own. Now such invitations end at once, and an answer is only taken while the one who invited is still an owner. An address with coded letters, such as `/%61pi/`, is refused, because the checks look at the address as it is written.
+- **Older bug found by the load test:** while the same file was uploaded a second time, Windows did not let a question read it for an instant, and the app said that the file was gone. Without the correction 1,312 of 4,230 reads failed in a test made for it, with it none.
+- **Risks:** no email is sent, so the owner must tell people that they are invited.

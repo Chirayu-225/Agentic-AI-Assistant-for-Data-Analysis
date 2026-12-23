@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { KINDS, NOT_REACHED, type Deletion, type DeletionKind } from "@/lib/deletion";
 import { plainError } from "@/lib/plainError";
+import { ask } from "@/lib/ask";
 
 export interface ToDelete {
   kind: DeletionKind;
@@ -70,7 +71,7 @@ export default function DeleteDialog({ item, onClose, onDeleted }: { item: ToDel
     let stale = false;
     (async () => {
       try {
-        const res = await fetch(address, { cache: "no-store" });
+        const res = await ask(address, { cache: "no-store" });
         const data = (await res.json()) as Deletion;
         if (stale) return;
         if (!res.ok || !data.success) throw new Error(data.error ?? "This could not be looked up. Please try again.");
@@ -88,7 +89,7 @@ export default function DeleteDialog({ item, onClose, onDeleted }: { item: ToDel
     setBusy(true);
     setProblem(null);
     try {
-      const res = await fetch(address, { method: "DELETE" });
+      const res = await ask(address, { method: "DELETE" });
       const data = (await res.json()) as Deletion;
       if (!res.ok || !data.success) throw new Error(data.error ?? "This could not be deleted. Please try again.");
       onDeleted();

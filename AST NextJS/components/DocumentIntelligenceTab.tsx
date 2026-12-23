@@ -20,6 +20,7 @@ import type {
   FigureCheck,
 } from "@/lib/pythonClient";
 import { plainError } from "@/lib/plainError";
+import { ask } from "@/lib/ask";
 
 type IndexState =
   | { status: "idle" }
@@ -85,7 +86,7 @@ export default function DocumentIntelligenceTab({
 
       try {
         const post = async (path: string, body: object) =>
-          (await fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) })).json();
+          (await ask(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) })).json();
         // A kept document is opened, not indexed: its index, its report and its tables are the stored ones.
         const kept = file && "documentId" in file && again === 0 ? file : null;
         const follow = (start: () => Promise<IndexStart>) =>
@@ -135,7 +136,7 @@ export default function DocumentIntelligenceTab({
   async function handleCancel() {
     if (!job) return;
     // The next answer about the job says that it was cancelled, or that it was finished just before.
-    await fetch("/api/rag/index/cancel", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ jobId: job }) }).catch(() => {});
+    await ask("/api/rag/index/cancel", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ jobId: job }) }).catch(() => {});
   }
 
   async function handleAsk(query: string) {
@@ -144,7 +145,7 @@ export default function DocumentIntelligenceTab({
     setResult(null);
 
     try {
-      const res = await fetch("/api/rag/query", {
+      const res = await ask("/api/rag/query", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -168,7 +169,7 @@ export default function DocumentIntelligenceTab({
     setResult(null);
 
     try {
-      const res = await fetch("/api/rag/insights", {
+      const res = await ask("/api/rag/insights", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({

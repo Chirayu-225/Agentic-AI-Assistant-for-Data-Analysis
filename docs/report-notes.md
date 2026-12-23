@@ -147,6 +147,13 @@ Short sections for the project report, one for each feature. "Tested" means an a
 **How it was tested.** `test_roles.py` calls every route as owner, editor, viewer, former member and stranger. Then it asks the database the same with the app's own checks left out. After that, a second reviewer who had not written the code tried to reach the data of another workspace through all 50 routes that touch data and through the functions of the database. No data could be read or changed. Four smaller mistakes were found and corrected; `test_role_changes.py` keeps them from coming back.
 **Limits.** Whoever knows the database password can read everything.
 
+## Teams and invitations
+
+**What it does.** A person can create a team, invite others and switch between workspaces in the header.
+**How it works.** The app sends no emails. An invitation is kept with the email address and is shown when somebody signs in with that address, if Google or GitHub has verified it. It ends after 14 days, or when the person who sent it is no longer an owner of the team. The address of each page contains the workspace, so two tabs can show two different ones. A team always has at least one owner.
+**How it was tested.** `test_teams.py` tries a wrong, an unverified and an expired invitation, and the last owner who wants to leave. `test_two_workspaces.py` uses the real pages with a stand-in for the sign-in, with two workspaces open at the same time.
+**Limits.** An owner can remove another owner. Somebody who takes over an old email address could see an invitation meant for the person before.
+
 ## Clean-up of old data
 
 **What it does.** A command lists data left from before accounts and removes it only when asked.

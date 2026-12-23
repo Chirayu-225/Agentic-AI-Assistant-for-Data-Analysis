@@ -13,7 +13,7 @@ Ask plain-English questions about a spreadsheet and get numbers you can check. T
 
 | | |
 |---|---|
-| Automated test modules | **160**, all offline (no network, no API key) |
+| Automated test modules | **163**, all offline (no network, no API key) |
 | Eval gate | **56** hand-checked questions over 4 datasets: 56 correct, **0 wrong answers shown as verified** |
 | Adversarial suite | **92** attack checks: query-plan, sandbox, prompt injection, hijacked model, cross-session, resource |
 | Double computation | **10 of 10** injected engine faults caught; no false alarms over **2,500** random plans |
@@ -148,6 +148,7 @@ Every calculated spreadsheet answer has a **"How this was computed"** panel with
 - **Tamper-evident audit log** in Postgres: entries chained with SHA-256 under one database lock, so several processes can write. It stores no request bodies, prompts or data values, and names a user only by a random id. File names and error texts are kept apart from the chain and can be erased without breaking it. `python -m audit.verify` checks the chain. Each user sees their own entries in plain words under *My activity*.
 - **Rate limits** per user (and per address for requests without one), upload size caps, and a daily model-call budget.
 - **Sign-in with Google or GitHub** (required). The same verified email on both is one account; an unverified one is refused. The cookie is encrypted and holds two random ids. A session ends after 7 days without use, after 30 days in any case, or at sign-out, in the database and not only in the browser. Every request that can change something must come from the app's own pages. The web app signs a token that names the user for every single backend call; the backend checks it on every route.
+- **Workspaces**: everybody has a personal workspace that nobody else sees. Anyone can create a team and invite people by email address as viewer (looks), editor (adds and changes) or owner (also members, settings and deleting). Nothing is mailed: the invitation is shown when that person signs in with that verified address, and ends after 14 days. The address of the page names the open workspace, so two tabs can show two. AI calls count for the person who asks.
 - **Each user's data apart**: uploads, imports and join results go to `AST 2.0/data/users/<user id>/uploads/` and document indexes to `.../index/`, two files for each document. Nothing expires; it stays until its owner deletes it. Two people with the same file have two copies.
 - **My datasets**: every uploaded or imported table is listed with its source, rows, versions and date, and opens again without an upload. Each change that cleaning makes (the Data Quality Agent, a fill, a divide by 1000, removed repeats) is saved as a new version, never changed, and deleted only by its owner. Questions, Auto-Analyze, joins, the profile and the audit trail all use the current version, also after a restart. Every spreadsheet answer names the version it was computed from.
 - **History**: answers, follow-ups, answers about documents, Auto-Analyze reports and join results are saved as they were shown, with the dataset version or the document's index they were computed from, and open again without a model call. A saved answer keeps its status: cross-checked only if it was, BETA for joins and documents. When the data has changed or the document was indexed again since, the page says so and offers to ask again. Keys, tokens and passwords are taken out before saving. If saving fails, the answer is still shown, with a note.
@@ -477,7 +478,7 @@ From the `AST 2.0` folder, in PowerShell (the whole suite takes several minutes)
 .\astfs\Scripts\python.exe run_tests.py
 ```
 
-That runs all 160 test modules, offline. Words after it run only the modules whose name contains them:
+That runs all 163 test modules, offline. Words after it run only the modules whose name contains them:
 
 ```powershell
 .\astfs\Scripts\python.exe run_tests.py storage llm
@@ -582,7 +583,7 @@ Then all runs, about 45 minutes, or a short one:
 
 ## API
 
-All routes are `POST` unless noted, take JSON, and require the `X-Service-Secret` header and, except `/health` and `/auth/sign-in`, an `X-User-Assertion`: a signed token that names the user and the session, for one path and 60 seconds. Files are referenced by the `local://…` id returned from `/upload`, which means something only to the user who uploaded them. `/admin/stats` also needs an administrator, named on the machine with `python -m auth.make_admin <email>`. There is no `/docs` or `/openapi.json`.
+All routes are `POST` unless noted, take JSON, and require the `X-Service-Secret` header and, except `/health` and `/auth/sign-in`, an `X-User-Assertion`: a signed token that names the user and the session, for one path and 60 seconds. Another header, `X-Workspace`, says which workspace is open (none: the personal one); it is only a wish, and the database looks up the role. Files are referenced by the `local://…` id returned from `/upload`, which means something only to the user who uploaded them. `/admin/stats` also needs an administrator, named on the machine with `python -m auth.make_admin <email>`. There is no `/docs` or `/openapi.json`.
 
 | Route | Purpose |
 |---|---|
@@ -594,6 +595,8 @@ All routes are `POST` unless noted, take JSON, and require the `X-Service-Secret
 | `GET /documents`, `GET /documents/{id}`, `POST /documents/{id}/open` | The user's documents: list with search, one with its kept report and tables, and opening its index without indexing again |
 | `DELETE /datasets/{id}`, `/documents/{id}`, `/history/{id}`, `/results/{id}` | Delete one item for good; `GET .../deletion` says first what goes with it and what stays |
 | `GET /me/deletion`, `POST /me/delete` | What the account holds, counted; delete the account with everything in it |
+| `GET` and `POST /workspaces`, `/invitations/answer` | The person's workspaces and invitations, a new team, accept or decline |
+| `GET /workspace`, `/workspace/rename`, `/workspace/invite`, `/workspace/withdraw`, `/workspace/role`, `/workspace/remove` | The open team: members and invitations, and changing them. Leaving is removing oneself |
 | `/analyze` | Answer a question (shortcut → plan → Python fallback) |
 | `/auto-analyze/start`, `/clean/agent/start` | Put Auto-Analyze or the Data Quality Agent into the queue; the answer is an id |
 | `/jobs/status`, `/jobs/cancel`, `/jobs/latest` | How such a job is going and what it answered; cancel it; what runs or was finished for one dataset |

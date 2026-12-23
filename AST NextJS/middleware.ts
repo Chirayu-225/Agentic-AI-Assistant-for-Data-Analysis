@@ -4,6 +4,7 @@
  *   1. 127.0.0.1 goes to localhost: the sign-in cookie and the callback addresses belong to one host name
  *   2. a request that could change something must come from this app's own pages
  *   3. without a sign-in cookie, pages lead to /signin and API routes answer 401
+ *   4. /w/<id>/datasets is the page /datasets of that workspace (lib/workspaceAddress.ts)
  *
  * The cookie is only read here. Whether its session is still open is checked by requireUser() and requirePageUser()
  * (lib/auth/session.ts), because middleware must never be the only check.
@@ -13,6 +14,7 @@ import { FOREIGN_REQUEST, isForeign, isOtherName } from "@/lib/auth/address";
 import { authSettings } from "@/lib/auth/config";
 import { readCookie, sessionCookie } from "@/lib/auth/cookie";
 import { NOT_SET_UP, SIGNED_OUT } from "@/lib/auth/messages";
+import { splitWorkspace, WORKSPACE_HEADER } from "@/lib/workspaceAddress";
 
 const refuse = (error: string, status: number) => NextResponse.json({ success: false, error }, { status });
 
@@ -37,6 +39,8 @@ export async function middleware(request: NextRequest) {
   if ((request.method === "GET" || request.method === "HEAD") && isOtherName(request.headers.get("host"), settings.appOrigin)) {
     return NextResponse.rewrite(new URL("/own-address", request.url), { request: { headers } });
   }
+  // The checks below look at the address as it is written, so one that writes a letter, a digit or a slash in code is refused.
+  if (/%(2[def]|3\d|[46][1-9a-f]|[57][0-9a])/i.test(pathname)) return refuse("There is no such page.", 404);
   if (isApi && isForeign(request, settings.appOrigin)) return refuse(FOREIGN_REQUEST, 403);
 
   if (!isOpen && !(await readCookie(request.cookies.get(sessionCookie(settings).name)?.value, settings))) {
@@ -44,6 +48,14 @@ export async function middleware(request: NextRequest) {
     return NextResponse.redirect(`${settings.appOrigin}/signin?${new URLSearchParams({ callbackUrl: pathname + search })}`);
   }
 
+  // A page is told its workspace by the address only. What the browser asks for says it in the header itself (lib/ask.ts).
+  const { workspace, path } = splitWorkspace(pathname);
+  if (workspace) {
+    if (path.startsWith("/api/") || path.startsWith("/w/")) return refuse("There is no such page.", 404);
+    headers.set(WORKSPACE_HEADER, workspace);
+    return NextResponse.rewrite(new URL(path + search, request.url), { request: { headers } });
+  }
+  if (!isApi) headers.delete(WORKSPACE_HEADER);
   return NextResponse.next({ request: { headers } });
 }
 

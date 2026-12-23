@@ -38,7 +38,7 @@ import time
 import traceback
 import uuid
 from concurrent.futures import ThreadPoolExecutor
-from typing import Annotated
+from typing import Annotated, Literal
 from urllib.parse import unquote
 
 from dotenv import load_dotenv
@@ -67,6 +67,7 @@ from data_cleaning import scale_service
 from analysis.auto_analyze_service import run_auto_analyze, answer_followup, redo_chart
 from analysis.multi_table_service import run_multi_table_query
 from analysis.join_export import export_result
+from storage import added_by
 from storage import versions
 from storage import working_table
 from security.error_scrub import scrub_result
@@ -929,6 +930,91 @@ def me(user: SignedIn):
     return _auth_errors(lambda: auth_service.profile(user))
 
 
+# ── teams (auth/workspaces.py) ───────────────────────────────────────────────
+class TeamName(BaseModel):
+    name: str = Field(default="", max_length=200)
+
+
+class Invitation(BaseModel):
+    email: str = Field(default="", max_length=320)
+    role: Literal["owner", "editor", "viewer"]
+
+
+class InvitationId(BaseModel):
+    id: str = Field(max_length=64)
+
+
+class InvitationAnswer(InvitationId):
+    accept: bool
+
+
+class Member(BaseModel):
+    person: str = Field(max_length=64)
+
+
+class MemberRole(Member):
+    role: Literal["owner", "editor", "viewer"]
+
+
+def _team_route(who, event: str, work, **about) -> dict:
+    """One change to a team, with its audit entry. It says who did what, and never the address of somebody else."""
+    person = who.person if isinstance(who, Space) else who
+    _limit("light", f"{person}:team")
+    try:
+        out = _auth_errors(work)
+    except workspaces.Refused as e:
+        return {"success": False, "error": str(e)}
+    audit_log.record(event, **about)
+    return {"success": True, **(out or {})}
+
+
+@app.get("/workspaces")
+def my_workspaces(user: SignedIn):
+    return {"success": True, **_auth_errors(lambda: workspaces.mine(Person(user.id)))}
+
+
+@app.post("/workspaces")
+def create_workspace(req: TeamName, user: SignedIn):
+    return _team_route(Person(user.id), "team_created", lambda: {"id": workspaces.create(Person(user.id), req.name)})
+
+
+@app.post("/invitations/answer")
+def answer_invitation(req: InvitationAnswer, user: SignedIn):
+    return _team_route(Person(user.id), "invitation_answered", lambda: {"id": workspaces.answer(Person(user.id), req.id, req.accept)}, accepted=req.accept)
+
+
+@app.get("/workspace")
+def open_workspace(space: Reads):
+    """The open workspace with its members, and for an owner its open invitations."""
+    return {"success": True, **_auth_errors(lambda: workspaces.about(space))}
+
+
+@app.post("/workspace/rename")
+def rename_workspace(req: TeamName, space: Reads):
+    return _team_route(space, "team_renamed", lambda: workspaces.rename(space, req.name))
+
+
+@app.post("/workspace/invite")
+def invite_member(req: Invitation, space: Reads):
+    return _team_route(space, "member_invited", lambda: workspaces.invite(space, req.email, req.role), role=req.role)
+
+
+@app.post("/workspace/withdraw")
+def withdraw_invitation(req: InvitationId, space: Reads):
+    return _team_route(space, "invitation_withdrawn", lambda: workspaces.withdraw(space, req.id))
+
+
+@app.post("/workspace/role")
+def change_role(req: MemberRole, space: Reads):
+    return _team_route(space, "member_role_changed", lambda: workspaces.set_role(space, req.person, req.role), role=req.role)
+
+
+@app.post("/workspace/remove")
+def remove_member(req: Member, space: Reads):
+    left = req.person.strip().lower() == str(space.person)
+    return _team_route(space, "team_left" if left else "member_removed", lambda: workspaces.remove(space, req.person))
+
+
 @app.post("/analyze")
 def analyze(req: AnalyzeRequest, space: Changes):
     _limit("medium", space.person, req.filename)
@@ -1628,6 +1714,15 @@ def _grouped(space, search: str) -> tuple[list[dict], list[datasets.Dataset]]:
     return groups, [d for d in tables if d.id not in taken and wanted in d.name.lower()]
 
 
+def _with_names(space: Space, place: str, items: list[dict]) -> list[dict]:
+    """In a team each item says who added it. In a personal workspace nobody else could have."""
+    if space.team and items:
+        makers, people = added_by.who(space, place, [i["id"] for i in items]), workspaces.names(space)
+        for i in items:
+            i["addedBy"] = people.get(makers.get(i["id"]) or "", workspaces.FORMER)
+    return items
+
+
 def _listed(d: datasets.Dataset) -> dict:
     v = d.version
     return {"id": str(d.id), "name": d.name, "source": d.source, "bytes": d.bytes, "rows": v.rows if v else None, "columns": v.columns if v else None,
@@ -1649,7 +1744,9 @@ def list_datasets(space: Reads, search: str = ""):
         found, total = datasets.list_all(space, search, "exclude")
         groups, loose = _grouped(space, search)
         own = sorted([*found, *loose], key=lambda d: (d.version.created_at if d.version else d.created_at), reverse=True)
-        return {"success": True, "datasets": [_listed(d) for d in own], "total": total + len(loose), "groups": groups}
+        rows = [_listed(d) for d in own]
+        _with_names(space, "datasets", rows + [t for g in groups for t in g["tables"]])
+        return {"success": True, "datasets": rows, "total": total + len(loose), "groups": groups}
     return _dataset_route(work)
 
 
@@ -1659,7 +1756,7 @@ def one_dataset(dataset_id: str, space: Reads):
         d = datasets.get(space, dataset_id)
         if d is None:
             return NO_SUCH_DATASET
-        return {"success": True, "dataset": _listed(d), "versions": [
+        return {"success": True, "dataset": _with_names(space, "datasets", [_listed(d)])[0], "versions": [
             {"versionNo": v.number, "madeBy": v.words, "rows": v.rows, "columns": v.columns, "createdAt": v.created_at.isoformat(timespec="seconds"),
              "current": d.version is not None and v.id == d.version.id} for v in versions.history(space, d.id)]}
     return _dataset_route(work)
@@ -1712,7 +1809,7 @@ def list_documents(space: Reads, search: str = ""):
     """The user's indexed documents, the newest first."""
     def work():
         found, total = documents.list_all(space, search)
-        return {"success": True, "documents": [_doc_row(d) for d in found], "total": total}
+        return {"success": True, "documents": _with_names(space, "documents", [_doc_row(d) for d in found]), "total": total}
     return _dataset_route(work)
 
 
@@ -1723,7 +1820,7 @@ def one_document(document_id: str, space: Reads):
         doc = documents.get(space, document_id)
         if doc is None:
             return NO_SUCH_DOCUMENT
-        return {"success": True, "document": _doc_row(doc), "fileUrl": doc.url, "piiReport": doc.pii_report, "tables": doc.tables or []}
+        return {"success": True, "document": _with_names(space, "documents", [_doc_row(doc)])[0], "fileUrl": doc.url, "piiReport": doc.pii_report, "tables": doc.tables or []}
     return _dataset_route(work)
 
 
@@ -1759,10 +1856,18 @@ def _item(s: saved.Saved) -> dict:
 
 def _item_page(space, kind: str, search: str, page: int, results_only: bool) -> dict:
     found, total = saved.list_items(space, kind if kind in saved.TABS else "all", search, page, results_only)
-    return {"success": True, "items": [_item(s) for s in found], "total": total, "page": page, "pages": max(math.ceil(total / saved.PAGE), 1)}
+    items = [_item(s) for s in found]
+    _name_answers(space, items)
+    return {"success": True, "items": items, "total": total, "page": page, "pages": max(math.ceil(total / saved.PAGE), 1)}
 
 
-def _opened_item(s: saved.Saved | None) -> dict:
+def _name_answers(space: Space, items: list[dict]) -> None:
+    """In a team: who asked."""
+    for kind, place in (("answer", "history"), ("result", "results")):
+        _with_names(space, place, [i for i in items if i["type"] == kind])
+
+
+def _opened_item(space: Space, s: saved.Saved | None) -> dict:
     """The saved answer as it was, with the datasets it came from, then and now. Nothing is computed and no model is asked."""
     if s is None:
         return NO_SUCH_ITEM
@@ -1770,8 +1875,9 @@ def _opened_item(s: saved.Saved | None) -> dict:
     aliases = body.pop("aliases", {})
     if s.kind == saved.JOIN:
         body["resultId"] = str(s.id) if s.has_file else None
-    d = s.document
-    return {"success": True, "item": _item(s), "response": body, "redosUsed": s.redos, "question": body.pop("question", s.title), "sources": [
+    d, item = s.document, _item(s)
+    _name_answers(space, [item])
+    return {"success": True, "item": item, "response": body, "redosUsed": s.redos, "question": body.pop("question", s.title), "sources": [
         {"id": str(u.dataset_id), "name": u.name, "url": local_store.SCHEME + local_store.content_id(u.file_sha256), "alias": aliases.get(str(u.dataset_id)),
          "versionNo": u.version_no, "currentVersionNo": u.current_no, "changed": u.changed} for u in s.used],
         **({"document": {"id": str(d.document_id), "name": d.name, "url": local_store.SCHEME + local_store.content_id(d.file_sha256),
@@ -1789,7 +1895,7 @@ def list_history(space: Reads, kind: str = "all", search: str = "", page: PageNu
 
 @app.get("/history/{item_id}")
 def one_answer(item_id: str, space: Reads):
-    return _dataset_route(lambda: _opened_item(saved.get_answer(space, item_id)))
+    return _dataset_route(lambda: _opened_item(space, saved.get_answer(space, item_id)))
 
 
 @app.get("/results")
@@ -1800,7 +1906,7 @@ def list_results(space: Reads, kind: str = "all", search: str = "", page: PageNu
 
 @app.get("/results/{item_id}")
 def one_result(item_id: str, space: Reads):
-    return _dataset_route(lambda: _opened_item(saved.get_result(space, item_id)))
+    return _dataset_route(lambda: _opened_item(space, saved.get_result(space, item_id)))
 
 
 # ── deleting (erasure/) ──────────────────────────────────────────────────────

@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import { useWorkspace, WorkspaceLink } from "@/components/OpenWorkspace";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import AutoAnalyzeReport from "@/components/AutoAnalyzeReport";
@@ -26,6 +26,8 @@ import type {
   SavedItemRow,
   SavedSource,
 } from "@/lib/pythonClient";
+import { ask } from "@/lib/ask";
+import { inWorkspace } from "@/lib/workspaceAddress";
 
 const day = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric" });
 
@@ -127,9 +129,9 @@ export function SavedAnswer({
         <FallbackNotice used={answer.llmFallbackUsed} />
         <MiniMarkdown text={answer.answer ?? ""} className="text-text text-base leading-relaxed" />
         {answer.reportId && (
-          <Link href={`/history/result/${answer.reportId}`} className="inline-block mt-4 font-mono text-sm text-accent hover:underline">
+          <WorkspaceLink href={`/history/result/${answer.reportId}`} className="inline-block mt-4 font-mono text-sm text-accent hover:underline">
             Open the Auto-Analyze report it was asked about
-          </Link>
+          </WorkspaceLink>
         )}
       </div>
     );
@@ -139,6 +141,7 @@ export function SavedAnswer({
 
 export default function SavedItem({ type, id }: { type: "answer" | "result"; id: string }) {
   const router = useRouter();
+  const workspace = useWorkspace();
   const { open } = useOpenFile();
   const [data, setData] = useState<SavedItemResponse | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
@@ -147,7 +150,7 @@ export default function SavedItem({ type, id }: { type: "answer" | "result"; id:
     let stale = false;
     (async () => {
       try {
-        const res = await fetch(`/api/${type === "answer" ? "history" : "results"}/${id}`, { cache: "no-store" });
+        const res = await ask(`/api/${type === "answer" ? "history" : "results"}/${id}`, { cache: "no-store" });
         const body = (await res.json()) as SavedItemResponse;
         if (stale) return;
         if (!res.ok || !body.success || !body.item) throw new Error(body.error ?? "This saved answer could not be opened. Please try again.");
@@ -169,7 +172,7 @@ export default function SavedItem({ type, id }: { type: "answer" | "result"; id:
       const d = data.document;
       const question = item.kind === "document_question" ? data.question : undefined;
       open({ to: "document", file: { url: d.url, filename: d.name, documentId: d.id }, question });
-      router.push("/");
+      router.push(inWorkspace(workspace.id, "/"));
       return;
     }
     if (!item || sources.length === 0) return;
@@ -179,14 +182,14 @@ export default function SavedItem({ type, id }: { type: "answer" | "result"; id:
       const question = item.kind === "auto_analyze" ? undefined : data?.question;
       open({ to: "analysis", file: { url: sources[0].url, filename: sources[0].name }, question });
     }
-    router.push("/");
+    router.push(inWorkspace(workspace.id, "/"));
   }
 
   return (
     <div className="flex flex-col gap-4">
-      <Link href="/history" className="self-start font-mono text-sm text-muted hover:text-accent">
+      <WorkspaceLink href="/history" className="self-start font-mono text-sm text-muted hover:text-accent">
         ← Back to the list
-      </Link>
+      </WorkspaceLink>
       {problem && (
         <p role="alert" className="border border-danger-border bg-danger-bg/30 rounded-lg p-4 text-danger-soft text-base">
           {problem}
@@ -218,11 +221,11 @@ export default function SavedItem({ type, id }: { type: "answer" | "result"; id:
             data={data}
             onAnalyze={(file) => {
               open({ to: "analysis", file });
-              router.push("/");
+              router.push(inWorkspace(workspace.id, "/"));
             }}
             onAddToJoin={(file) => {
               open({ to: "join", files: [file] });
-              router.push("/");
+              router.push(inWorkspace(workspace.id, "/"));
             }}
           />
         </>

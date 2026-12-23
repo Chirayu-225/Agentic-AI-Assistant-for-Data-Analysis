@@ -88,7 +88,7 @@ def main():
                   and parse_qs(urlsplit(r.headers["location"]).query)["callbackUrl"] == [path], r.headers)
         page = words(guest.get("/signin"))
         check("the sign-in page", all(x in page for x in ("// SIGN IN", "ANALYST_ASSISTANT", "Continue with Google", "Continue with GitHub",
-              "Your files and answers are saved to your account and only you see them.")), page[:400])
+              "Your files and answers are saved to your account. Only you see them. What you add to a team is seen by its members too.")), page[:400])
         api = routes()
         check("there are routes to look at", len(api) >= 25, len(api))
         open_to_all = [p for m, p in api if guest.send(m, p, json={}).status_code != 401]

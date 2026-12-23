@@ -1,4 +1,4 @@
-import Link from "next/link";
+import { WorkspaceLink } from "@/components/OpenWorkspace";
 import DeleteMyData from "@/components/DeleteMyData";
 import PageFrame from "@/components/PageFrame";
 import SignOutEverywhere from "@/components/SignOutEverywhere";
@@ -42,12 +42,12 @@ export default async function AccountPage() {
         )}
         <SignOutEverywhere />
         <div className="border-t border-border pt-5">
-          <Link
+          <WorkspaceLink
             href="/activity"
             className="inline-block px-4 py-2 rounded-md border border-border bg-canvas text-accent font-mono text-sm hover:bg-border transition-colors"
           >
             My activity
-          </Link>
+          </WorkspaceLink>
           <p className="text-muted text-sm mt-2">What was done with this account, the newest first.</p>
         </div>
         <DeleteMyData />

@@ -3,6 +3,7 @@
 import { useState } from "react";
 import FileUpload, { UploadedFile } from "@/components/FileUpload";
 import type { ConnectorImportResponse } from "@/lib/pythonClient";
+import { ask } from "@/lib/ask";
 
 type Source = "upload" | "drive" | "postgres" | "mysql";
 type Engine = "postgres" | "mysql";
@@ -77,7 +78,7 @@ export default function DataSourcePicker({
     setError(null);
     setNotice(null);
     try {
-      const res = await fetch(path, {
+      const res = await ask(path, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(body),

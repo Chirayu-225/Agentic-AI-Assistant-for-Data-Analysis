@@ -59,6 +59,14 @@ SENTENCES = {
     "document_deleted": lambda b: "Deleted a document",
     "answer_deleted": lambda b: "Deleted a saved answer",
     "result_deleted": lambda b: "Deleted a saved report or join result",
+    "team_created": lambda b: "Created a team",
+    "team_renamed": lambda b: "Renamed a team",
+    "team_left": lambda b: "Left a team",
+    "member_invited": lambda b: f"Invited somebody to a team as {b.get('role') or 'a member'}",
+    "invitation_withdrawn": lambda b: "Withdrew an invitation to a team",
+    "invitation_answered": lambda b: "Joined a team" if b.get("accepted") else "Declined an invitation to a team",
+    "member_role_changed": lambda b: f"Changed the role of somebody in a team to {b.get('role') or 'another one'}",
+    "member_removed": lambda b: "Removed somebody from a team",
 }
 REQUESTS = {
     "/analyze": "Asked a question about a dataset",

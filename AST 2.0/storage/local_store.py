@@ -22,6 +22,7 @@ import hashlib
 import os
 import re
 import tempfile
+import time
 import uuid
 from typing import Iterator, Optional
 
@@ -31,6 +32,7 @@ from storage.space import Place
 SCHEME = "local://"
 _ID_RE = re.compile(r"[0-9a-f]{32}")
 PART = ".part"
+READ_WAIT_S = 2.0
 
 
 def data_dir() -> str:
@@ -102,11 +104,18 @@ def load(url: str, owner) -> Optional[bytes]:
     path = _path_for(url, owner)
     if path is None or not _may_read(url, owner):
         return None
-    try:
-        with open(path, "rb") as fh:
-            data = fh.read()
-    except OSError:
-        return None
+    until = time.monotonic() + READ_WAIT_S
+    while True:
+        try:
+            with open(path, "rb") as fh:
+                data = fh.read()
+            break
+        except PermissionError:             # Windows, for a moment, while the same file is put in place once more by finish()
+            if time.monotonic() > until:
+                return None
+            time.sleep(0.01)
+        except OSError:
+            return None
     if content_id(hashlib.sha256(data).hexdigest()) != url[len(SCHEME):]:
         print("[files] a stored file does not match its SHA-256, so it is not used", flush=True)
         return None                     # uploading it again puts the right content back

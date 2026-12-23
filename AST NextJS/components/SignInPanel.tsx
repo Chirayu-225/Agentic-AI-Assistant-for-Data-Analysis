@@ -63,7 +63,7 @@ export default function SignInPanel({ next, message }: { next: string; message: 
     >
       <p className="font-mono text-sm text-accent tracking-widest mb-2">// SIGN IN</p>
       <h2 id="sign-in-title" className="text-2xl font-bold tracking-tight mb-2">Sign in to continue</h2>
-      <p className="text-muted text-base mb-6">Your files and answers are saved to your account and only you see them.</p>
+      <p className="text-muted text-base mb-6">Your files and answers are saved to your account. Only you see them. What you add to a team is seen by its members too.</p>
       {problem ? <Notice tone="problem">{problem}</Notice> : message && <Notice tone={message.tone}>{message.text}</Notice>}
       <div className="flex flex-col gap-3">
         <button type="button" disabled={busy} onClick={() => start("google")} className={button}>

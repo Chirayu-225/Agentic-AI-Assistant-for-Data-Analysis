@@ -4,11 +4,12 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { followJob, type JobProgress } from "@/lib/jobProgress";
 import { plainError } from "@/lib/plainError";
 import type { JobStart, JobStatus } from "@/lib/pythonClient";
+import { ask } from "@/lib/ask";
 
 type File = { url: string; filename: string };
 
 async function send<T>(path: string, body: object): Promise<T> {
-  const res = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  const res = await ask(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
   return (await res.json()) as T;
 }
 

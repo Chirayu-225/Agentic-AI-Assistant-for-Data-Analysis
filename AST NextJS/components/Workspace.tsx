@@ -8,6 +8,8 @@ import CsvAnalysisTab from "@/components/CsvAnalysisTab";
 import DocumentIntelligenceTab from "@/components/DocumentIntelligenceTab";
 import MultiTableTab from "@/components/MultiTableTab";
 import type { UploadedFile } from "@/components/FileUpload";
+import { ViewerNotice } from "@/components/OpenWorkspace";
+import { splitWorkspace } from "@/lib/workspaceAddress";
 import { useOpenFile, type JoinFile, type OpenedDocument } from "@/components/OpenFile";
 
 type Tab = "csv" | "document" | "multi";
@@ -17,7 +19,7 @@ type Tab = "csv" | "document" | "multi";
  * "Account" and coming back does not throw away an analysis in progress.
  */
 export default function Workspace() {
-  const visible = usePathname() === "/";
+  const visible = splitWorkspace(usePathname()).path === "/";
   const [tab, setTab] = useState<Tab>("csv");
   const [csvFile, setCsvFile] = useState<UploadedFile | null>(null);
   const [docFile, setDocFile] = useState<UploadedFile | OpenedDocument | null>(null);
@@ -55,6 +57,7 @@ export default function Workspace() {
 
       <main className="flex-1 min-w-0 px-8 py-10">
         <Header />
+        <ViewerNotice />
 
         <div className="flex gap-6 border-b border-border mb-6">
           <TabButton active={tab === "csv"} onClick={() => setTab("csv")}>

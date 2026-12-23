@@ -5,6 +5,7 @@ import { NotReached } from "@/components/DeleteDialog";
 import { CONFIRM_WORD } from "@/lib/deletion";
 import { plainError } from "@/lib/plainError";
 import type { AccountDeletionResponse } from "@/lib/pythonClient";
+import { ask } from "@/lib/ask";
 
 const list = (parts: string[]) => (parts.length < 2 ? parts.join("") : `${parts.slice(0, -1).join(", ")} and ${parts[parts.length - 1]}`);
 
@@ -70,11 +71,11 @@ export default function DeleteMyData() {
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
 
-  async function ask(init: RequestInit): Promise<AccountDeletionResponse | null> {
+  async function send(init: RequestInit): Promise<AccountDeletionResponse | null> {
     setBusy(true);
     setProblem(null);
     try {
-      const res = await fetch("/api/account/delete", { cache: "no-store", ...init });
+      const res = await ask("/api/account/delete", { cache: "no-store", ...init });
       const data = (await res.json()) as AccountDeletionResponse;
       if (!res.ok || !data.success) throw new Error(data.error ?? "This did not work. Please try again.");
       return data;
@@ -86,14 +87,14 @@ export default function DeleteMyData() {
   }
 
   async function look() {
-    const data = await ask({});
+    const data = await send({});
     if (!data) return;
     setFound(data);
     setBusy(false);
   }
 
   async function remove() {
-    const data = await ask({ method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ confirm: typed }) });
+    const data = await send({ method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ confirm: typed }) });
     // A full page load, so that nothing of this account stays in the browser's memory.
     if (data) window.location.assign(`/signin?message=${encodeURIComponent(data.message ?? "account-deleted")}`);
   }

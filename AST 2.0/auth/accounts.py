@@ -86,18 +86,18 @@ class SignIn:
     outcome: str            # "known", "linked" or "created"
 
 
-def _normal(address: str) -> Optional[str]:
+def normal_address(address: str) -> Optional[str]:
     """Lower case and nothing else: dots and +tags are part of the address."""
     a = address.strip().lower()
     local, at, domain = a.rpartition("@")
-    return a if at and local and "." in domain and len(a) <= 320 and not any(c.isspace() for c in a) else None
+    return a if at and local and "." in domain and len(a) <= 320 and a.isprintable() and not any(c.isspace() for c in a) else None
 
 
 def verified_addresses(provider: str, emails: list[Email]) -> tuple[list[str], Optional[str]]:
     """(every usable verified address, the main one when it is among them)."""
     found, main = [], None
     for e in emails:
-        a = _normal(e.address)
+        a = normal_address(e.address)
         if e.verified is not True or a is None or (provider == "github" and a.endswith(_NOREPLY)):
             continue
         if a not in found:

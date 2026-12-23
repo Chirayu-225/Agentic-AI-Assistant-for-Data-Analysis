@@ -14,6 +14,7 @@ import { NextResponse } from "next/server";
 import { fetchAs, type SignedIn } from "@/lib/auth/backend";
 import { DATABASE_DOWN, SIGNED_OUT, tooManyRequests } from "@/lib/auth/messages";
 import type { Deletion, DeletionKind } from "@/lib/deletion";
+import type { MyWorkspaces, OpenWorkspace, TeamAnswer, TeamChange } from "@/lib/teams";
 
 if (!process.env.PYTHON_SERVICE_URL || !process.env.PYTHON_SERVICE_SECRET) {
   // Fails loudly at import time in dev rather than silently 500ing later.
@@ -307,9 +308,9 @@ export class RateLimitedError extends Error {
   }
 }
 
-/** The session ended, or saved data went away, between asking who is calling and the call itself. */
+/** The session ended, saved data went away, or the person may not do this in the open workspace. */
 export class NotAnsweredError extends Error {
-  constructor(message: string, readonly status: 401 | 503) {
+  constructor(message: string, readonly status: 401 | 403 | 404 | 503) {
     super(message);
     this.name = "NotAnsweredError";
   }
@@ -318,10 +319,12 @@ export class NotAnsweredError extends Error {
 /** Throws the error that fits a refusal every route of the service can give; does nothing for any other response. */
 async function throwIfRefused(res: Response): Promise<void> {
   if (res.status === 429) throw new RateLimitedError(Number(res.headers.get("Retry-After")) || 30);
-  if (res.status !== 401 && res.status !== 503) return;
+  if (![401, 403, 404, 503].includes(res.status)) return;
   const { detail } = (await res.clone().json().catch(() => ({}))) as { detail?: string };
   if (res.status === 401 && detail === SIGNED_OUT) throw new NotAnsweredError(SIGNED_OUT, 401);
   if (res.status === 503 && detail === DATABASE_DOWN) throw new NotAnsweredError(DATABASE_DOWN, 503);
+  // Which workspace it is and what this person may do there: the backend's own sentence (api.py, _workspace and _changes).
+  if ((res.status === 403 || (res.status === 404 && detail !== "Not Found")) && detail) throw new NotAnsweredError(detail, res.status);
 }
 
 /** Shown when a request reaches this app without what it needs: only a stale page or a hand-made request does that. */
@@ -995,6 +998,7 @@ export function runMultiTableQuery(who: SignedIn, req: MultiTableQueryRequest): 
 // ── My datasets (storage/datasets.py) ────────────────────────────────────────
 export interface StoredDataset {
   id: string;
+  addedBy?: string; // in a team: the address of a member, or "a former member"
   name: string;
   source: "upload" | "drive" | "mysql" | "postgres" | "document_table" | "join";
   bytes: number;
@@ -1060,6 +1064,7 @@ export function openDataset(who: SignedIn, id: string): Promise<OpenDatasetRespo
 // ── Documents (storage/documents.py) ─────────────────────────────────────────
 export interface StoredDocument {
   id: string;
+  addedBy?: string; // in a team
   name: string;
   fileType: string;
   status: "indexing" | "ready" | "failed" | "interrupted";
@@ -1100,6 +1105,7 @@ export function openDocument(who: SignedIn, id: string): Promise<OpenDocumentRes
 // ── History (storage/saved.py) ───────────────────────────────────────────────
 export interface SavedItemRow {
   id: string;
+  addedBy?: string; // in a team: who asked
   type: "answer" | "result"; // which address opens it: /history or /results
   kind: "question" | "follow_up" | "auto_analyze" | "join" | "document_question" | "document_insights";
   title: string;
@@ -1285,4 +1291,25 @@ export interface PostgresImportRequest extends MySqlImportRequest {
 
 export function importFromPostgres(who: SignedIn, req: PostgresImportRequest): Promise<ConnectorImportResponse> {
   return callPythonService<ConnectorImportResponse>(who, "/connect/postgres", req, CONNECTOR_TIMEOUT_MS);
+}
+
+// ── Workspaces and teams (auth/workspaces.py) ───────────────────────────────
+export async function myWorkspaces(who: SignedIn): Promise<MyWorkspaces> {
+  return (await send(who, "GET", "/workspaces", null, FETCH_TIMEOUT_MS)).json();
+}
+
+export async function getWorkspace(who: SignedIn): Promise<OpenWorkspace> {
+  return (await send(who, "GET", "/workspace", null, FETCH_TIMEOUT_MS)).json();
+}
+
+export function createTeam(who: SignedIn, name: string): Promise<TeamAnswer> {
+  return callPythonService<TeamAnswer>(who, "/workspaces", { name });
+}
+
+export function changeTeam(who: SignedIn, change: TeamChange, given: Record<string, string>): Promise<TeamAnswer> {
+  return callPythonService<TeamAnswer>(who, `/workspace/${change}`, given);
+}
+
+export function answerInvitation(who: SignedIn, id: string, accept: boolean): Promise<TeamAnswer> {
+  return callPythonService<TeamAnswer>(who, "/invitations/answer", { id, accept });
 }

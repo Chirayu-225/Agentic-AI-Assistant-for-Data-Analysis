@@ -28,6 +28,7 @@ import type {
 import { formatNoteItems } from "@/lib/formatNotes";
 import { plainError } from "@/lib/plainError";
 import { useLongJob } from "@/lib/useLongJob";
+import { ask } from "@/lib/ask";
 
 const STEPS = [
   { number: "01", label: "INGEST", description: "Upload a file, or connect Google Drive, PostgreSQL or MySQL, in the sidebar" },
@@ -120,7 +121,7 @@ export default function CsvAnalysisTab({ file }: { file: UploadedFile | null }) 
       setDataCheckColumns(null);
 
       try {
-        const profileRes = await fetch("/api/profile", {
+        const profileRes = await ask("/api/profile", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ fileUrl: file!.url, filename: file!.filename }),
@@ -151,7 +152,7 @@ export default function CsvAnalysisTab({ file }: { file: UploadedFile | null }) 
     let cancelled = false;
     (async () => {
       try {
-        const res = await fetch("/api/jobs/latest", {
+        const res = await ask("/api/jobs/latest", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ fileUrl: file.url, filename: file.filename }),
@@ -176,7 +177,7 @@ export default function CsvAnalysisTab({ file }: { file: UploadedFile | null }) 
     let cancelled = false;
     (async () => {
       try {
-        const res = await fetch("/api/data-checks", {
+        const res = await ask("/api/data-checks", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ fileUrl: file.url, filename: file.filename }),
@@ -202,7 +203,7 @@ export default function CsvAnalysisTab({ file }: { file: UploadedFile | null }) 
     if (!file) return;
     setStage("cleaning");
     try {
-      const cleanRes = await fetch("/api/clean", {
+      const cleanRes = await ask("/api/clean", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ fileUrl: file.url, filename: file.filename }),
@@ -261,7 +262,7 @@ export default function CsvAnalysisTab({ file }: { file: UploadedFile | null }) 
     }
     setFillChoices((prev) => ({ ...prev, [column]: "working" }));
     try {
-      const res = await fetch("/api/clean/fill", {
+      const res = await ask("/api/clean/fill", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -289,7 +290,7 @@ export default function CsvAnalysisTab({ file }: { file: UploadedFile | null }) 
     }
     setScaleChoices((prev) => ({ ...prev, [column]: "working" }));
     try {
-      const res = await fetch("/api/clean/scale", {
+      const res = await ask("/api/clean/scale", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -314,7 +315,7 @@ export default function CsvAnalysisTab({ file }: { file: UploadedFile | null }) 
     setResult(null);
 
     try {
-      const res = await fetch("/api/analyze", {
+      const res = await ask("/api/analyze", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({

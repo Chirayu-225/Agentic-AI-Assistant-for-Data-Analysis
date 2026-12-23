@@ -8,6 +8,7 @@
 import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import { CHECK_TOOLTIPS } from "@/lib/checkTooltips";
 import type { AuditEntry, AuditResponse, AuditSummary, RemoveDuplicatesResponse } from "@/lib/pythonClient";
+import { ask } from "@/lib/ask";
 
 const PAGE = 50;
 const ACTIONS = ["changed", "blanked", "filled", "removed"] as const;
@@ -71,7 +72,7 @@ export default function AuditDashboard({
       setLoading(true);
       setError(null);
       try {
-        const res = await fetch("/api/clean/audit", {
+        const res = await ask("/api/clean/audit", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
@@ -122,7 +123,7 @@ export default function AuditDashboard({
 
   async function downloadCsv() {
     try {
-      const res = await fetch("/api/clean/audit/csv", {
+      const res = await ask("/api/clean/audit/csv", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ fileUrl, filename, scope }),
@@ -143,7 +144,7 @@ export default function AuditDashboard({
     setDupBusy(true);
     setDupMsg(null);
     try {
-      const res = await fetch("/api/clean/duplicates", {
+      const res = await ask("/api/clean/duplicates", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ fileUrl, filename }),

@@ -26,13 +26,14 @@ PEOPLE = b"customer_id,country\n0,Zanzibar\n1,Kenya\n2,Japan\n3,Chile\n"
 TEXT = b"The Zanzibar contract. The notice period is 30 days."
 DOC, DATA, ITEM, RESULT = "/documents/{document_id}", "/datasets/{dataset_id}", "/history/{item_id}", "/results/{item_id}"
 READS = {("POST", p) for p in ("/profile", "/pii/scan", "/clean", "/data-checks", "/clean/audit", "/jobs/status", "/jobs/latest", "/rag/index/status", DATA + "/open", DOC + "/open")} \
-    | {("GET", p) for p in ("/datasets", "/documents", "/history", "/results", DATA, DOC, ITEM, RESULT)}
+    | {("GET", p) for p in ("/workspace", "/datasets", "/documents", "/history", "/results", DATA, DOC, ITEM, RESULT)}
 DOWNLOADS = {("POST", "/clean/audit/csv"), ("POST", "/multi-table/result")}
 CHANGES = {("POST", p) for p in ("/upload", "/connect/google-drive", "/connect/mysql", "/connect/postgres", "/analyze", "/auto-analyze", "/auto-analyze/start", "/auto-analyze/chart",
                                  "/auto-analyze/follow-up", "/clean/agent", "/clean/agent/start", "/clean/fill", "/clean/scale", "/clean/duplicates", "/jobs/cancel", "/rag/index",
                                  "/rag/index/start", "/rag/index/cancel", "/rag/query", "/rag/insights", "/multi-table/query")} \
     | {("PATCH", DATA)} | {(m, p + d) for p in (DATA, DOC, ITEM, RESULT) for m, d in (("GET", "/deletion"), ("DELETE", ""))}
-PERSON = {("GET", "/me"), ("GET", "/me/deletion"), ("POST", "/me/delete"), ("GET", "/my-activity"), ("POST", "/auth/sign-out"), ("GET", "/admin/stats")}
+TEAM = {("POST", "/workspace/" + p) for p in ("rename", "invite", "withdraw", "role", "remove")}          # who may do what there: tests/api/test_teams.py
+PERSON = {("GET", "/workspaces"), ("POST", "/workspaces"), ("POST", "/invitations/answer"), ("GET", "/me"), ("GET", "/me/deletion"), ("POST", "/me/delete"), ("GET", "/my-activity"), ("POST", "/auth/sign-out"), ("GET", "/admin/stats")}
 NO_USER = {("GET", "/health"), ("POST", "/auth/sign-in")}
 TEAM_TABLES = ("datasets", "dataset_versions", "documents", "history", "results", "result_sources", "jobs", "job_results", "workspace_members", "workspaces")
 
@@ -128,7 +129,7 @@ def main():
 
     print("== which routes there are ==")
     routes = {(m, r.path) for r in api.app.routes for m in r.methods - {"HEAD"}}
-    listed = [READS, DOWNLOADS, CHANGES, PERSON, NO_USER]
+    listed = [READS, DOWNLOADS, CHANGES, TEAM, PERSON, NO_USER]
     check("every route is on one list here, with what it needs", routes == set().union(*listed) and sum(map(len, listed)) == len(routes), routes ^ set().union(*listed))
 
     print("\n== the team's things ==")
@@ -161,7 +162,7 @@ def main():
     before = state()
     send(inside["viewer"], "POST", "/profile", {"fileUrl": fresh, "filename": "unread.txt"})
     check("... not even on a file that nobody has read yet", state() == before)
-    for method, path in sorted(PERSON - {("POST", "/me/delete"), ("GET", "/admin/stats"), ("POST", "/auth/sign-out")}):
+    for method, path in sorted(PERSON - {("POST", "/workspaces"), ("POST", "/invitations/answer"), ("POST", "/me/delete"), ("GET", "/admin/stats"), ("POST", "/auth/sign-out")}):
         a, b = (things.ask(who, method, path) for who in (everybody["former member"], inside["former member"]))
         check(f"{method} {path}: about the person, whichever workspace the page still names", a.status_code == b.status_code == 200 and MARK not in b.text, (a.text[:200], b.text[:200]))
 

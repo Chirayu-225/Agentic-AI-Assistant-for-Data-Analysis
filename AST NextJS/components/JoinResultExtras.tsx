@@ -6,6 +6,7 @@ import { Plot, themedLayout } from "@/components/ResultDisplay";
 import { useChartTheme } from "@/lib/theme";
 import { plainError } from "@/lib/plainError";
 import type { UploadedFile } from "@/components/FileUpload";
+import { ask } from "@/lib/ask";
 
 const NEUTRAL = "#7C8BA1"; // one colour: the bars differ by length, not by colour
 
@@ -48,7 +49,7 @@ export function JoinResultActions({
   if (!resultId) return null;
 
   async function request(kind: "csv" | "xlsx" | "dataset") {
-    const res = await fetch("/api/multi-table/result", {
+    const res = await ask("/api/multi-table/result", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ resultId, kind }),
