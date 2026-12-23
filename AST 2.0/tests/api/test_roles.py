@@ -26,20 +26,20 @@ ORDERS = b"order_id,customer_id,amount,note,day\n" + b"".join(b"%d,%d,%d,Zanziba
 PEOPLE = b"customer_id,country\n0,Zanzibar\n1,Kenya\n2,Japan\n3,Chile\n"
 TEXT = b"The Zanzibar contract. The notice period is 30 days."
 DOC, DATA, ITEM, RESULT = "/documents/{document_id}", "/datasets/{dataset_id}", "/history/{item_id}", "/results/{item_id}"
-FEED = "/feeds/{feed_id}"
+FEED, METRIC = "/feeds/{feed_id}", "/metrics/{metric_id}"
 READS = {("POST", p) for p in ("/profile", "/pii/scan", "/clean", "/data-checks", "/clean/audit", "/jobs/status", "/jobs/latest", "/rag/index/status", "/privacy/preview", DATA + "/open", DOC + "/open")} \
-    | {("GET", p) for p in ("/workspace", "/privacy", "/datasets", "/documents", "/history", "/results", "/feeds", DATA, DOC, ITEM, RESULT, FEED)}
+    | {("GET", p) for p in ("/workspace", "/privacy", "/datasets", "/documents", "/history", "/results", "/feeds", "/metrics", DATA, DOC, ITEM, RESULT, FEED, FEED + "/columns", METRIC)}
 DOWNLOADS = {("POST", "/clean/audit/csv"), ("POST", "/multi-table/result")}
 CHANGES = {("POST", p) for p in ("/upload", "/connect/google-drive", "/connect/mysql", "/connect/postgres", "/analyze", "/auto-analyze", "/auto-analyze/start", "/auto-analyze/chart",
                                  "/auto-analyze/follow-up", "/clean/agent", "/clean/agent/start", "/clean/fill", "/clean/scale", "/clean/duplicates", "/jobs/cancel", "/rag/index",
                                  "/rag/index/start", "/rag/index/cancel", "/rag/query", "/rag/insights", "/multi-table/query", "/privacy/column", "/privacy/allow",
-                                 "/feeds", "/feeds/offer", FEED + "/files", FEED + "/leave-out")} \
-    | {("PATCH", DATA), ("PATCH", FEED)} | {(m, p + d) for p in (DATA, DOC, ITEM, RESULT, FEED) for m, d in (("GET", "/deletion"), ("DELETE", ""))}
+                                 "/feeds", "/feeds/offer", FEED + "/files", FEED + "/leave-out", "/metrics", "/metrics/preview")} \
+    | {("PATCH", DATA), ("PATCH", FEED), ("PATCH", METRIC)} | {(m, p + d) for p in (DATA, DOC, ITEM, RESULT, FEED, METRIC) for m, d in (("GET", "/deletion"), ("DELETE", ""))}
 TEAM = {("POST", "/workspace/" + p) for p in ("rename", "invite", "withdraw", "role", "remove", "delete")} | {("GET", "/workspace/deletion"), ("POST", "/privacy")}          # who may do what there: tests/api/test_teams.py, test_privacy_levels.py
 PERSON = {("GET", "/workspaces"), ("POST", "/workspaces"), ("POST", "/invitations/answer"), ("GET", "/me"), ("GET", "/me/deletion"), ("POST", "/me/delete"), ("GET", "/my-activity"), ("POST", "/auth/sign-out"), ("GET", "/admin/stats"),
           ("GET", "/admin/service"), ("GET", "/admin/people"), ("GET", "/admin/jobs"), ("POST", "/admin/limit"), ("POST", "/admin/pause")}
 NO_USER = {("GET", "/health"), ("POST", "/auth/sign-in")}
-TEAM_TABLES = ("datasets", "dataset_versions", "documents", "history", "results", "result_sources", "jobs", "job_results", "workspace_members", "workspaces", "feeds", "feed_files")
+TEAM_TABLES = ("datasets", "dataset_versions", "documents", "history", "results", "result_sources", "jobs", "job_results", "workspace_members", "workspaces", "feeds", "feed_files", "metrics", "metric_versions", "metric_runs", "metric_values")
 
 
 def check(label, cond, detail=""):
@@ -86,12 +86,16 @@ class Things:
         self.joined, self.result = joined["resultId"], joined["saved"]["id"]
         self.dataset = next(d["id"] for d in send(who, "GET", "/datasets").json()["datasets"] if d["name"] == prefix + "orders.csv")
         self.feed = send(who, "POST", "/feeds", self.regular(prefix + "Zanzibar sales")).json()["feed"]["id"]
+        self.metric = send(who, "POST", "/metrics", self.measured(prefix + "Zanzibar rows")).json()["metric"]["id"]
 
     def file(self, url=None, name="orders.csv"):
         return {"fileUrl": url or self.orders, "filename": self.prefix + name}
 
     def regular(self, name):
         return {"name": name, "datasetId": self.dataset, "dateColumn": "day", "completeTo": "2026-11-21"}
+
+    def measured(self, name):
+        return {"feedId": self.feed, "name": name, "definition": {"calculation": {"agg": "sum", "column": "amount"}}}
 
     def join(self):
         return {"query": "orders with their country", "datasets": [{"alias": "orders", **self.file()}, {"alias": "people", **self.file(self.people, "people.csv")}]}
@@ -104,11 +108,12 @@ class Things:
                    "/rag/index/status": {"jobId": self.doc}, "/rag/index/cancel": {"jobId": self.doc}, "/jobs/status": {"jobId": self.long}, "/jobs/cancel": {"jobId": self.long},
                    "/rag/query": {"docId": self.doc, "filename": "contract.txt", "query": "the notice period?"}, "/rag/insights": {"docId": self.doc, "filename": "contract.txt"},
                    "/connect/google-drive": {"link": "x"}, "/connect/mysql": {}, "/connect/postgres": {}, DATA: {"name": "renamed.csv"}, "/feeds": self.regular(str(uuid.uuid4())), FEED: {"name": self.prefix + "Zanzibar sales"},
-                   FEED + "/files": {"datasetId": self.dataset, "completeTo": "2026-11-21"}, FEED + "/leave-out": {"datasetId": self.dataset}}
+                   FEED + "/files": {"datasetId": self.dataset, "completeTo": "2026-11-21"}, FEED + "/leave-out": {"datasetId": self.dataset}, "/metrics": self.measured(str(uuid.uuid4())), "/metrics/preview": self.measured("x"),
+                   METRIC: {**self.measured(self.prefix + "Zanzibar rows"), "version": 1}}
         return special.get(path, self.file())
 
     def ask(self, who, method, path):
-        ids = {"dataset_id": self.dataset, "document_id": self.doc, "item_id": self.result if path.startswith("/results") else self.answer, "feed_id": self.feed}
+        ids = {"dataset_id": self.dataset, "document_id": self.doc, "item_id": self.result if path.startswith("/results") else self.answer, "feed_id": self.feed, "metric_id": self.metric}
         if path == "/upload":
             return send(who, method, path, data=b"a,b\n1,2\n", headers={"x-filename": "new.csv"})
         return send(who, method, path.format(**ids), None if method in ("GET", "DELETE") else self.body(path))
@@ -218,9 +223,9 @@ def main():
     add = "INSERT INTO datasets (workspace_id, name, file_sha256, bytes, source) VALUES (%s, 'planted', repeat('c', 64), 1, 'upload')"
     check("adding a row: editor yes, viewer, former member and stranger no", [attempt(n, add, sales) for n in ("cleo", "dan", "eve")] == ["InsufficientPrivilege"] * 3, attempt("cleo", add, sales))
     check("... nor into another workspace than the one that is open", attempt("ben", add, other) == attempt("asha", add, str(asha.user_id)) == "InsufficientPrivilege")
-    updates = [f"UPDATE {t} SET {c}" for t, c in (("datasets", "name = 'x'"), ("documents", "name = 'x'"), ("results", "title = 'x'"), ("jobs", "status = 'cancelled'"), ("feeds", "name = 'x'"), ("feed_files", "state = 'held'"))]
+    updates = [f"UPDATE {t} SET {c}" for t, c in (("datasets", "name = 'x'"), ("documents", "name = 'x'"), ("results", "title = 'x'"), ("jobs", "status = 'cancelled'"), ("feeds", "name = 'x'"), ("feed_files", "state = 'held'"), ("metrics", "name = 'x'"))]
     check("changing rows: none for the three", {attempt(n, u) for n in ("cleo", "dan", "eve") for u in updates} == {0}, [attempt(n, u) for n in ("cleo", "dan") for u in updates])
-    functions = {"ast_erase_dataset": things.dataset, "ast_erase_document": things.doc, "ast_erase_history": things.answer, "ast_erase_result": things.result, "ast_erase_feed": things.feed}
+    functions = {"ast_erase_dataset": things.dataset, "ast_erase_document": things.doc, "ast_erase_history": things.answer, "ast_erase_result": things.result, "ast_erase_feed": things.feed, "ast_erase_metric": things.metric}
     before = state()
 
     def call(name, sql, *p):
@@ -318,12 +323,12 @@ def main():
     print("\n== deleting in a team ==")
     hers = Things(inside["owner"], "asha-")
     refusal = "Only the person who added this"
-    kinds = {DATA: "dataset", DOC: "doc", ITEM: "answer", RESULT: "result", FEED: "feed"}
+    kinds = {DATA: "dataset", DOC: "doc", ITEM: "answer", RESULT: "result", FEED: "feed", METRIC: "metric"}
     for path in kinds:
         said = [hers.ask(inside["editor"], m, path + d).json() for m, d in (("GET", "/deletion"), ("DELETE", ""))]
         check(f"DELETE {path}: an editor is told that it is the owner's", all(s["success"] is False and refusal in s["error"] for s in said), said)
     check("... and all of it is still there", all(hers.ask(inside["owner"], "GET", p).json()["success"] for p in kinds))
-    for path in (FEED, RESULT, ITEM, DOC, DATA):
+    for path in (METRIC, FEED, RESULT, ITEM, DOC, DATA):
         check(f"DELETE {path}: an editor deletes what they added", things.ask(inside["editor"], "DELETE", path).json() == {"success": True})
         check(f"... and an owner what an editor added or they did themselves", hers.ask(inside["owner"], "DELETE", path).json() == {"success": True})
     gone = [things.contract, hers.contract, hers.orders]

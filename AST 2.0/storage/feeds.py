@@ -143,8 +143,11 @@ def leave_out(space, feed_id, dataset_id) -> bool:
 
 
 def needed_columns(space, feed_id) -> dict[str, str]:
-    """{column: kind} of everything the metrics of this regular table read. Without metrics: nothing but its date column."""
-    return {}
+    """{column: kind} of everything the metrics of this regular table read, each in its newest version."""
+    with database.transaction(space) as conn:
+        rows = conn.execute("SELECT DISTINCT ON (v.metric_id) v.columns FROM metric_versions v JOIN metrics m ON m.id = v.metric_id AND m.workspace_id = v.workspace_id "
+                            "WHERE m.feed_id = %s AND m.workspace_id = %s ORDER BY v.metric_id, v.version_no DESC", (feed_id, str(space))).fetchall()
+    return {column: kind for (columns,) in rows for column, kind in columns.items()}
 
 
 def may_erase(space, feed_id) -> bool:

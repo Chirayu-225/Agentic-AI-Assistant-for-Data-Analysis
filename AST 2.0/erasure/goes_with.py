@@ -12,7 +12,7 @@ from datetime import datetime
 
 from auth import accounts, workspaces
 from erasure import erase
-from storage import added_by, database, datasets, documents, feeds, saved
+from storage import added_by, database, datasets, documents, feeds, metric_rows, saved
 from storage.space import Space, personal
 
 
@@ -82,7 +82,17 @@ def feed(owner, feed_id: str) -> dict | None:
         return None
     if not feeds.may_erase(owner, found.id):
         raise erase.NotYours()
-    return {"name": found.name, "goes": ["the regular table"], "stays": ["Every file that was used for it: those are datasets of their own."] * bool(found.files)}
+    count = len(metric_rows.list_all(owner, found.id))
+    return {"name": found.name, "goes": ["the regular table"] + ([f"{_n(count, 'metric')} of it, with every computed value"] if count else []), "stays": ["Every file that was used for it: those are datasets of their own."] * bool(found.files)}
+
+
+def metric(owner, metric_id: str) -> dict | None:
+    found = metric_rows.get(owner, metric_id)
+    if found is None:
+        return None
+    if not metric_rows.may_erase(owner, found.id):
+        raise erase.NotYours()
+    return {"name": found.name, "goes": [f"the metric with {_n(found.version_no, 'version')} of its definition", "every value computed with it"], "stays": ["The regular table and its files."]}
 
 
 def document(owner, document_id: str) -> dict | None:
@@ -152,8 +162,8 @@ def _counts(owner: Space) -> dict[str, int]:
 
 def _regular(space) -> list[str]:
     """What only some workspaces have, so it is named only when it is there."""
-    count = len(feeds.list_all(space))
-    return [_n(count, "regular table")] if count else []
+    counts = (len(feeds.list_all(space)), "regular table"), (len(metric_rows.list_all(space)), "metric")
+    return [_n(count, what) for count, what in counts if count]
 
 
 def team(space: Space) -> dict | None:

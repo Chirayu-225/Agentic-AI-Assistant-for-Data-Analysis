@@ -17,7 +17,8 @@ interface Offered {
 }
 
 export const BI = {
-  feeds: { what: "regular table", list: ["GET", "POST"], actions: ["offer"], item: ["GET", "PATCH"], steps: { files: "POST", "leave-out": "POST" } },
+  feeds: { what: "regular table", list: ["GET", "POST"], actions: ["offer"], item: ["GET", "PATCH"], steps: { columns: "GET", files: "POST", "leave-out": "POST" } },
+  metrics: { what: "metric", list: ["GET", "POST"], actions: ["preview"], item: ["GET", "PATCH"], steps: {} },
 } satisfies Record<string, Offered>;
 
 export type BiKind = keyof typeof BI;
@@ -60,3 +61,53 @@ export type Answer<T = object> = { success: boolean; error?: string } & Partial<
 const day = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
 /** A day without a time, such as 2026-12-20, is the same day everywhere. */
 export const dayWords = (iso: string): string => day.format(new Date(iso.slice(0, 10) + "T00:00:00Z"));
+
+export interface MetricPart {
+  agg: string;
+  column: string | null;
+}
+
+type Cell = string | number | boolean;
+export interface MetricDefinition {
+  calculation: MetricPart;
+  dividedBy: MetricPart | null;
+  date: string;
+  filters: { column: string; op: string; value: Cell | Cell[] | null }[];
+  splits: string[];
+  unit: string;
+  better: string;
+}
+
+export interface FeedColumn {
+  name: string;
+  kind: string; // num, str, bool, datetime, other
+  personal: boolean;
+  maySplit: boolean;
+  values: string[];
+}
+
+export interface Metric {
+  id: string;
+  feedId: string;
+  feed?: string;
+  name: string;
+  description: string;
+  version: number;
+  changedAt: string;
+  definition: MetricDefinition;
+  sentence: string; // made by the service from the definition
+  unit: string;
+  better: string;
+}
+
+export interface Series {
+  period: Period;
+  completeTo: string;
+  withoutDate: number;
+  openRows: number;
+  problem: string;
+  values: { start: string; name: string; value: number | null; rows: number }[];
+}
+
+export type Period = "day" | "week" | "month";
+export const PERIODS: Period[] = ["day", "week", "month"];

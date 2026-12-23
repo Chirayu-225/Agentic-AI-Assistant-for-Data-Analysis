@@ -1,5 +1,5 @@
 """
-test_metric_views.py - what the pages about regular tables show, rendered from the real TypeScript.
+test_metric_views.py - what the pages about regular tables and metrics show, rendered from the real TypeScript.
 
 Run from the "AST 2.0" folder:   python -m tests.frontend.test_metric_views     (needs Node and the web app's packages)
 """
@@ -14,10 +14,26 @@ const row = (o, mayChange = true) => out(h(FeedRow, { feed: feed(o), mayChange, 
 const held = (mayAccept) => ({ held: [file({ name: "new.csv", reasons: [{ code: "a", text: "It ends earlier.", mayAccept: true }, { code: "b", text: "Another <u>reason</u>.", mayAccept }] })] });
 const offer = (o) => ({ datasetId: "d", dates: [{ column: "day", first: "2026-10-01", last: "2026-10-31" }, { column: "paid", first: "2026-10-02", last: "2026-11-05" }], feeds: [], ...o });
 const form = (o) => out(h(newer.NewerDataForm, { offer: offer(o), busy: false, onSend() {} }));
+const fig = load("lib/figures"), mf = load("lib/metricForm");
+const v = (name, value) => ({ start: "2026-12-01", name, value, rows: 3 });
+const series = (o) => ({ period: "week", completeTo: "2026-12-13", withoutDate: 0, openRows: 0, problem: "", values: [v("week of 30 Nov 2026", 400), v("week of 7 Dec 2026", 290)], ...o });
+const metric = (o) => ({ id: "m", feedId: "f", feed: "Sales", name: "Net <b>revenue</b>", description: "", version: 1, changedAt: "2026-12-14T10:00:00+00:00", sentence: "Sum of amount, by day.", unit: "₹", better: "higher", last: series({}), ...o });
+const page = (o) => out(h(load("components/MetricPage").MetricValues, { shown: { metric: metric({}), series: series({ withoutDate: 1, openRows: 4, ...o }), versions: [] } }));
+const columns = [["amount", "num"], ["region", "str"], ["paid", "bool"], ["day", "datetime"], ["mixed", "other"]].map(([name, kind]) => ({ name, kind, personal: false, maySplit: false, values: [] }));
+const definition = { calculation: { agg: "sum", column: "amount" }, dividedBy: { agg: "count", column: null }, date: "day", filters: [{ column: "amount", op: ">", value: 5 }, { column: "region", op: "in", value: ["North", "South"] }, { column: "paid", op: "=", value: false }], splits: ["region"], unit: "₹", better: "lower" };
 process.stdout.write(JSON.stringify({
   row: row({}), viewer: row(held(true), false), empty: row({ current: null, expectedEvery: null, earlier: 0 }), may: row(held(true)), mayNot: row(held(false)),
   first: form({}), next: form({ feeds: [{ id: "f", name: "Sales", dateColumn: "paid", isCurrent: false, fits: true }, { id: "g", name: "Stock", dateColumn: "x", isCurrent: false, fits: false }, { id: "c", name: "Mine", dateColumn: "day", isCurrent: true, fits: true }] }),
   none: form({ dates: [] }), notice: out(h(newer.HeldNotice, { name: "Sales", reasons: [{ code: "a", text: "It ends earlier.", mayAccept: true }] })),
+  rows: out(h(load("components/MetricsHome").MetricRows, { metrics: [metric({}), metric({ id: "n", name: "New", last: null }), metric({ id: "p", name: "Bad", last: series({ values: [], problem: "Two ways differ." }) }), metric({ id: "z", name: "Rate", unit: "%", last: series({ values: [v("a", 5), v("b", null)] }) })] })),
+  values: page({}), problem: page({ values: [], problem: "Two ways differ." }), nothing: page({ values: [] }), one: page({ values: [v("only", 7)] }),
+  chart: out(h(load("components/SeriesChart").default, { title: "Net", unit: "₹", points: [v("one", 1), v("two", null), v("three", 3), { name: "four", value: 4, expected: true, low: 2, high: 6 }] })),
+  preview: out(h(load("components/MetricForm").Preview, { sentence: "Sum of <b>.", unit: "₹", last: series({ withoutDate: 12 }) })),
+  figures: [[0, "₹"], [null, "₹"], [-1234.567, "₹"], [0.0123, ""], [12.5, "%"], [3, "kg"]].map((a) => fig.figure(...a)),
+  changes: [[100, 112.5], [0, 5], [-10, 5], [100, 100], [null, 5], [200, 100]].map((a) => fig.change(...a, "₹")),
+  ticks: [fig.ticks(0, 97), fig.ticks(-40, 1200), fig.ticks(0, 0), fig.ticks(0, 0.07)],
+  definition: mf.toDefinition(mf.toForm(definition), columns), typed: mf.toDefinition({ ...mf.EMPTY, part: { agg: "count", column: "x" }, filters: [{ column: "amount", op: "in", value: "1, 2.5" }, { column: "region", op: "in", value: "North, 5" }, { column: "paid", op: "=", value: "yes" }, { column: "region", op: "is_null", value: "left over" }] }, columns),
+  offered: [mf.fitting("sum", columns).map((c) => c.name), mf.fitting("count_distinct", columns).map((c) => c.name), mf.opsFor("str").includes(">"), mf.opsFor("num").includes("contains")],
   kinds: ["feeds", "toString", "__proto__", "datasets", "admin"].map(bi.biKind),
 }));
 """
@@ -45,6 +61,24 @@ def main():
     check("... one with other columns is marked, and the one this file is in is left out", "Newer data for Stock (columns are missing)" in w["next"] and "Mine" not in w["next"], w["next"])
     check("no dates: it says why not", "no column with dates" in w["none"] and "<form" not in o["none"], w["none"])
     check("a file that is held says so, and where to decide", "The file before is still used" in w["notice"] and 'href="/metrics"' in o["notice"], w["notice"])
+    print("\n== a metric ==")
+    check("the list: name as text, value, change against the week before", all(x in w["rows"] for x in ("Net <b>revenue</b>", "₹290", "-27.5%".replace("-", "−"), "Sum of amount, by day.")) and "<b>revenue" not in o["rows"], w["rows"])
+    check("... nothing computed yet, a problem and a missing value are said in words, never as 0", all(x in w["rows"] for x in ("computed when opened", "Two ways differ.", "not available")) and " 0" not in w["rows"], w["rows"])
+    check("the page: value, rows, comparison, and what is not in it", all(x in w["values"] for x in ("₹290", "from 3 rows", "−27.5% against week of 30 Nov 2026 (₹400)", "1 row has no date and is in no week", "4 rows belong to a week that is not finished")), w["values"])
+    check("a problem: the sentence and no figure", "Two ways differ." in w["problem"] and "₹" not in w["problem"] and "<svg" not in o["problem"], w["problem"])
+    check("no finished week: it says so", "No week is finished" in w["nothing"] and "13 Dec 2026" in w["nothing"], w["nothing"])
+    check("a single week has no comparison", "against" not in w["one"] and "₹7" in w["one"], w["one"])
+    check("the chart: a missing value is a gap, a forecast is dashed with its range", o["chart"].count('stroke-dasharray="6 4"') == 1 and "NaN" not in o["chart"] and o["chart"].count("M") >= 4 and "Show as a table" in w["chart"], o["chart"][:600])
+    check("before saving: the definition as text, the values, and rows without a date", all(x in w["preview"] for x in ("Sum of <b>.", "₹290", "12 rows have no date")), w["preview"])
+    print("\n== figures ==")
+    check("how they are written", o["figures"] == ["₹0", "not available", "−₹1,234.57", "0.0123", "12.5%", "3 kg"], o["figures"])
+    check("a change from 0 or from below 0 is a difference, not a percentage", o["changes"] == ["+12.5%", "+₹5", "+₹15", "no change", "", "−50%"], o["changes"])
+    check("clean steps on the axis", o["ticks"] == [[0, 25, 50, 75, 100], [-500, 0, 500, 1000, 1500], [0, 1], [0, 0.02, 0.04, 0.06, 0.08]], o["ticks"])
+    print("\n== the form ==")
+    check("a saved definition is the same after the form", o["definition"] == {"calculation": {"agg": "sum", "column": "amount"}, "dividedBy": {"agg": "count", "column": None}, "splits": ["region"], "unit": "₹", "better": "lower",
+          "filters": [{"column": "amount", "op": ">", "value": 5}, {"column": "region", "op": "in", "value": ["North", "South"]}, {"column": "paid", "op": "=", "value": False}]}, o["definition"])
+    check("typed values become numbers only in a column of numbers", [f["value"] for f in o["typed"]["filters"]] == [[1, 2.5], ["North", "5"], True, None] and o["typed"]["calculation"]["column"] is None, o["typed"])
+    check("only columns and comparisons that fit are offered", o["offered"] == [["amount"], ["amount", "region", "paid", "day"], False, False], o["offered"])
     print("\n== addresses ==")
     check("only the names on the list reach the service", o["kinds"] == ["feeds", None, None, None, None], o["kinds"])
 

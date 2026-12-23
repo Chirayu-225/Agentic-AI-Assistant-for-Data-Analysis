@@ -49,7 +49,7 @@ ALLOWED = {
     "ingestion": {"data_cleaning", "storage"},
     "data_cleaning": {"audit", "execution", "ingestion", "llm", "security", "storage"},
     "analysis": {"audit", "data_cleaning", "execution", "ingestion", "llm", "security", "storage"},
-    "metrics": {"analysis", "storage"},
+    "metrics": {"analysis", "security", "storage"},
     "monitoring": {"metrics", "storage"},
     "rag": {"ingestion", "llm", "security", "storage"},
     "erasure": {"analysis", "audit", "auth", "llm", "rag", "security", "storage"},

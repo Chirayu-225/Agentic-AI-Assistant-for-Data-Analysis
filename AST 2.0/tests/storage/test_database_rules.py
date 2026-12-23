@@ -16,7 +16,8 @@ import uuid
 from tests.support import postgres as pg
 
 FAIL = []
-OWNED = ["datasets", "dataset_versions", "documents", "history", "results", "result_sources", "usage_daily", "jobs", "job_results", "feeds", "feed_files"]
+OWNED = ["datasets", "dataset_versions", "documents", "history", "results", "result_sources", "usage_daily", "jobs", "job_results", "feeds", "feed_files", "metrics", "metric_versions",
+         "metric_runs", "metric_values"]
 SHA = "a" * 64
 
 
@@ -39,7 +40,7 @@ def refused(fn):
 def fill(u):
     """One of everything for a user; returns the ids."""
     from storage import database
-    i = {k: uuid.uuid4() for k in ("dataset", "version", "version2", "document", "question", "result", "derived", "feed")}
+    i = {k: uuid.uuid4() for k in ("dataset", "version", "version2", "document", "question", "result", "derived", "feed", "metric", "definition")}
     with database.transaction(u) as c:
         c.execute("INSERT INTO datasets (id, workspace_id, name, file_sha256, bytes, source) VALUES (%s,%s,'orders.csv',%s,10,'upload')",
                   (i["dataset"], u, SHA))
@@ -61,6 +62,10 @@ def fill(u):
         c.execute("INSERT INTO feeds (id, workspace_id, name, date_column) VALUES (%s,%s,'Sales','day')", (i["feed"], u))
         for dataset, state in ((i["dataset"], "replaced"), (i["derived"], "current")):
             c.execute("INSERT INTO feed_files (feed_id, dataset_id, workspace_id, state, complete_to) VALUES (%s,%s,%s,%s,'2026-12-01')", (i["feed"], dataset, u, state))
+        c.execute("INSERT INTO metrics (id, workspace_id, feed_id, name) VALUES (%s,%s,%s,'Revenue')", (i["metric"], u, i["feed"]))
+        c.execute("INSERT INTO metric_versions (id, metric_id, workspace_id, version_no, definition, columns) VALUES (%s,%s,%s,1,'{}','{}')", (i["definition"], i["metric"], u))
+        c.execute("INSERT INTO metric_runs (metric_version_id, dataset_version_id, dataset_id, workspace_id, period, complete_to) VALUES (%s,%s,%s,%s,'week','2026-12-01')", (i["definition"], i["version2"], i["dataset"], u))
+        c.execute("INSERT INTO metric_values (metric_version_id, dataset_version_id, workspace_id, period, complete_to, period_start, value, rows_used) VALUES (%s,%s,%s,'week','2026-12-01','2026-11-23',5,2)", (i["definition"], i["version2"], u))
         c.execute("INSERT INTO usage_daily (user_id, day, calls) VALUES (%s, current_date, 3)", (u,))
         c.execute("INSERT INTO jobs (workspace_id, kind, document_id) VALUES (%s, 'index_document', %s)", (u, i["document"]))
         for thing, answer in (("dataset", "'x', NULL"), ("derived", f"NULL, '{i['result']}'")):         # an answer, and a saved report
@@ -97,7 +102,7 @@ def row_rules(a, b, mine, theirs, want):
     check("changing another user's row changes nothing", n == 0, n)
     with database.transaction(a) as c:
         spaces = c.execute("SELECT id, kind FROM workspaces").fetchall(), c.execute("SELECT workspace_id, user_id, role FROM workspace_members").fetchall()
-        makers = {t: c.execute(f"SELECT array_agg(DISTINCT created_by) FROM {t}").fetchone()[0] for t in ("datasets", "dataset_versions", "documents", "history", "results", "jobs", "feeds", "feed_files")}
+        makers = {t: c.execute(f"SELECT array_agg(DISTINCT created_by) FROM {t}").fetchone()[0] for t in ("datasets", "dataset_versions", "documents", "history", "results", "jobs", "feeds", "feed_files", "metrics", "metric_versions")}
     check("a user sees the personal workspace only, which has the id of the user", spaces == ([(uuid.UUID(a), "personal")], [(uuid.UUID(a), uuid.UUID(a), "owner")]), spaces)
     check("every row says by itself who made it", all(m == [uuid.UUID(a)] for m in makers.values()), makers)
 
@@ -112,6 +117,16 @@ def row_rules(a, b, mine, theirs, want):
             c.execute("INSERT INTO feed_files (feed_id, dataset_id, workspace_id, state, complete_to) VALUES (%s, %s, %s, 'held', '2026-12-01')", (feed_id, dataset, a))
     check("... nor a file of a regular table at another user's dataset, or at another user's regular table", refused(lambda: feed(mine["feed"], theirs["dataset"]))
           == refused(lambda: feed(theirs["feed"], mine["dataset"])) == "ForeignKeyViolation", (refused(lambda: feed(mine["feed"], theirs["dataset"])), refused(lambda: feed(theirs["feed"], mine["dataset"]))))
+
+    def measure(**given):
+        ids = {**mine, **given}
+        with database.transaction(a) as c:
+            c.execute("INSERT INTO metric_runs (metric_version_id, dataset_version_id, dataset_id, workspace_id, period, complete_to) VALUES (%s,%s,%s,%s,'day','2026-12-01')", (ids["definition"], ids["version2"], ids["dataset"], a))
+    def define(feed_id):
+        with database.transaction(a) as c:
+            c.execute("INSERT INTO metrics (workspace_id, feed_id, name) VALUES (%s,%s,'x')", (a, feed_id))
+    check("... nor a metric or a value at another user's regular table, metric or file", [refused(lambda: define(theirs["feed"])), refused(lambda: measure(definition=theirs["definition"])),
+          refused(lambda: measure(version2=theirs["version2"], dataset=theirs["dataset"]))] == ["ForeignKeyViolation"] * 3)
 
     def queue(document):
         with database.transaction(a) as c:
@@ -173,6 +188,8 @@ def rights(db, a):
             # 0010: how far a job is and how it ended, never whose it is or which attempt
             # 0031: regular tables
             ("feeds", "name"), ("feeds", "expected_every"), *(("feed_files", x) for x in ("state", "complete_to", "reasons", "added_at")),
+            # 0032: metrics. What they calculate and what came out is never changed
+            ("metrics", "name"), ("metrics", "description"),
             *(("jobs", x) for x in ("status", "not_before", "lease_until", "ended_at", "stage", "stage_done", "stage_total"))},
               sorted(updatable))
         check("USAGE on the schema, no CREATE", c.execute("SELECT has_schema_privilege('ast_app', 'public', 'USAGE'), "
@@ -220,8 +237,8 @@ def rights(db, a):
 def never_changed(db, a, b, mine, theirs):
     print("\n== never changed ==")
     with db.connect("ast_owner", autocommit=True) as c:
-        for t, col in (("dataset_versions", "note"), ("history", "question")):
-            check(f"{t}: even the owner cannot change a row", refused(lambda: c.execute(f"UPDATE {t} SET {col} = 'x'")) == "RaiseException")
+        for t, col in (("dataset_versions", "note"), ("history", "question"), ("metric_versions", "version_no"), ("metric_runs", "problem"), ("metric_values", "value")):
+            check(f"{t}: even the owner cannot change a row", refused(lambda: c.execute(f"UPDATE {t} SET {col} = {9 if col in ('version_no', 'value') else repr('x')}")) == "RaiseException")
             check(f"{t}: or empty the table", refused(lambda: c.execute(f"TRUNCATE {t} CASCADE")) == "RaiseException")
         actors = [c.execute("SELECT audit_actor FROM users WHERE id = %s", (u,)).fetchone()[0] for u in (a, b)]
         for seq, who, ds in ((1, actors[0], mine["dataset"]), (2, actors[0], None), (3, actors[1], theirs["dataset"])):
@@ -241,7 +258,7 @@ def erasing(db, a, b, mine, theirs, want, actors):
         with database.transaction(u) as c:
             return c.execute(f"SELECT {call}", params).fetchone()[0]
     calls = {"ast_erase_dataset(%s)": "dataset", "ast_erase_document(%s)": "document", "ast_erase_history(%s)": "question",
-             "ast_erase_result(%s)": "result", "ast_erase_feed(%s)": "feed"}
+             "ast_erase_result(%s)": "result", "ast_erase_feed(%s)": "feed", "ast_erase_metric(%s)": "metric"}
     check("another user's item: nothing happens, the same answer as for an unknown one",
           not any(erase(a, f, theirs[k]) or erase(a, f, uuid.uuid4()) for f, k in calls.items()) and counts(b) == want, counts(b))
     check("with no user set: nothing happens", not any(erase(None, f, mine[k]) for f, k in calls.items()) and not erase(None, "ast_erase_user()"))
@@ -249,7 +266,7 @@ def erasing(db, a, b, mine, theirs, want, actors):
     got = counts(a)
     check("... while the document and the dataset made from the join stay", got == {
         "datasets": 1, "dataset_versions": 0, "documents": 1, "history": 1, "results": 0, "result_sources": 0, "usage_daily": 1, "jobs": 2, "job_results": 0,
-        "feeds": 1, "feed_files": 1}, got)
+        "feeds": 1, "feed_files": 1, "metrics": 1, "metric_versions": 1, "metric_runs": 0, "metric_values": 0}, got)
     with database.transaction() as c:
         paths = {r[0] for r in c.execute("SELECT path FROM erasures")}
     check("... and its files are noted for removal", paths == {
@@ -258,7 +275,8 @@ def erasing(db, a, b, mine, theirs, want, actors):
     with db.connect("ast_owner") as c:
         left = [r[0] for r in c.execute("SELECT detail FROM audit_entries ORDER BY seq")]
     check("... and the file name is gone from that dataset's audit entries only", left == [None, "orders.csv", "orders.csv"], left)
-    check("a regular table goes with its list of files, and the datasets stay", erase(b, "ast_erase_feed(%s)", theirs["feed"]) and (counts(b)["feeds"], counts(b)["feed_files"], counts(b)["datasets"]) == (0, 0, 2), counts(b))
+    check("a regular table goes with its list of files, its metrics and their values, and the datasets stay", erase(b, "ast_erase_feed(%s)", theirs["feed"])
+          and {t: n for t, n in counts(b).items() if t.startswith(("feed", "metric"))} == dict.fromkeys(("feeds", "feed_files", "metrics", "metric_versions", "metric_runs", "metric_values"), 0) and counts(b)["datasets"] == 2, counts(b))
     check("a single answer, result and document of the other user", erase(b, "ast_erase_history(%s)", theirs["question"])
           and erase(b, "ast_erase_result(%s)", theirs["result"]) and erase(b, "ast_erase_document(%s)", theirs["document"])
           and counts(b)["history"] == counts(b)["results"] == counts(b)["documents"] == 0 and (counts(b)["jobs"], counts(b)["job_results"]) == (2, 1) and counts(b)["datasets"] == 2, counts(b))
@@ -286,7 +304,7 @@ def main():
             for u, mail in ((a, "a@example.com"), (b, "b@example.com")):
                 c.execute("INSERT INTO users (id, email) VALUES (%s, %s)", (u, mail))
         mine, theirs = fill(a), fill(b)
-        want = {"datasets": 2, "dataset_versions": 2, "documents": 1, "history": 2, "results": 1, "result_sources": 1, "usage_daily": 1, "jobs": 3, "job_results": 2, "feeds": 1, "feed_files": 2}
+        want = {"datasets": 2, "dataset_versions": 2, "documents": 1, "history": 2, "results": 1, "result_sources": 1, "usage_daily": 1, "jobs": 3, "job_results": 2, "feeds": 1, "feed_files": 2, "metrics": 1, "metric_versions": 1, "metric_runs": 1, "metric_values": 1}
         row_rules(a, b, mine, theirs, want)
         rights(db, a)
         actors = never_changed(db, a, b, mine, theirs)

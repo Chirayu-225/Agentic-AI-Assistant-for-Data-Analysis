@@ -34,9 +34,18 @@ One section for each step of section 13 in [the design](design/phase-2.md), in t
 
 ## M1: regular tables
 
+- **Commit:** `d3861ef`
 - **Checks:** suite 175 of 177 in the full run; the eval gate (47 of 47 correct), the type check and the build passed. The two others hold lists of all addresses, which did not know the new ones. Both passed after that was added.
 - **Safeguards broken:** 12, all caught.
 - **Migration:** `0031_regular_tables.sql`
 - **Changes from the design:** none.
 - **Isolation:** `test_bi_isolation.py` finds every address of the new pages by itself and tries another person's id in each place, so that a later address cannot be forgotten.
 - **Risks:** a file that is wrong but looks normal is taken.
+
+## M2: metrics
+
+- **Checks:** suite 177 of 178 in the full run; the eval gate (47 of 47 correct), the type check and the build passed. `test_long_jobs` passed after the correction named under P2.
+- **Safeguards broken:** 10, all caught.
+- **Migration:** `0032_metrics.sql`
+- **Changes from the design:** one more table (`metric_runs`) keeps the end of each computation. There is no archive of metrics: one is changed or deleted. The whole history is computed again with a new version. Every metric uses the date column of its regular table.
+- **Risks:** files over 50 MB cannot be used.
