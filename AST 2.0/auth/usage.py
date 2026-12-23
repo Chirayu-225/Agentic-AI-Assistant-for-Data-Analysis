@@ -77,8 +77,8 @@ def _take_for_all(conn, day, cap: int, before) -> None:
         start = before()
         conn.execute("INSERT INTO usage_all (day, calls, fallback_calls, fallback_failures) VALUES (%s, %s, %s, %s) ON CONFLICT DO NOTHING",
                      (day, start.get("calls", 0), start.get("fallbackCalls", 0), start.get("fallbackFailures", 0)))
-        if one_more():
-            return
+    if one_more():                      # also when another call has made the row since the first look: that is not a full day
+        return
     raise AllUsed
 
 

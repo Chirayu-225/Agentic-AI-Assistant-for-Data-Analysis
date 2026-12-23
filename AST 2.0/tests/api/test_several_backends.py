@@ -13,6 +13,8 @@ Over HTTP. Each answer says which process gave it, so the test can choose the on
 
 It uses port 8100. Run from the "AST 2.0" folder:   python -m tests.api.test_several_backends
 """
+import contextlib
+import http.client
 import itertools
 import os
 import signal
@@ -61,7 +63,7 @@ _kept: dict[int, tuple[requests.Session, float]] = {}
 
 
 def _to(process: int) -> requests.Session:
-    """The connection used a moment ago. A backend closes one that is idle for five seconds, and a new one could reach the other."""
+    """The connection used a moment ago. Kept only for a while: a new one could reach the other process."""
     http, used = _kept.get(process, (None, 0.0))
     if time.monotonic() - used > 3:
         http, _ = _open(process)
@@ -146,6 +148,14 @@ def main():
                 _to(n).get(URL + "/health", timeout=30)
                 slow = max(slow, time.monotonic() - began)
     check(f"a connection that one of them takes does not hold up the other (slowest answer {slow:.2f} s)", slow < 3, slow)
+    quiet = http.client.HTTPConnection("127.0.0.1", test_start.PORT, timeout=30)
+    answers = []
+    for pause in (6, 0):                # uvicorn closes a connection after five quiet seconds, and a request sent at that moment gets no answer
+        with contextlib.suppress(OSError, http.client.HTTPException):
+            quiet.request("GET", "/health")
+            answers.append(quiet.getresponse().read())
+        time.sleep(pause)
+    check("a connection that was quiet for six seconds is still open", len(answers) == 2, answers)
     second = test_start.Start()
     check("started a second time on the same port: it says so and ends", second.p.wait(60) == 1 and second.said("is in use", 5) and processes() == {a, b}, second.log[-5:])
 

@@ -13,7 +13,7 @@ Ask plain-English questions about a spreadsheet and get numbers you can check. T
 
 | | |
 |---|---|
-| Automated test modules | **156**, all offline (no network, no API key) |
+| Automated test modules | **157**, all offline (no network, no API key) |
 | Eval gate | **56** hand-checked questions over 4 datasets: 56 correct, **0 wrong answers shown as verified** |
 | Adversarial suite | **92** attack checks: query-plan, sandbox, prompt injection, hijacked model, cross-session, resource |
 | Double computation | **10 of 10** injected engine faults caught; no false alarms over **2,500** random plans |
@@ -196,6 +196,7 @@ flowchart LR
 | `start.py` | Starts the backend and one worker together |
 | `erasure/` | Deleting one item or a whole account, what goes with it in words, and finishing after a stop |
 | `evaluation/` | Eval harness, eval gate, cleaning benchmark — measures the rest, imported by nothing |
+| `loadtest/` | The load test: many people at once, with a stand-in for the AI. Not part of the app |
 | `tests/` | One folder per package, plus `tests/architecture/` |
 
 **Dependency rules are tested.** `tests/architecture/test_package_boundaries.py` reads every import (including ones inside functions) and fails on any package dependency not in its map, on any stale map entry, and on any new cycle. Leaf packages (`llm`, `storage`) import nothing else; `audit` uses only `storage`; `security` and `execution` use only `audit`. One cycle is accepted and documented: `ingestion` ↔ `data_cleaning` (the file reader applies the cleaning package's missing-value rules).
@@ -476,7 +477,7 @@ From the `AST 2.0` folder, in PowerShell (the whole suite takes several minutes)
 .\astfs\Scripts\python.exe run_tests.py
 ```
 
-That runs all 156 test modules, offline. Words after it run only the modules whose name contains them:
+That runs all 157 test modules, offline. Words after it run only the modules whose name contains them:
 
 ```powershell
 .\astfs\Scripts\python.exe run_tests.py storage llm
@@ -552,6 +553,30 @@ These call the real model, except the cleaning benchmark's `stage0` adapter. Run
 | `evaluation.clean_score --adapter stage0` | cleaning benchmark |
 
 `eval_data/sample_*.csv` is the dev set (tuned against; catches regressions only). `eval_data/heldout/` is the held-out set; its answers are computed from the clean data before it is corrupted (`.\astfs\Scripts\python.exe -m eval_data.heldout.build_heldout`).
+
+### Load test
+
+It shows how the app behaves when up to 40 people use it at once. It starts its own copy of the app on port 8100 with a throwaway database, a temporary folder and a stand-in for the AI, so it uses none of your AI calls and none of your data. A connection that would leave this computer is refused and makes the run fail. The results are in [docs/load-test-results.md](docs/load-test-results.md).
+
+Locust, the program that plays the people, gets an environment of its own. Once, from `AST 2.0`:
+
+```powershell
+python -m venv loadenv
+```
+
+```powershell
+python -m pip --python loadenv install -r requirements-load.txt
+```
+
+Then all runs, about 45 minutes, or a short one:
+
+```powershell
+.\astfs\Scripts\python.exe -m loadtest.run --locust .\loadenv\Scripts\locust.exe
+```
+
+```powershell
+.\astfs\Scripts\python.exe -m loadtest.run --locust .\loadenv\Scripts\locust.exe --only people-10 --minutes 1
+```
 
 ---
 

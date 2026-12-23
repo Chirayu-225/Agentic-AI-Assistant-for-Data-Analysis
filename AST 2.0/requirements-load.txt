@@ -1,0 +1,2 @@
+# Only for the load test (python -m loadtest.run). The app does not need it. Install it in an environment of its own.
+locust==2.48.0

@@ -38,7 +38,7 @@ def child_env(base=None):
     return env
 
 
-USE_THE_PORTS = ("tests.jobs.test_start", "tests.api.test_several_backends", "tests.web.test_sign_in")      # 8100 and 3100: one after the other
+USE_THE_PORTS = ("tests.jobs.test_start", "tests.api.test_several_backends", "tests.web.test_sign_in", "tests.loadtest.test_load_rules")      # 8100 and 3100: one after the other
 _ports = threading.Lock()
 
 

@@ -125,6 +125,14 @@ Short sections for the project report, one for each feature. "Tested" means an a
 **How it was tested.** `test_several_backends.py` starts the app with its real start command and asks each backend in turn. A dataset was cleaned through one, and the other used the new version. A join, a document and a report made through one were used through the other. 42 routes gave the same answer for another user's id and for one that never existed. An account was deleted with a marker text, and nothing was left. One backend was killed while a job ran: the job went on. Then everything was started again. The sign-in tests also run with two backends now. The AI and the embedding model are stand-ins.
 **Mistakes found on the way.** The web server's own way to end its processes sent a signal to every program in the same terminal. It is not used. Also, when both processes waited for a connection, the one that came too late could stand still until the next one arrived. A test with 300 connections checks this now.
 
+## Load test
+
+**What it does.** It plays up to 40 people who use the app at the same time, and checks afterwards that nothing went wrong.
+**How it works.** Locust, a free program, plays the people: most ask questions, some open saved answers, upload small files, or start long work. The app runs with two backends and the worker on a throwaway database. The AI is a stand-in that answers after 0.5 to 3 seconds, so no calls are used up. Every connection that would leave the computer is refused and makes the run fail. Afterwards the database is compared with what the people saw: the counters, the jobs, and whether anybody received a word that belongs to somebody else.
+**How it was tested.** `test_load_rules.py` runs the site for a short time with six people, one of whom sends far too much. Then it plants one mistake at a time, and the checks must find each. The results of the long runs are in `load-test-results.md`.
+**Mistakes found on the way.** There were two in the app. On the first calls of a new day, a person could be told that the AI calls of all users were used up, although they were not. It happened when two processes made the first call at the same moment. No limit was ever passed. And the backends closed a connection after five quiet seconds. With 40 people, two requests were sent at the very moment their connection was closed, and got no answer. It now stays open for 75 seconds. Both are corrected and have a test of their own.
+**Limits.** The numbers are for one computer that also plays the people. The AI and the embedding model are stand-ins, so real answers take as long as the provider needs.
+
 ## Clean-up of old data
 
 **What it does.** A command lists data left from before accounts and removes it only when asked.

@@ -15,7 +15,7 @@ One section for each step of section 8 in [the design](design/scale-enterprise.m
 
 ## S6: several backends
 
-- **Commit:** "The app runs two backends on one port with the worker"
+- **Commit:** `f9b5ff9`
 - **Checks:** 156 of 156 test modules; eval gate 56 of 56 correct, 0 verified but wrong; type check and build without errors.
 - **Safeguards broken:** 8, all caught.
 - **Migration:** none.
@@ -25,3 +25,15 @@ One section for each step of section 8 in [the design](design/scale-enterprise.m
   - With the processor kept busy on purpose it failed three times out of three. A worker that is started again loads the library of the model first, which took about 30 seconds then, and the test gave it 40 seconds for everything. It is now three checks, and the last one waits up to 120 seconds.
   - After the start command was killed, the test asked whether a backend still answers at the very moment the worker was gone. The backends end up to 2 seconds later (59 kills measured, the longest 3.2 seconds until the port was free). It now waits until all have ended, and also checks that the port is free.
   - What failed in the first run is not known, because the test runner showed only the last line of the output. It now names the checks that failed.
+
+## S7: load test
+
+- **Commit:** the one with this section
+- **Checks:** 157 of 157 test modules; eval gate 56 of 56 correct, 0 verified but wrong; type check and build without errors.
+- **Safeguards broken:** 15, all caught.
+- **Migration:** none.
+- **Results:** 1 to 40 people at once, in [load-test-results.md](load-test-results.md).
+- **Two mistakes found in the app, both corrected:** the first AI calls of a day could be refused although nothing was used up, and a connection was closed after five quiet seconds, sometimes together with the request that was just sent.
+- **Mistakes found in the load test itself:** its rule for failed AI calls was wrong; it called a job that had stopped at the daily limit a fault; and on Windows two threads could write over each other in its list of calls. The runs concerned were done again. The first long run was lost, because other tests were using up the memory of the computer at the same time.
+- **Changes from the design:** more runs than planned, with a slow, failing and refusing AI and with the daily limit reached. The targets were set after measuring.
+- **Risks:** the numbers are for one computer that also plays the people. Real answers were not measured.

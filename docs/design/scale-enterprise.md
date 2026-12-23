@@ -127,6 +127,8 @@ As built in S3 (migration 0009, `rag/index_files.py` and `rag/old_chroma.py`): `
 - **What must hold** (correct first, fast second): no error 500; no counter over its limit; every job ends exactly once; nobody receives another user's marker text; memory stops growing. Times are measured first, and targets are written down from that.
 - Locust cannot start several processes by itself [on Windows](https://docs.locust.io/en/stable/running-distributed.html); one is enough for these sizes. The result says how this computer copes, not how a server would.
 
+As built in S7: `python -m loadtest.run` does all runs one after the other, each with a new site, and `loadtest/checks.py` holds the rules. Also added: runs in which the stand-in is slow, fails or refuses, one in which the cap of all users is reached, and one that is three times as long, for the memory. Results and targets are in [load-test-results.md](../load-test-results.md).
+
 ## 4. Enterprise A: workspaces and roles
 
 ### 4.1 What a user sees
@@ -298,7 +300,7 @@ Each step is one commit and leaves the app working. Every step also runs the ful
 | **S4** (built) | Job table and worker, for indexing | Each job once with 3 workers; killed worker; late worker cannot save; fair order; A cannot see B's job; cancel | L, 900 |
 | **S5** (built) | Auto-Analyze and the cleaning agent as jobs | Same results as today; closed page; a crash spends no call twice; limits count for the right person | M, 600 |
 | **S6** (built) | Several backends: start command, start-up that leaves others' work alone | The restart, isolation and deletion tests again with 2 backends and a worker; clean in A, ask in B: the new version is used | M, 400 |
-| **S7** | Locust load test with the fake model | The rules of 3.6; a try to reach a real address fails | M, 500 |
+| **S7** (built) | Locust load test with the fake model | The rules of 3.6; a try to reach a real address fails | M, 500 |
 | **A1** | Tables for workspaces, renamed columns, personal workspaces | Migration on a copy of a filled test database: every row, file and hash is the same afterwards | L, 900 |
 | **A2** | Person and workspace apart in the code; roles in the row rules | Every route for owner, editor, viewer, former member and stranger; the row rules with the app's checks switched off | L, 1,200 |
 | **A3** | Pages: switch, members, invitations | Wrong, unverified and expired invitation; two tabs with two workspaces; last owner | M, 800 |

@@ -27,6 +27,8 @@ APP = "api:app"                         # and in this one
 BACKENDS = 2
 FINISH_WITHIN_S = 10                    # told to end: how long the requests that are being answered may go on
 END_WITHIN_S = 15
+KEEP_OPEN_S = 75                        # a connection without a request. Longer than any client keeps it, so that the client closes first:
+                                        # a request that is sent just as the server closes gets no answer
 NOT_SET_UP = 2                          # the worker's way to say that starting it again is no use
 CANNOT_START = 3                        # a backend's
 
@@ -134,7 +136,7 @@ def serve(app: str, port: socket.socket, pipe) -> None:
             await super().startup(sockets=[])           # listens to nothing itself
             if not self.should_exit:
                 threading.Thread(target=_accept, args=(self, port, asyncio.get_running_loop()), name="accept", daemon=True).start()
-    server = Server(uvicorn.Config(app, port=port.getsockname()[1], timeout_graceful_shutdown=FINISH_WITHIN_S))
+    server = Server(uvicorn.Config(app, port=port.getsockname()[1], timeout_keep_alive=KEEP_OPEN_S, timeout_graceful_shutdown=FINISH_WITHIN_S))
 
     def end_with_starter() -> None:
         try:
@@ -217,7 +219,7 @@ def _run_reloading(number: int) -> int:
     worker = WorkerProcess()
     worker.start()
     try:
-        uvicorn.run(APP, host="127.0.0.1", port=number, reload=True, reload_dirs=[HERE])
+        uvicorn.run(APP, host="127.0.0.1", port=number, timeout_keep_alive=KEEP_OPEN_S, reload=True, reload_dirs=[HERE])
     except KeyboardInterrupt:
         pass
     finally:
