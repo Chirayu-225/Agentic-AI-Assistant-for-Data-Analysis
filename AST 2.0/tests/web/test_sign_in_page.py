@@ -79,7 +79,7 @@ def main():
     check("the GitHub mark takes the text colour", 'fill="currentColor"' in page)
     check("the light/dark toggle", 'aria-label="Switch to dark mode"' in page or 'aria-label="Switch to light mode"' in page)
     check("a Sign in link leads to the card", 'href="#sign-in"' in page and 'id="sign-in"' in page)
-    check("the card's sentence", "Your files and answers are saved to your account and only you see them." in words)
+    check("the card's sentence", "Your files and answers are saved to your account. Only you see them. What you add to a team is seen by its members too." in words)
     check("the old words are still there", all(t in words for t in ("// SIGN IN", "ANALYST_ASSISTANT", "// FOR FINANCE & OPERATIONS ANALYSTS")))
     check("the three claims of the main page", all(t in words for t in ("SPREADSHEET NUMBERS COMPUTED", "SPREADSHEET CODE SHOWN", "PERSONAL COLUMNS WITHHELD FROM THE AI")))
     check("no notice box when there is nothing to say", 'role="alert"' not in page and 'role="status"' not in page)

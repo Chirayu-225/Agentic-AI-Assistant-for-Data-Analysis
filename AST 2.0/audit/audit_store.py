@@ -33,12 +33,13 @@ from collections import deque
 from typing import Optional
 
 from storage import database
+from storage.space import only_person
 
 MAX_QUEUED = 10_000
-_IDS = ("actor", "dataset_id")
+_IDS = ("actor", "dataset_id", "workspace_id")
 _BODY = frozenset("""event request_id method path status duration_ms source risk found flagged reason scope retry_after expected received bytes
     files rows provider outcome everywhere sessions kind version success elapsed_ms code_len counts matches disguised_marker error_type missing
-    old_files""".split())
+    old_files role accepted kinds call_limit""".split())
 _CODE = re.compile(r"[A-Za-z0-9_./{}-]{0,100}")
 
 
@@ -60,6 +61,8 @@ def _is_plain(value) -> bool:
         return _CODE.fullmatch(value) is not None
     if isinstance(value, dict):
         return all(_CODE.fullmatch(str(k)) and isinstance(v, int) for k, v in value.items())
+    if isinstance(value, list):
+        return all(isinstance(v, str) and _CODE.fullmatch(v) for v in value)
     return isinstance(value, (int, float, type(None)))
 
 
@@ -218,8 +221,8 @@ def counts() -> dict:
         return dict(conn.execute("SELECT event, entries FROM ast_audit_counts() ORDER BY event").fetchall())
 
 
-def mine(owner, kinds: list[str], limit: int, offset: int = 0) -> tuple[list[tuple], int]:
+def mine(person, kinds: list[str], limit: int, offset: int = 0) -> tuple[list[tuple], int]:
     """([(time, body, detail or None, whether the detail was erased)], how many there are), the newest first."""
-    with database.transaction(owner) as conn:
+    with database.transaction(only_person(person)) as conn:
         rows = conn.execute("SELECT created_at, body, detail, erased, total FROM ast_my_activity(%s, %s, %s)", (kinds, limit, offset)).fetchall()
     return [(at, json.loads(body), json.loads(detail) if detail else None, erased) for at, body, detail, erased, _ in rows], rows[0][4] if rows else 0

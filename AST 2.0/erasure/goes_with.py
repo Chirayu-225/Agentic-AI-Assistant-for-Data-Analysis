@@ -1,16 +1,19 @@
 """
 goes_with.py - what a deletion takes with it, in words, for the confirmation the user sees first. Reads only.
 
-    dataset, document, answer, result    {"name", "goes": [sentences], "stays": [sentences]}, or None: no such item
-    everything(user_id)                  the same for the whole account, with real counts
+    dataset, document, answer, result    {"name", "goes": [sentences], "stays": [sentences]}, or None: no such item. Raises
+                                         erase.NotYours when this person may not delete it
+    team(space)                          the same for the open team, for an owner of it
+    everything(user_id)                  the same for the whole account, with real counts, and the teams it has to settle first
 """
 from __future__ import annotations
 
 from datetime import datetime
 
-from auth import accounts
+from auth import accounts, workspaces
 from erasure import erase
-from storage import database, datasets, documents, saved
+from storage import added_by, database, datasets, documents, saved
+from storage.space import Space, personal
 
 
 def _n(count: int, one: str, many: str = "") -> str:
@@ -29,11 +32,11 @@ def _used(owner, dataset_ids: list) -> tuple[dict[str, int], list[str]]:
     """(how many versions, answers, reports and join results go with these datasets, the datasets made from those joins)."""
     ids = [str(i) for i in dataset_ids]
     with database.transaction(owner) as conn:
-        answers = conn.execute("SELECT count(*) FROM history WHERE user_id = %s AND dataset_id = ANY(%s::uuid[])", (str(owner), ids)).fetchone()[0]
-        kinds = conn.execute("SELECT kind, count(*) FROM results r WHERE user_id = %s AND EXISTS (SELECT 1 FROM result_sources s WHERE s.result_id = r.id "
-                             "AND s.user_id = r.user_id AND s.dataset_id = ANY(%s::uuid[])) GROUP BY kind", (str(owner), ids)).fetchall()
-        made = conn.execute("SELECT DISTINCT d.name FROM datasets d JOIN result_sources s ON s.result_id = d.origin_result_id AND s.user_id = d.user_id "
-                            "WHERE d.user_id = %s AND s.dataset_id = ANY(%s::uuid[]) AND d.id <> ALL(%s::uuid[]) ORDER BY d.name", (str(owner), ids, ids)).fetchall()
+        answers = conn.execute("SELECT count(*) FROM history WHERE workspace_id = %s AND dataset_id = ANY(%s::uuid[])", (str(owner), ids)).fetchone()[0]
+        kinds = conn.execute("SELECT kind, count(*) FROM results r WHERE workspace_id = %s AND EXISTS (SELECT 1 FROM result_sources s WHERE s.result_id = r.id "
+                             "AND s.workspace_id = r.workspace_id AND s.dataset_id = ANY(%s::uuid[])) GROUP BY kind", (str(owner), ids)).fetchall()
+        made = conn.execute("SELECT DISTINCT d.name FROM datasets d JOIN result_sources s ON s.result_id = d.origin_result_id AND s.workspace_id = d.workspace_id "
+                            "WHERE d.workspace_id = %s AND s.dataset_id = ANY(%s::uuid[]) AND d.id <> ALL(%s::uuid[]) ORDER BY d.name", (str(owner), ids, ids)).fetchall()
     kinds = dict(kinds)
     return {"answers": answers, "reports": kinds.get(saved.REPORT, 0), "joins": kinds.get(saved.JOIN, 0)}, [r[0] for r in made]
 
@@ -62,6 +65,7 @@ def dataset(owner, dataset_id: str) -> dict | None:
     found = datasets.get(owner, dataset_id)
     if found is None:
         return None
+    erase.refuse_if_not_allowed(owner, "dataset", found.id)
     used, made = _used(owner, [found.id])
     return {"name": found.name, "goes": [_and([_n(found.version_count, "version"), *_made_from(used)])],
             "stays": _new_datasets(made) + _shared(owner, {found.file_sha256}, {found.id})}
@@ -71,9 +75,11 @@ def document(owner, document_id: str) -> dict | None:
     plan = erase.plan_document(owner, document_id)
     if plan is None:
         return None
+    erase.refuse_if_not_allowed(owner, "document", *(d.id for d in plan.documents))
+    erase.refuse_if_not_allowed(owner, "dataset", *(t.id for t in plan.tables), *plan.uploads)
     ids = [str(d.id) for d in plan.documents]
     with database.transaction(owner) as conn:
-        answers = conn.execute("SELECT count(*) FROM history WHERE user_id = %s AND document_id = ANY(%s::uuid[])", (str(owner), ids)).fetchone()[0]
+        answers = conn.execute("SELECT count(*) FROM history WHERE workspace_id = %s AND document_id = ANY(%s::uuid[])", (str(owner), ids)).fetchone()[0]
     goes = [_and([f"its index ({_n(plan.document.chunk_count, 'passage')})" if plan.document.chunk_count else "its index", "its personal data report",
                   *([_n(answers, "saved answer")] if answers else [])])]
     made: list[str] = []
@@ -93,6 +99,7 @@ def answer(owner, item_id: str) -> dict | None:
     found = saved.get_answer(owner, item_id)
     if found is None:
         return None
+    erase.refuse_if_not_allowed(owner, "history", found.id)
     in_report = found.kind == "follow_up" and found.body.get("reportId")
     return {"name": found.title, "goes": ["the saved question and its answer", *(["its copy in the Auto-Analyze report it was asked about"] if in_report else [])],
             "stays": [f"{_and(found.names)}, and every other answer about it."] if found.names else []}
@@ -102,9 +109,10 @@ def result(owner, item_id: str) -> dict | None:
     found = saved.get_result(owner, item_id)
     if found is None:
         return None
+    erase.refuse_if_not_allowed(owner, "result", found.id)
     if found.kind == saved.JOIN:
         with database.transaction(owner) as conn:
-            made = [r[0] for r in conn.execute("SELECT name FROM datasets WHERE user_id = %s AND origin_result_id = %s ORDER BY name", (str(owner), found.id)).fetchall()]
+            made = [r[0] for r in conn.execute("SELECT name FROM datasets WHERE workspace_id = %s AND origin_result_id = %s ORDER BY name", (str(owner), found.id)).fetchall()]
         return {"name": found.title, "goes": ["the saved join result" + (" with its whole table" if found.has_file else "")],
                 "stays": [f"{_and(found.names)}."] * bool(found.names) + _new_datasets(made)}
     follow_ups = len(found.body.get("followUps") or [])
@@ -113,11 +121,39 @@ def result(owner, item_id: str) -> dict | None:
             + (["The follow-ups you asked: each is also a saved answer of its own in History. Delete them there."] if follow_ups else [])}
 
 
-def everything(owner) -> dict:
+def for_everybody(space: Space, what: dict | None, place: str, item_id: str) -> dict | None:
+    """In a team the confirmation says that it is gone for everybody, and who added it."""
+    if what is None or not space.team:
+        return what
+    by = added_by.who(space, place, [item_id]).get(str(item_id).lower())
+    who = "You" if by == str(space.person) else workspaces.names(space).get(by or "", workspaces.FORMER.capitalize())
+    return {**what, "forEverybody": f"This is deleted for everybody in the team. {who} added it."}
+
+
+def _counts(owner: Space) -> dict[str, int]:
     with database.transaction(owner) as conn:
-        count = lambda table: conn.execute(f"SELECT count(*) FROM {table} WHERE user_id = %s", (str(owner),)).fetchone()[0]
-        answers, docs, versions = count("history") + count("results"), count("documents"), count("dataset_versions")
-        sign_ins = accounts.count_sign_ins(conn, owner)
+        count = lambda table: conn.execute(f"SELECT count(*) FROM {table} WHERE workspace_id = %s", (str(owner),)).fetchone()[0]
+        return {"answers": count("history") + count("results"), "documents": count("documents"), "versions": count("dataset_versions")}
+
+
+def team(space: Space) -> dict | None:
+    """None: not an owner, or not a team."""
+    if not space.team or space.role != "owner":
+        return None
+    about, counts, tables = workspaces.about(space), _counts(space), datasets.list_all(space)[1]
+    others = len(about["members"]) - 1
+    return {"name": about["name"], "goes": [_n(tables, "dataset"), _n(counts["documents"], "document"), _n(counts["answers"], "saved answer")],
+            "members": [f"{_n(others, 'other member')} {'loses' if others == 1 else 'lose'} it too."] if others else []}
+
+
+def everything(user_id) -> dict:
+    owner = personal(user_id)
+    in_teams = workspaces.mine(owner.person)["workspaces"]
+    settle = accounts.teams_to_settle(owner.person)
+    alone = [w["name"] for w in in_teams if w["kind"] == "team" and w["role"] == "owner" and len(workspaces.names(Space(w["id"], owner.person, "owner"))) == 1]
+    with database.transaction(owner) as conn:
+        sign_ins = accounts.count_sign_ins(conn, str(owner))
+    answers, docs, versions = (_counts(owner)[k] for k in ("answers", "documents", "versions"))
     files, tables = datasets.document_files(owner), datasets.list_all(owner)[1]
     known = {(d.file_sha256, d.file_type) for d in documents.list_all(owner, limit=None)[0]}
     never = sum((sha, documents.file_type(name)) not in known for _, name, sha in files)
@@ -125,4 +161,9 @@ def everything(owner) -> dict:
     goes = ["your account", _n(sign_ins, "linked sign-in"), _n(tables, "dataset"), _n(docs, "document"), _n(answers, "saved answer")]
     if never:
         goes.append(f"{_n(never, 'uploaded document')} that {'was' if never == 1 else 'were'} never indexed")
-    return {"counts": counts, "goes": goes}
+    if alone:
+        goes.append(f"{_n(len(alone), 'team')} with nobody else in {'it' if len(alone) == 1 else 'them'}, and everything in {'it' if len(alone) == 1 else 'them'} ({_and(alone[:3])}"
+                    + (f" and {len(alone) - 3} more" if len(alone) > 3 else "") + ")")
+    stays = ["What you added to teams with other members stays there, from “a former member”. Delete it there first if it should go."] \
+        if any(w["kind"] == "team" and w["name"] not in alone for w in in_teams) else []
+    return {"counts": counts, "goes": goes, "stays": stays, "teams": settle}

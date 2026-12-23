@@ -28,6 +28,7 @@ import io
 import json
 import os
 import tempfile
+from dataclasses import dataclass
 from typing import Any
 
 import numpy as np
@@ -38,8 +39,11 @@ from ingestion.file_reader import read_tabular_file, should_use_large_csv_path, 
 from ingestion import file_reader as _file_reader
 from ingestion.date_display import plain_date, show_plain_dates
 from execution.sandbox_limits import SandboxResult, run_sandboxed
+from llm import gate
 from llm.resilience import UserFacingError
+from security import sending
 from security.error_scrub import plain_run_error
+from security.error_values import for_the_ai
 
 UNREADABLE_FILE_ERROR = "This file could not be read as a table. Check that it is a valid CSV or Excel file."
 PIPELINE_ERROR = "This question could not be answered because of a problem on our side. Please try again."
@@ -203,34 +207,14 @@ def _run_large_csv_analysis(csv_bytes: bytes, filename: str, query: str, session
             tmp.write(csv_bytes)
             tmp_path = tmp.name
 
-        # Schema-only sample — deliberately small and pandas-based; this
-        # is the one place this path still touches pandas, and it's
-        # bounded (nrows) regardless of the real file's size.
-        try:
-            sample_df = pd.read_csv(io.BytesIO(csv_bytes), nrows=20, sep=_file_reader.detect_delimiter(csv_bytes))
-        except UnicodeDecodeError:
-            sample_df = pd.read_csv(io.BytesIO(csv_bytes), nrows=20, encoding="latin1", sep=_file_reader.detect_delimiter(csv_bytes))
-
-        cols = ", ".join(f"{c} ({sample_df[c].dtype})" for c in sample_df.columns)
-        # AI SECURITY: these sample rows are REAL values from the user's
-        # file and go straight into the prompt. Withhold columns named like
-        # personal data, redact PII patterns in the rest, and fence the
-        # block as untrusted data — this path previously skipped all three.
-        from security.pii_redaction import mask_personal_columns, redact_pii_logged
-        from security.prompt_injection_guard import wrap_untrusted
-        sample_rows = mask_personal_columns(sample_df.head(3)).to_dict(orient="records")
-        schema_text = f"  columns: {cols}\n  sample rows: {sample_rows}"
-        schema_text = wrap_untrusted(
-            redact_pii_logged(schema_text, context="large CSV sample rows"),
-            source_label="large CSV schema and sample rows",
-        )
+        sample_df, schema_text, _ = _large_file_schema(csv_bytes)
 
         alias = "data"
         from analysis.masked_question import large_file_values
         from security.question_mask import QuestionMask
         mask = QuestionMask(query, {"": large_file_values(csv_bytes, sample_df, query)})
         prompt = build_large_csv_sql_prompt(schema_text, mask.question, alias=alias)
-        raw = llm_with_fallback(prompt, temperature=0.1, session_id=session_id)
+        raw = llm_with_fallback(gate.says(prompt, gate.QUESTION, *sending.table_kinds()), temperature=0.1, session_id=session_id)
         _reasoning, code = _parse_sql_response(raw)
 
         if not code or mask.unusable(code):
@@ -263,6 +247,58 @@ def _run_large_csv_analysis(csv_bytes: bytes, filename: str, query: str, session
         **basis,
         **{k: v for k, v in shaped.items() if k != "error"},
     }
+
+
+def _large_file_schema(csv_bytes: bytes) -> tuple[pd.DataFrame, str, int]:
+    """(the first rows, what the AI is told about the file, how many sample rows are in that). The one place where this path uses
+    pandas, and it is bounded (nrows) whatever the size of the file."""
+    from security.pii_redaction import mask_personal_columns, redact_pii_logged
+    from security.prompt_injection_guard import wrap_untrusted
+    read = lambda **more: pd.read_csv(io.BytesIO(csv_bytes), nrows=20, sep=_file_reader.detect_delimiter(csv_bytes), **more)
+    try:
+        sample_df = read()
+    except UnicodeDecodeError:
+        sample_df = read(encoding="latin1")
+    text = "  columns: " + ", ".join(f"{c} ({sample_df[c].dtype})" for c in sample_df.columns)
+    # AI SECURITY: these sample rows are REAL values from the user's file. Columns with personal data are withheld, patterns in the rest
+    # are redacted, and the block is fenced as untrusted data. At the level Strict there are no sample rows.
+    rows = mask_personal_columns(sample_df.head(3)).to_dict(orient="records") if sending.values_allowed() else []
+    if rows:
+        text += f"\n  sample rows: {rows}"
+    return sample_df, wrap_untrusted(redact_pii_logged(text, context="large CSV sample rows"), source_label="large CSV schema and sample rows"), len(rows)
+
+
+@dataclass(frozen=True)
+class Sent:
+    """What the AI is told about a table with each question."""
+    text: str
+    columns: list
+    withheld: list
+    listed: list
+    dates: list
+    rows: int = 0
+
+
+def table_or_sample(csv_bytes: bytes, filename: str, table: pd.DataFrame | None = None) -> tuple[pd.DataFrame, bool]:
+    """(the table a question works on, False), or (the first rows of a file that is not read as a whole, True)."""
+    if table is not None:
+        return table, False
+    if should_use_large_csv_path(csv_bytes, filename):
+        return _large_file_schema(csv_bytes)[0], True
+    from storage.cache_layer import cached_rule_clean
+    return cached_rule_clean(read_tabular_file(csv_bytes, filename), csv_bytes, rule_based_clean)[0], False
+
+
+def what_is_sent(csv_bytes: bytes, filename: str, table: pd.DataFrame | None = None) -> Sent:
+    """Made by the same functions as the question itself, under the rules of security/sending.py."""
+    from security.pii_redaction import personal_columns
+    if table is None and should_use_large_csv_path(csv_bytes, filename):
+        sample, text, rows = _large_file_schema(csv_bytes)
+        return Sent(text, [str(c) for c in sample.columns], [str(c) for c in personal_columns(sample.columns)], [], [], rows)
+    from analysis.query_engine import schema_lines
+    lines = schema_lines(table_or_sample(csv_bytes, filename, table)[0])
+    of = lambda holds: [str(c) for c, _, h in lines if h == holds]
+    return Sent("\n".join(line for _, line, _ in lines), [str(c) for c, _, _ in lines], of("withheld"), of("listed"), of("dates"))
 
 
 def _execute_query_against_df(df: pd.DataFrame, query: str, session_id: str) -> dict:
@@ -391,7 +427,7 @@ def _execute_query_against_df(df: pd.DataFrame, query: str, session_id: str) -> 
             code = shortcut_code
         else:
             prompt = build_analysis_prompt(schema_text, mask.question)
-            raw = llm_with_fallback(prompt, temperature=0.1, session_id=session_id)
+            raw = llm_with_fallback(gate.says(prompt, gate.QUESTION, *sending.table_kinds()), temperature=0.1, session_id=session_id)
             written = extract_and_clean_code(raw)       # as the model wrote it, with the names
             code = mask.restore_code(written)
 
@@ -411,8 +447,8 @@ def _execute_query_against_df(df: pd.DataFrame, query: str, session_id: str) -> 
         # aren't retried; the repaired code goes through the same sandbox.
         retried = False
         if not sbr.success and not shortcut_used and "timed out" not in (sbr.error or "").lower():
-            retry_prompt = _build_query_repair_prompt(schema_text, mask.question, written, mask.safe(sbr.error))
-            raw = llm_with_fallback(retry_prompt, temperature=0.0, session_id=session_id)
+            retry_prompt = _build_query_repair_prompt(schema_text, mask.question, written, for_the_ai(mask.hide(sbr.error), written, [df]))
+            raw = llm_with_fallback(gate.says(retry_prompt, gate.QUESTION, *sending.table_kinds()), temperature=0.0, session_id=session_id)
             rewritten = extract_and_clean_code(raw)
             repaired = mask.restore_code(rewritten)
             if repaired.strip() and repaired.strip() != code.strip() and not mask.unusable(rewritten):

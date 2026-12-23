@@ -57,7 +57,9 @@ import re
 import numpy as np
 import pandas as pd
 
+from llm import gate
 from llm.resilience import UserFacingError
+from security.error_values import for_the_ai
 
 
 def _json_safe(value):
@@ -489,7 +491,7 @@ def _run_cleaning_agent(
         defect_profile = build_defect_profile(df_rule_cleaned)
         profile_str = format_defect_profile_for_llm(defect_profile)
         diagnosis_prompt = build_defect_diagnosis_prompt(profile_str)
-        diagnosis_raw = llm_with_fallback(diagnosis_prompt, temperature=0.2, session_id=session_id)
+        diagnosis_raw = llm_with_fallback(gate.says(diagnosis_prompt, gate.COLUMNS, gate.VALUES), temperature=0.2, session_id=session_id)
         defects = _parse_defects(diagnosis_raw)
 
         if not defects:
@@ -523,7 +525,7 @@ def _run_cleaning_agent(
         # 4096 tokens, not the 2048 default: a fix for several defects can be
         # long, and when the model ran out of room mid-answer the code block
         # never closed, so nothing was usable (seen on an 80-country column).
-        fix_raw = llm_with_fallback(fix_prompt, temperature=0.2, session_id=session_id, max_tokens=4096)
+        fix_raw = llm_with_fallback(gate.says(fix_prompt, gate.COLUMNS, gate.VALUES), temperature=0.2, session_id=session_id, max_tokens=4096)
         reasoning_lines, code = _parse_fix_response(fix_raw)
 
         if not code:
@@ -534,7 +536,7 @@ def _run_cleaning_agent(
                   f"Raw response ended with:\n{fix_raw[-600:]}", flush=True)
             from llm.llm_provider import llm_uncached_code_call
             retry_raw = llm_uncached_code_call(
-                fix_prompt + _COMPACT_RETRY_NOTE, temperature=0.1, max_tokens=4096)
+                gate.says(fix_prompt + _COMPACT_RETRY_NOTE, gate.COLUMNS, gate.VALUES), temperature=0.1, max_tokens=4096)
             reasoning_lines, code = _parse_fix_response(retry_raw)
 
         if not code:
@@ -554,7 +556,7 @@ def _run_cleaning_agent(
             try:
                 from llm.llm_provider import llm_uncached_code_call
                 repair_raw = llm_uncached_code_call(
-                    fix_prompt + _repair_note(code, sbr.error), temperature=0.1, max_tokens=4096)
+                    gate.says(fix_prompt + _repair_note(code, for_the_ai(sbr.error, code, [df_rule_cleaned])), gate.COLUMNS, gate.VALUES), temperature=0.1, max_tokens=4096)
                 repair_reasoning, repair_code = _parse_fix_response(repair_raw)
                 if repair_code:
                     repaired = run_sandboxed(repair_code, df_rule_cleaned, include_charts=False, timeout_seconds=20)

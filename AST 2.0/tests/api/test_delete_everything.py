@@ -43,7 +43,7 @@ def main():
     from analysis import profiler
     from auth import accounts
     from llm import llm_provider
-    from rag import index_jobs, rag_engine
+    from rag import rag_engine
     from storage import cache_layer, database, local_store, result_store, session_cache
     asha = signed.client(api)
     ben = asha.another("ben")
@@ -104,7 +104,7 @@ def main():
     check("... the last ones say that the account was deleted", "account_deleted" in {json.loads(b)["event"] for b, _, _ in kept})
     check("the chain verifies", one.chain_holds())
     keys = [str(k) for c in (cache_layer.frame_cache, cache_layer.result_cache) for k in c._data] + [str(k) for c in (session_cache._cache, result_store._items, audit_ledger._store, profiler._PROFILE_CACHE,
-            llm_provider._cache, rag_engine._indexed) for k in c] + [str(j.session_id) for j in index_jobs._jobs.values()]
+            llm_provider._cache, rag_engine._indexed) for k in c]
     check("nothing in memory is hers", not [k for k in keys if asha.user_id in k] and [k for k in keys if ben.user_id in k], [k for k in keys if asha.user_id in k])
     check("his rows and files are the same, to the byte", {k: v for k, v in one.belongs_to(db, ben.user_id).items() if k != "audit"} == {k: v for k, v in before.items() if k != "audit"})
     check("... and his audit entries kept their details", one.belongs_to(db, ben.user_id)["audit"][1] >= before["audit"][1])

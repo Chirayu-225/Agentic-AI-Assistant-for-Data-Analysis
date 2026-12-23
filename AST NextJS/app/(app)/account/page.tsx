@@ -1,4 +1,4 @@
-import Link from "next/link";
+import { WorkspaceLink } from "@/components/OpenWorkspace";
 import DeleteMyData from "@/components/DeleteMyData";
 import PageFrame from "@/components/PageFrame";
 import SignOutEverywhere from "@/components/SignOutEverywhere";
@@ -10,7 +10,7 @@ const day = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", y
 export default async function AccountPage() {
   const who = await requirePageUser();
   if ("closed" in who) return null; // the layout says why
-  const { email, providers, aiCalls } = who.user;
+  const { email, providers, aiCalls, isAdmin } = who.user;
   return (
     <PageFrame title="ACCOUNT">
       <section className="border border-border rounded-lg bg-panel p-6 flex flex-col gap-5">
@@ -42,14 +42,25 @@ export default async function AccountPage() {
         )}
         <SignOutEverywhere />
         <div className="border-t border-border pt-5">
-          <Link
+          <WorkspaceLink
             href="/activity"
             className="inline-block px-4 py-2 rounded-md border border-border bg-canvas text-accent font-mono text-sm hover:bg-border transition-colors"
           >
             My activity
-          </Link>
+          </WorkspaceLink>
           <p className="text-muted text-sm mt-2">What was done with this account, the newest first.</p>
         </div>
+        {isAdmin && (
+          <div>
+            <WorkspaceLink
+              href="/service"
+              className="inline-block px-4 py-2 rounded-md border border-border bg-canvas text-accent font-mono text-sm hover:bg-border transition-colors"
+            >
+              Service
+            </WorkspaceLink>
+            <p className="text-muted text-sm mt-2">You are an administrator: how the whole service is doing, in totals.</p>
+          </div>
+        )}
         <DeleteMyData />
       </section>
     </PageFrame>

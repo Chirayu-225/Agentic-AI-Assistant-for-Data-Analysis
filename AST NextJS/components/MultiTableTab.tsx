@@ -9,8 +9,10 @@ import type { JoinFile } from "@/components/OpenFile";
 import SaveNote from "@/components/SaveNote";
 import ShowWork from "@/components/ShowWork";
 import { TablePiiNotice } from "@/components/PiiNotice";
+import SentToAi from "@/components/SentToAi";
 import type { MultiTableQueryResponse, PiiReport, PiiScanResponse } from "@/lib/pythonClient";
 import { plainError } from "@/lib/plainError";
+import { ask } from "@/lib/ask";
 
 interface RegisteredDataset extends UploadedFile {
   alias: string;
@@ -96,7 +98,7 @@ export default function MultiTableTab({
     if (pending.length === 0) return;
     setPii((prev) => ({ ...prev, ...Object.fromEntries(pending.map((d) => [d.url, { status: "checking" } as PiiState])) }));
     for (const d of pending) {
-      fetch("/api/pii-scan", {
+      ask("/api/pii-scan", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ fileUrl: d.url, filename: d.filename }),
@@ -170,7 +172,7 @@ export default function MultiTableTab({
     setRunning(true);
     setResult(null);
     try {
-      const response = await fetch("/api/multi-table/query", {
+      const response = await ask("/api/multi-table/query", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -223,6 +225,7 @@ export default function MultiTableTab({
                 </button>
               </div>
               <DatasetPiiBadge state={pii[d.url]} />
+              <SentToAi item={{ fileUrl: d.url, filename: d.filename, join: true }} />
               </div>
             ))}
           </div>

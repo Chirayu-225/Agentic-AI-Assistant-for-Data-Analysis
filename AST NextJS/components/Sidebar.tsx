@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { useClock } from "@/lib/useClock";
 import FileUpload, { UploadedFile } from "@/components/FileUpload";
 import DataSourcePicker from "@/components/DataSourcePicker";
+import { ask } from "@/lib/ask";
 
 interface StatRowProps {
   label: string;
@@ -47,7 +48,7 @@ function useBackendHealth(): Health | null {
     let cancelled = false;
     async function check() {
       try {
-        const res = await fetch("/api/health", { cache: "no-store" });
+        const res = await ask("/api/health", { cache: "no-store" });
         const data = (await res.json()) as Health;
         if (!cancelled) setHealth(data);
       } catch {

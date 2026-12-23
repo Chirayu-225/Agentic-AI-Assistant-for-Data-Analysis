@@ -11,6 +11,7 @@ import FallbackNotice from "@/components/FallbackNotice";
 import SaveNote from "@/components/SaveNote";
 import { CHECK_TOOLTIPS } from "@/lib/checkTooltips";
 import { plainError } from "@/lib/plainError";
+import { ask } from "@/lib/ask";
 
 export const MAX_REDOS = 2;
 export const FAILED_TEXT = "This chart could not be drawn.";
@@ -136,7 +137,7 @@ function FollowUpSection({
       // meant to run server-side only, inside the /api route handler
       // (app/api/auto-analyze/follow-up/route.ts), never from a client
       // component like this one.
-      const response = await fetch("/api/auto-analyze/follow-up", {
+      const response = await ask("/api/auto-analyze/follow-up", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -247,7 +248,7 @@ export default function AutoAnalyzeReport({
     setRedoing((r) => ({ ...r, [i]: true }));
     setRedoNotice((n) => ({ ...n, [i]: null }));
     try {
-      const response = await fetch("/api/auto-analyze/chart", {
+      const response = await ask("/api/auto-analyze/chart", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({

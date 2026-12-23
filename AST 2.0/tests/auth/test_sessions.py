@@ -160,10 +160,10 @@ def main():
         check("... and nobody else's", works(three) and works(ben))
         check("signing in again works", works(session()))
         who = session()
-        with database.transaction() as c:
+        with db.connect("ast_owner") as c:
             c.execute("UPDATE users SET erasing = true WHERE id = %s", (who[0],))
         check("an account being deleted: its sessions stop at once", not works(who))
-        with database.transaction() as c:
+        with db.connect("ast_owner") as c:
             c.execute("UPDATE users SET erasing = false WHERE id = %s", (who[0],))
 
         print("\n== the sign-in report ==")

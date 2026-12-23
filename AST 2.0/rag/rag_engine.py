@@ -46,6 +46,7 @@ except ImportError:
     DOCX_AVAILABLE = False
 
 from ingestion.pdf_text import parse_pdf      # its own light module: it runs in a separate process
+from llm import gate
 from llm.llm_provider import llm_chat_call
 from rag import index_files
 from rag.index_deadline import report_stage, stop_if_abandoned
@@ -406,7 +407,7 @@ def rag_answer_with_sources(doc_id: str, query: str, doc_name: str,
     from security.question_mask import QuestionMask
     mask = QuestionMask(query, for_text=True)
     prompt = build_rag_prompt(query, chunks, doc_name, mask)
-    answer = llm_chat_call(prompt, temperature).strip()
+    answer = llm_chat_call(gate.says(prompt, gate.QUESTION, gate.DOCUMENT), temperature).strip()
     sources = []
     for i, (chunk, dist) in enumerate(scored, start=1):
         text = redact_pii_logged(chunk, context=f"RAG source {i}")
@@ -439,7 +440,7 @@ def extract_insights_with_sources(doc_id: str, doc_name: str, temperature: float
     sample = all_chunks[::step][:8]
 
     prompt = build_insight_extraction_prompt(sample, doc_name)
-    insights = llm_chat_call(prompt, temperature).strip()
+    insights = llm_chat_call(gate.says(prompt, gate.DOCUMENT), temperature).strip()
     sources = [{"passage": i, "text": redact_pii_logged(chunk, context=f"RAG insight source {i}"), "distance": None}
                for i, chunk in enumerate(sample, start=1)]
     return {"insights": insights, "sources": sources, "figureCheck": _figure_check(insights, sources)}

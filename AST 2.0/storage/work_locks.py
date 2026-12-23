@@ -115,7 +115,7 @@ def _lost() -> None:
 
 
 def ask(sql: str, values: tuple = (), user=None):
-    """The first column of the one row. `user`: the user whose rows it may see."""
+    """The first column of the one row. `user`: the person or workspace whose rows it may see."""
     with guard:
         conn = _conn
         if conn is None:
@@ -124,7 +124,8 @@ def ask(sql: str, values: tuple = (), user=None):
             if user is None:
                 return conn.execute(sql, values).fetchone()[0]
             with conn.transaction():
-                conn.execute("SELECT set_config('ast.user_id', %s, true)", (str(user),))
+                for name, value in database.settings(user):
+                    conn.execute("SELECT set_config(%s, %s, true)", (name, value))
                 return conn.execute(sql, values).fetchone()[0]
         except (psycopg.OperationalError, psycopg.InterfaceError) as e:
             _lost()

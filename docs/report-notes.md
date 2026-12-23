@@ -91,19 +91,103 @@ Short sections for the project report, one for each feature. "Tested" means an a
 
 **What it does.** The daily limit of AI calls for all users, the limit on requests a minute and the two redos of a chart hold for all backend processes together. This is the first step towards running more than one.
 **How it works.** The counts are in the database instead of in one process or a file. Checking a limit and adding one happen in one step with the row locked, so two processes cannot both take the last place. An AI call is counted for the user and for everybody in one transaction, before the model is asked. If the database is down, no AI call is made.
-**How it was tested.** `test_shared_counters.py` starts two real processes at the same moment: of 200 calls against a cap of 50, exactly 50 were made. It also checks midnight, the end of a minute, a deleted account and a database that is down. No real model was used. Running the whole app with several backends is not supported yet.
+**How it was tested.** `test_shared_counters.py` starts two real processes at the same moment: of 200 calls against a cap of 50, exactly 50 were made. It also checks midnight, the end of a minute, a deleted account and a database that is down. No real model was used.
 
 ## Deleting while another process works
 
 **What it does.** When something is deleted in one backend process while another one is still working on it, the other one stops, forgets what it had in memory, and leaves nothing behind. This is the second step towards running more than one.
 **How it works.** Each process has one extra database connection. While it works for a user or on a document it holds a shared lock there, and a deletion needs the lock for itself, so it waits up to 20 seconds. A process that is killed loses its locks at once, so nobody waits for it. A deletion also sends the other processes a signal with the id: end this work and forget it. If a process loses the connection, it starts nothing new until it is connected again, checks whether its running work may go on, and empties its memory, because it may have missed a signal. A half-finished deletion is finished by one process, and the others skip it.
-**How it was tested.** `test_two_processes.py` runs two real processes on one throwaway database. One deletes while the other answers a question, indexes a document, analyses a dataset or uploads the same file. It also kills a process, cuts the connection of each, and lets two processes finish the same deletion. A marker text is searched for in every file and table afterwards. No real model was used. Running the whole app with several backends is not supported yet.
+**How it was tested.** `test_two_processes.py` runs two real processes on one throwaway database. One deletes while the other answers a question, indexes a document, analyses a dataset or uploads the same file. It also kills a process, cuts the connection of each, and lets two processes finish the same deletion. A marker text is searched for in every file and table afterwards. No real model was used.
 
 ## Document index in files
 
 **What it does.** The search index of each document is in two files of its own instead of in a Chroma database. Several processes can read it, and deleting a document only removes its files. Old indexes are brought over at the first start.
 **How it works.** One file has the vectors (numbers that stand for the meaning of a passage), the other has the passages. A question is compared with every passage of the one document. A new index gets new files, and the database record is switched to them last, so a stop in between leaves the old index working. An old index is copied without computing it again, read a second time and compared, and only then is the old folder removed. The old folder is read in a separate process, because a damaged one can end the process that reads it.
 **How it was tested.** `test_index_files.py` asks 384 questions on 5 texts of this project with stand-in vectors: Chroma and the files gave the same passages, except that they sometimes chose differently between passages that are exactly as close. `test_old_index.py` makes old folders, and damages some of them; `test_old_index_stopped.py` stops the copy at seven points and starts again. Deleting during the change is tested too. The real embedding model and real old folders were not used.
+
+## A queue and a worker for indexing
+
+**What it does.** Documents are indexed by a second program, the worker. The page shows how many documents come first, then the stage and the time, and has a Cancel button. It can be closed meanwhile. If no worker runs, the page says so and stops asking after 30 seconds; the document stays in the queue.
+**How it works.** A table in the database holds one row for each job, with ids and its state only. The worker takes the next job of a user who has none running, and users take turns, so one person with many documents does not hold up the others. Each user can have five waiting. The worker says every 10 seconds that it is still at it. If it says nothing for 45 seconds, the job is started again, once; the second time it is marked as interrupted. Each attempt has a number, and a result counts only with the current number, so a worker that comes back late cannot save anything. Deleting a document or an account removes its waiting jobs and stops a running one. Indexing uses no AI calls; an AI call made by a job would count for the job's user.
+**How it was tested.** `test_job_queue.py` checks the order, the limits, late attempts and the update of an existing database. `test_worker.py` runs up to three real workers: each of 12 documents is indexed once, workers are killed, told to end or too late, and jobs are cancelled or deleted while they run. `test_start.py` starts both programs with the one command and ends or kills them. The embedding model is a stand-in in these tests. While the memory was measured with the real model, a mistake was found that the stand-in had hidden: on Windows the worker froze when it loaded the model. It was corrected, and `test_start.py` now loads the real library.
+
+## Auto-Analyze and the Data Quality Agent in the worker
+
+**What it does.** These two take up to five minutes. They now run in the worker instead of in the page's request. The page shows how many jobs come first, then how many AI calls were made, and has a Cancel button. The page can be closed: when the file is opened again, the report is there. If the worker crashes, the page says that the work was interrupted and offers to run it again.
+**How it works.** The queue takes any kind of job now. A new kind needs one line in a list and one function, but no change to the database. A job is about a document, a dataset or nothing in particular. Its settings can hold ids, numbers and single key words only; the database refuses any other text. Jobs are in two lanes that do not wait for each other: the worker does one document and up to two long jobs at a time. Before each AI call the worker asks the database whether the job is still wanted, so a job that was cancelled or deleted makes no further call. The agent's changes are saved together at the end, so a cancelled job leaves the data as it was. A job that has asked the AI is never started again by itself.
+**How it was tested.** `test_dataset_jobs.py` compares both with the same work in a request: same findings, charts, numbers and cleaned table, and as many AI calls, counted for the right user. `test_long_jobs.py` uses real workers: one is killed, one is told to end, jobs are cancelled, and a dataset and an account are deleted while a job runs and another waits. A marker text is searched for afterwards. A document was indexed while a long job was running. Names, addresses and numbers in the data did not reach the AI. The AI is a stand-in in all of these, so a run with a real model still has to be done by hand. 26 safeguards were broken one at a time in copies of the project, and each break was caught.
+**Limits.** An AI call that is already on its way is not cut off.
+
+## Two backends
+
+**What it does.** The app answers with two backend processes at the same time. If one stops, the other goes on answering and a new one takes its place.
+**How it works.** One start command opens the port and starts two backends and the worker. All backends take their requests from the same port. What must be the same for all of them is in the database or in files: accounts, counters, jobs, versions, saved answers. Tables that a process keeps in memory are used only while they are the current version. Each process has a pipe to the start command and ends when the pipe closes, so none is left behind, also when the start command is killed. When the app starts, one process at a time looks for files that were never recorded.
+**How it was tested.** `test_several_backends.py` starts the app with its real start command and asks each backend in turn. A dataset was cleaned through one, and the other used the new version. A join, a document and a report made through one were used through the other. 42 routes gave the same answer for another user's id and for one that never existed. An account was deleted with a marker text, and nothing was left. One backend was killed while a job ran: the job went on. Then everything was started again. The sign-in tests also run with two backends now. The AI and the embedding model are stand-ins.
+**Mistakes found on the way.** The web server's own way to end its processes sent a signal to every program in the same terminal. It is not used. Also, when both processes waited for a connection, the one that came too late could stand still until the next one arrived. A test with 300 connections checks this now.
+
+## Load test
+
+**What it does.** It plays up to 40 people who use the app at the same time, and checks afterwards that nothing went wrong.
+**How it works.** Locust, a free program, plays the people: most ask questions, some open saved answers, upload small files, or start long work. The app runs with two backends and the worker on a throwaway database. The AI is a stand-in that answers after 0.5 to 3 seconds, so no calls are used up. Every connection that would leave the computer is refused and makes the run fail. Afterwards the database is compared with what the people saw: the counters, the jobs, and whether anybody received a word that belongs to somebody else.
+**How it was tested.** `test_load_rules.py` runs the site for a short time with six people, one of whom sends far too much. Then it plants one mistake at a time, and the checks must find each. The results of the long runs are in `load-test-results.md`.
+**Mistakes found on the way.** There were two in the app. On the first calls of a new day, a person could be told that the AI calls of all users were used up, although they were not. It happened when two processes made the first call at the same moment. No limit was ever passed. And the backends closed a connection after five quiet seconds. With 40 people, two requests were sent at the very moment their connection was closed, and got no answer. It now stays open for 75 seconds. Both are corrected and have a test of their own.
+**Limits.** The numbers are for one computer that also plays the people. The AI and the embedding model are stand-ins, so real answers take as long as the provider needs.
+
+## Workspaces in the database
+
+**What it does.** Nothing a user can see yet. It prepares the database so that several people can share data later.
+**How it works.** Every dataset, document, answer and result used to belong to a user. Now it belongs to a workspace, and a second column says who added it. Everybody gets a personal workspace with the same id as their account. So no row and no file has to move.
+**How it was tested.** `test_workspaces_migration.py` fills a throwaway database and folder with the older version, notes every row, file and hash, runs the migration and compares: all are the same. The audit chain still verifies.
+**Limits.** The migration cannot be undone. A copy of the database and the data folder is the only way back.
+
+## Roles: owner, editor, viewer
+
+**What it does.** It decides what a person may do in a workspace. A viewer looks, an editor adds and changes, an owner may do everything.
+**How it works.** The browser says which workspace is open. That is only a wish. In every single transaction the database looks up the role of this person in this workspace. Without a role it shows no rows. In the code, a person and a workspace are two different types, so they cannot be mixed up by mistake.
+**How it was tested.** `test_roles.py` calls every route as owner, editor, viewer, former member and stranger. Then it asks the database the same with the app's own checks left out. After that, a second reviewer who had not written the code tried to reach the data of another workspace through all 50 routes that touch data and through the functions of the database. No data could be read or changed. Four smaller mistakes were found and corrected; `test_role_changes.py` keeps them from coming back.
+**Limits.** Whoever knows the database password can read everything.
+
+## Teams and invitations
+
+**What it does.** A person can create a team, invite others and switch between workspaces in the header.
+**How it works.** The app sends no emails. An invitation is kept with the email address and is shown when somebody signs in with that address, if Google or GitHub has verified it. It ends after 14 days, or when the person who sent it is no longer an owner of the team. The address of each page contains the workspace, so two tabs can show two different ones. A team always has at least one owner.
+**How it was tested.** `test_teams.py` tries a wrong, an unverified and an expired invitation, and the last owner who wants to leave. `test_two_workspaces.py` uses the real pages with a stand-in for the sign-in, with two workspaces open at the same time.
+**Limits.** An owner can remove another owner. Somebody who takes over an old email address could see an invitation meant for the person before.
+
+## Deleting with teams
+
+**What it does.** It makes deleting correct when several people share data.
+**How it works.** An editor deletes what they added, but not if colleagues have saved answers, results or cleaned versions of it, because those would go too. An owner deletes everything. A team is deleted by typing its name. When a person deletes their account, their personal workspace goes. A team where nobody else is goes too. For a team that would have no owner, the page asks: give it to another member, or delete it. In other teams the items stay, shown as added by a former member.
+**How it was tested.** `test_deleting_teams.py` goes through every case with marker texts and looks for them afterwards in every table and file. `test_delete_resume.py` stops the app at 16 points and starts it again: each time the deletion was finished. Other teams were unchanged and the audit chain verified. A second reviewer tried again to reach the data of others. Nobody from outside could. One real mistake was found: an owner who had been removed could come back with an invitation sent earlier to a second address of their own. Such invitations now end with the rights of the person who made them. Two smaller mistakes about deleting were corrected as well, and each has a test.
+**Limits.** What was already sent to the AI, backups and downloaded files cannot be deleted by the app.
+
+## One gate to the AI
+
+**What it does.** Every text for the AI passes one check before it leaves the computer.
+**How it works.** The part of the app that asks the AI must say what its text contains: the question, column names, values, results or document text. If it does not say so, the text is refused. The gate masks personal data once more and notes in the audit log which kinds were sent, but never the text. If the settings cannot be read, nothing is sent. Error messages that quoted a value from the data are cleaned first.
+**How it was tested.** `test_ai_gate.py` sends marker texts of each kind through every AI feature and looks at what arrives at the stand-in for the AI. A call that says nothing is refused. The 56 questions of the eval gate gave the same answers as before.
+**Limits.** The gate believes what the caller says. That each caller says the right thing is checked with the marker texts. A real AI model was not used.
+
+## Privacy settings of a workspace
+
+**What it does.** The owner decides what may go to the AI. *Standard* is as before. *Strict* sends no values and no document text. *No AI* sends nothing.
+**How it works.** The settings are read again at every AI call, so a change counts at once, also for a job that is waiting. There are three switches: the backup provider, files with a lot of personal data, and downloads by viewers. An editor can mark a column as private. A line before the first AI step says what will be sent. It is made by the same code that makes the real text.
+**How it was tested.** `test_privacy_levels.py` tries every level with every feature and looks for planted values in every text. It also changes the level while a job waits, makes the settings unreadable, and checks that viewers and editors cannot change them.
+**Limits.** Not every name or kind of personal data is recognised. Only *No AI* sends nothing. How well answers are at *Strict* was not measured, because no real model was used.
+
+## Service page for the administrator
+
+**What it does.** The administrator sees whether the service is healthy: running processes, AI providers, space, the audit chain, totals of the last 30 days, people with counts, and jobs.
+**How it works.** Each process counts in memory and adds its numbers to the totals in the database every ten seconds. The figures come from functions in the database that first check whether the person is an administrator. There is no rule that lets an administrator see rows of other people.
+**How it was tested.** `test_service_page.py` plants a marker in file names, questions, contents and a team name, and looks for it in every reply. Somebody who is no administrator is refused by the app and by the database. Two processes that count at the same time lose nothing.
+**Limits.** A process that is killed loses the numbers of its last seconds. The audit chain and the size of the files are looked at every ten minutes at most.
+
+## Limit and pause
+
+**What it does.** The administrator can change how many AI calls a person has a day, and pause or resume an account.
+**How it works.** While an account is paused, its requests and sign-ins are refused with the reason. Its waiting and running jobs are cancelled, and the database shows it no rows. Nothing is deleted. The person finds each change in *My activity*. Nobody can pause themselves.
+**How it was tested.** `test_limit_and_pause.py` pauses an account while a job of it runs: the job makes no more AI call and saves nothing. Others in the same team go on working. After resuming, the same session works again. Two administrators who pause each other at the same moment: one always stays.
+**Limits.** An AI call that is already on its way is not cut off. Cancelled jobs must be started again by hand.
 
 ## Clean-up of old data
 

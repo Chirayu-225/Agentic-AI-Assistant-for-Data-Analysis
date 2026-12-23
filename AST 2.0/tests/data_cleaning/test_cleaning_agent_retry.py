@@ -4,6 +4,7 @@ model's answer is cut off (no closing code fence), with the LLM stubbed:
 the cut-off answer is NOT cached, a compact retry is made, and its code
 runs. Run: python -m tests.data_cleaning.test_cleaning_agent_retry
 """
+from tests.support.fake_ai import declared
 import sys
 
 import pandas as pd
@@ -31,10 +32,10 @@ def main():
         return "```python\ncleaned_df = df.copy()\n" if calls["n"] == 1 else "```python\ncleaned_df = df.copy()\n```"
     llm_provider._call_groq = fake_groq
     llm_provider._clear_code_cache()
-    a = llm_provider.llm_code_call("same prompt", 0.2, session_id="s", max_tokens=4096)
-    b = llm_provider.llm_code_call("same prompt", 0.2, session_id="s", max_tokens=4096)
+    a = llm_provider.llm_code_call(declared("same prompt"), 0.2, session_id="s", max_tokens=4096)
+    b = llm_provider.llm_code_call(declared("same prompt"), 0.2, session_id="s", max_tokens=4096)
     check("a cut-off answer is not cached (asking again makes a fresh call)", calls["n"] == 2 and a != b, f"calls={calls['n']}")
-    c = llm_provider.llm_code_call("same prompt", 0.2, session_id="s", max_tokens=4096)
+    c = llm_provider.llm_code_call(declared("same prompt"), 0.2, session_id="s", max_tokens=4096)
     check("a complete answer IS cached", calls["n"] == 2 and c == b)
 
     # ── 2. the agent retries compactly when the fix code block never closes ──

@@ -14,12 +14,13 @@ import { NextResponse } from "next/server";
 import { authSettings, type AuthSettings } from "@/lib/auth/config";
 import { askWhoThisIs, type AiCalls, type LinkedProvider, type SignedIn, type SignedInUser } from "@/lib/auth/backend";
 import { readCookie, sessionCookie } from "@/lib/auth/cookie";
-import { DATABASE_DOWN, NOT_SET_UP, SERVICE_DOWN, SIGNED_OUT, tooManyRequests } from "@/lib/auth/messages";
+import { WORKSPACE_HEADER, workspaceId } from "@/lib/workspaceAddress";
+import { ACCOUNT_PAUSED, DATABASE_DOWN, NOT_SET_UP, SERVICE_DOWN, SIGNED_OUT, tooManyRequests } from "@/lib/auth/messages";
 
-const CLOSED = { database: DATABASE_DOWN, service: SERVICE_DOWN, "not-set-up": NOT_SET_UP } as const;
+const CLOSED = { database: DATABASE_DOWN, service: SERVICE_DOWN, "not-set-up": NOT_SET_UP, paused: ACCOUNT_PAUSED } as const;
 
 export type Who =
-  | { state: "active"; user: SignedInUser; settings: AuthSettings }
+  | ({ state: "active" } & SignedIn)
   | { state: "signed-out" | "ended" }
   | { state: "busy"; wait: number }
   | { state: keyof typeof CLOSED };
@@ -36,12 +37,13 @@ async function look(): Promise<Who> {
     console.error(`[auth] the analysis service could not be reached: ${(err as Error).name}`);
     return { state: "service" };
   }
-  const data = (await res.json().catch(() => ({}))) as { email?: string; providers?: LinkedProvider[]; aiCalls?: AiCalls; detail?: string };
+  const data = (await res.json().catch(() => ({}))) as { email?: string; providers?: LinkedProvider[]; aiCalls?: AiCalls; isAdmin?: boolean; detail?: string };
   if (res.ok && data.email) {
-    const user = { ...claim, email: data.email, providers: data.providers ?? [], aiCalls: data.aiCalls ?? null } as unknown as SignedInUser;
-    return { state: "active", settings, user };
+    const user = { ...claim, email: data.email, providers: data.providers ?? [], aiCalls: data.aiCalls ?? null, isAdmin: data.isAdmin === true } as unknown as SignedInUser;
+    return { state: "active", settings, user, workspace: workspaceId((await headers()).get(WORKSPACE_HEADER)) };
   }
   if (res.status === 401 && data.detail === SIGNED_OUT) return { state: "ended" };
+  if (res.status === 403 && data.detail === ACCOUNT_PAUSED) return { state: "paused" };
   if (res.status === 429) return { state: "busy", wait: Number(res.headers.get("Retry-After")) || 30 };
   if (res.status === 503) return { state: data.detail === NOT_SET_UP ? "not-set-up" : "database" };
   console.error(`[auth] the analysis service did not accept the web app (${res.status})`);
@@ -60,13 +62,13 @@ export async function requireUser(): Promise<SignedIn | NextResponse> {
   if (who.state === "busy") {
     return NextResponse.json({ success: false, error: tooManyRequests(who.wait) }, { status: 429, headers: { "Retry-After": String(who.wait) } });
   }
-  return NextResponse.json({ success: false, error: CLOSED[who.state] }, { status: 503 });
+  return NextResponse.json({ success: false, error: CLOSED[who.state] }, { status: who.state === "paused" ? 403 : 503 });
 }
 
 /** The user, or the sentence to show instead of the page. Signed out: goes to the sign-in page and does not return. */
-export async function requirePageUser(): Promise<{ user: SignedInUser } | { closed: string }> {
+export async function requirePageUser(): Promise<SignedIn | { closed: string }> {
   const who = await whoIsThis();
-  if (who.state === "active") return { user: who.user };
+  if (who.state === "active") return who;
   if (who.state === "busy") return { closed: tooManyRequests(who.wait) };
   if (who.state !== "signed-out" && who.state !== "ended") return { closed: CLOSED[who.state] };
   const query = new URLSearchParams(who.state === "ended" ? { message: "session-ended" } : {});

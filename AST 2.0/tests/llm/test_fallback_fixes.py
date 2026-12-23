@@ -8,6 +8,7 @@ Offline: Groq is a stub, the backup provider is a fake HTTP server on 127.0.0.1 
 real requests code (status handling, retry, timeout) runs. No key, no network, no real model call.
 """
 from __future__ import annotations
+from tests.support.fake_ai import declared
 
 import os
 import tempfile
@@ -77,7 +78,7 @@ def main():
         os.environ["LLM_DAILY_CALL_LIMIT"] = limit
         lp._usage.update(day=lp._today(), calls=0, fallbackCalls=0, fallbackFailures=0)
 
-    def fails(call=lambda: lp.llm_chat_call("p")):
+    def fails(call=lambda: lp.llm_chat_call(declared("p"))):
         try:
             return None, call()
         except Exception as e:  # noqa: BLE001
@@ -133,7 +134,7 @@ def main():
     real_config = lp._fallback_config
     lp._fallback_config = lambda slot: None   # no backup configured
     try:
-        e, _ = fails(lambda: lp.llm_code_call("p"))
+        e, _ = fails(lambda: lp.llm_code_call(declared("p")))
     finally:
         lp._fallback_config = real_config
     check("no backup configured: one plain sentence, no status code, URL, body or org id",
@@ -204,7 +205,7 @@ def main():
     # ── 4. the daily cap counts the backup too; counters ────────────────────
     print("\n" + "=" * 70 + "\nPART 4 - cap and counters\n" + "=" * 70)
     reset(fp.ok(), limit="3")
-    outs = [lp._call("p", 0.1, lp._CODE_MODEL) for _ in range(3)]
+    outs = [lp._call(declared("p"), 0.1, lp._CODE_MODEL) for _ in range(3)]
     st = lp.usage_stats()
     check("3 backup answers count as 3 calls against the cap", st["calls"] == 3 and st["remaining"] == 0, st)
     check("... and the backup counter says 3", st["fallbackCalls"] == 3 and st["fallbackFailures"] == 0, st)
@@ -218,11 +219,11 @@ def main():
     check("both providers failing is not charged", st["calls"] == 0, st)
     check("... but the backup failure is counted", st["fallbackFailures"] == 1 and st["fallbackCalls"] == 0, st)
     reset(fp.ok(), groq_mode="ok", limit="5")
-    out = lp.llm_chat_call("p")
+    out = lp.llm_chat_call(declared("p"))
     st = lp.usage_stats()
     check("a Groq answer counts once and is not a backup call", out == "from groq" and st["calls"] == 1 and st["fallbackCalls"] == 0, st)
     reset(fp.ok(), limit="5")
-    lp.llm_chat_call("p")
+    lp.llm_chat_call(declared("p"))
     lp._usage.update(day="", calls=0, fallbackCalls=0, fallbackFailures=0)   # forget memory: reload from the file
     st = lp.usage_stats()
     check("the counters are saved and reloaded", st["calls"] == 1 and st["fallbackCalls"] == 1, st)

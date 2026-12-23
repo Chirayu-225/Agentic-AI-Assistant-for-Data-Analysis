@@ -9,6 +9,7 @@ Run from the "AST 2.0" folder:
 No network and no API key: both providers are stubs and time is a fake clock.
 """
 from __future__ import annotations
+from tests.support.fake_ai import declared
 
 import os
 import tempfile
@@ -81,17 +82,17 @@ def main():
     print("\n" + "=" * 70 + "\nPART 2 - failover\n" + "=" * 70)
     reset()
     with rs.request_deadline(120) as req:
-        out = lp.llm_uncached_code_call("p")
+        out = lp.llm_uncached_code_call(declared("p"))
     check("a healthy primary answers and the fallback is not touched",
           out == "from groq" and calls == {"primary": 1, "fallback": 0} and not req.fallback_used)
     reset(primary_mode="down")
     with rs.request_deadline(120) as req:
-        out = lp.llm_uncached_code_call("p")
+        out = lp.llm_uncached_code_call(declared("p"))
     check("when the primary fails, the same prompt is answered by the fallback", out == "from gemini" and calls["fallback"] == 1)
     check("... and the request knows a fallback answered", req.fallback_used is True)
     reset(primary_mode="down", fallback_mode="down")
     try:
-        lp.llm_uncached_code_call("p")
+        lp.llm_uncached_code_call(declared("p"))
         check("when both providers fail, the call fails", False)
     except RuntimeError as e:
         # The message names the real cause for each provider in plain words; the raw error text stays in the log.
@@ -102,48 +103,48 @@ def main():
     print("\n" + "=" * 70 + "\nPART 3 - circuit breaker\n" + "=" * 70)
     reset(primary_mode="down")
     for _ in range(rs.FAILURE_THRESHOLD):
-        lp.llm_uncached_code_call("p")
+        lp.llm_uncached_code_call(declared("p"))
     check(f"after {rs.FAILURE_THRESHOLD} failures in a row the primary's circuit is open", rs.breaker("primary").state() == "open")
     before = calls["primary"]
     for _ in range(5):
-        lp.llm_uncached_code_call("p")
+        lp.llm_uncached_code_call(declared("p"))
     check("while it is open the primary is NOT called (no time wasted on a dead provider)", calls["primary"] == before)
     check("... and requests are still answered by the fallback", calls["fallback"] == rs.FAILURE_THRESHOLD + 5)
     clock["t"] += rs.COOLDOWN_SECONDS + 1
     mode["primary"] = "ok"
-    out = lp.llm_uncached_code_call("p")
+    out = lp.llm_uncached_code_call(declared("p"))
     check("after the cooldown one trial call is let through, and success closes the circuit",
           out == "from groq" and rs.breaker("primary").state() == "closed")
 
     reset(primary_mode="down")
     for _ in range(rs.FAILURE_THRESHOLD):
-        lp.llm_uncached_code_call("p")
+        lp.llm_uncached_code_call(declared("p"))
     clock["t"] += rs.COOLDOWN_SECONDS + 1
     before = calls["primary"]
-    lp.llm_uncached_code_call("p")
+    lp.llm_uncached_code_call(declared("p"))
     check("a failed trial call re-opens the circuit", calls["primary"] == before + 1 and rs.breaker("primary").state() == "open")
-    lp.llm_uncached_code_call("p")
+    lp.llm_uncached_code_call(declared("p"))
     check("... and the next request does not try the primary again", calls["primary"] == before + 1)
 
     reset(primary_mode="down")
-    lp.llm_uncached_code_call("p")
+    lp.llm_uncached_code_call(declared("p"))
     mode["primary"] = "ok"
-    lp.llm_uncached_code_call("p")
+    lp.llm_uncached_code_call(declared("p"))
     mode["primary"] = "down"
     for _ in range(rs.FAILURE_THRESHOLD - 1):
-        lp.llm_uncached_code_call("p")
+        lp.llm_uncached_code_call(declared("p"))
     check("failures that are not consecutive do not open the circuit", rs.breaker("primary").state() == "closed")
 
     os.environ.pop("GEMINI_API_KEY")
     reset(primary_mode="down")
     for _ in range(rs.FAILURE_THRESHOLD):
         try:
-            lp.llm_uncached_code_call("p")
+            lp.llm_uncached_code_call(declared("p"))
         except Exception:
             pass
     before = calls["primary"]
     try:
-        lp.llm_uncached_code_call("p")
+        lp.llm_uncached_code_call(declared("p"))
         check("with no fallback, an open circuit fails fast", False)
     except rs.ProviderUnavailable as e:
         check("with no fallback, an open circuit fails fast with a readable message",
@@ -159,18 +160,18 @@ def main():
     print("\n" + "=" * 70 + "\nPART 4 - one deadline per request\n" + "=" * 70)
     reset()
     with rs.request_deadline(120):
-        lp.llm_uncached_code_call("p")
+        lp.llm_uncached_code_call(declared("p"))
     check("a model call is given no more time than the request has left", seen["primary_timeout"] == 90)
     with rs.request_deadline(30):
         clock["t"] += 10
-        lp.llm_uncached_code_call("p")
+        lp.llm_uncached_code_call(declared("p"))
         check("... so its timeout shrinks as the request ages", abs(seen["primary_timeout"] - 20) < 1e-6, str(seen["primary_timeout"]))
     reset(primary_mode="slow")
     before = calls["primary"]
     try:
         with rs.request_deadline(120):
             for _ in range(10):
-                lp.llm_uncached_code_call("p")
+                lp.llm_uncached_code_call(declared("p"))
         check("a request that keeps calling a slow model is stopped", False)
     except rs.DeadlineExceeded as e:
         made = calls["primary"] - before
@@ -181,12 +182,12 @@ def main():
             check("a nested scope cannot extend the deadline it is inside", inner.remaining() <= 120)
     reset()
     check("outside any request scope a call has the default timeout and no deadline",
-          lp.llm_uncached_code_call("p") == "from groq" and seen["primary_timeout"] == 90)
+          lp.llm_uncached_code_call(declared("p")) == "from groq" and seen["primary_timeout"] == 90)
     reset(primary_mode="down")
     try:
         with rs.request_deadline(120):
             clock["t"] += 200
-            lp.llm_uncached_code_call("p")
+            lp.llm_uncached_code_call(declared("p"))
         check("an expired request does not start a model call", False)
     except rs.DeadlineExceeded:
         check("an expired request does not start a model call at all", calls == {"primary": 0, "fallback": 0}, str(calls))
@@ -217,7 +218,7 @@ def main():
         start = clock["t"]
         try:
             with rs.request_deadline(30):
-                lp.llm_uncached_code_call("p")
+                lp.llm_uncached_code_call(declared("p"))
             check("a hanging fallback ends the request", False)
         except Exception as e:  # noqa: BLE001 - any clear error is fine; a hang is not
             check("a hanging fallback cannot hold a request past its deadline",

@@ -1,5 +1,6 @@
 """
-local_store.py - each user's uploaded files on disk: data/users/<user id>/uploads/<content id>.bin
+local_store.py - the uploaded files of each workspace on disk: data/users/<user id>/uploads/<content id>.bin, and those of a team in
+data/workspaces/<workspace id>/uploads/
 
 A file is addressed as local://<content id>. The id says nothing about who owns the file: it is always looked up inside the
 folder of the signed-in user, so another user's id and an id that never existed are the same missing file.
@@ -21,14 +22,17 @@ import hashlib
 import os
 import re
 import tempfile
+import time
 import uuid
 from typing import Iterator, Optional
 
 from storage import database, in_use, work_locks
+from storage.space import Place
 
 SCHEME = "local://"
 _ID_RE = re.compile(r"[0-9a-f]{32}")
 PART = ".part"
+READ_WAIT_S = 2.0
 
 
 def data_dir() -> str:
@@ -36,8 +40,10 @@ def data_dir() -> str:
 
 
 def user_dir(owner) -> str:
-    """This user's folder. Anything that is not a user id raises ValueError, so it can never become part of a path."""
-    return os.path.join(data_dir(), "users", str(uuid.UUID(str(owner))))
+    """The folder of this workspace. A Place holds a checked id, so nothing else can become part of a path; a plain text is refused."""
+    if not isinstance(owner, Place):
+        raise TypeError("files belong to a workspace")
+    return os.path.join(data_dir(), *owner.folder.split("/"))
 
 
 def upload_dir(owner) -> str:
@@ -80,20 +86,36 @@ def _path_for(url: str, owner) -> Optional[str]:
 
 def exists(url: str, owner) -> bool:
     path = _path_for(url, owner)
-    return path is not None and os.path.isfile(path)
+    return path is not None and os.path.isfile(path) and _may_read(url, owner)
+
+
+def _may_read(url: str, owner) -> bool:
+    """A folder on disk knows no roles. So for a team the database is asked for the record of the file, which it shows to members only."""
+    if not owner.team:
+        return True
+    with database.transaction(owner) as conn:
+        return conn.execute("SELECT EXISTS (SELECT 1 FROM datasets WHERE left(file_sha256, 32) = %(f)s) OR EXISTS (SELECT 1 FROM documents WHERE left(file_sha256, 32) = %(f)s)",
+                            {"f": url[len(SCHEME):]}).fetchone()[0]
 
 
 def load(url: str, owner) -> Optional[bytes]:
     """The bytes, or None when this user has no such file: malformed, unknown and somebody else's are all the same. So is one
     whose content was altered on disk: its name says what it must be."""
     path = _path_for(url, owner)
-    if path is None:
+    if path is None or not _may_read(url, owner):
         return None
-    try:
-        with open(path, "rb") as fh:
-            data = fh.read()
-    except OSError:
-        return None
+    until = time.monotonic() + READ_WAIT_S
+    while True:
+        try:
+            with open(path, "rb") as fh:
+                data = fh.read()
+            break
+        except PermissionError:             # Windows, for a moment, while the same file is put in place once more by finish()
+            if time.monotonic() > until:
+                return None
+            time.sleep(0.01)
+        except OSError:
+            return None
     if content_id(hashlib.sha256(data).hexdigest()) != url[len(SCHEME):]:
         print("[files] a stored file does not match its SHA-256, so it is not used", flush=True)
         return None                     # uploading it again puts the right content back
@@ -161,22 +183,47 @@ class UploadWriter:
             pass
 
 
-def remove_unrecorded(url: str, owner) -> None:
-    """A file whose user was deleted while it arrived, and the folders made for it."""
+def remove_unrecorded(url: str, owner, recorded: set[str]) -> None:
+    """A file that could not be recorded, and the folders made for it. It stays when somebody else in the workspace has the same file."""
+    path = _path_for(url, owner)
+    if os.path.relpath(path, user_dir(owner)).replace(os.sep, "/") in recorded:
+        return
     with contextlib.suppress(OSError):
-        os.remove(_path_for(url, owner))
+        os.remove(path)
         os.rmdir(upload_dir(owner))
         os.rmdir(user_dir(owner))
 
 
-def users_on_disk() -> Iterator[str]:
-    try:
-        names = os.listdir(os.path.join(data_dir(), "users"))
-    except OSError:
-        return
-    for name in names:
+def bytes_of(place: Optional[Place] = None) -> int:
+    """How much room the files of a workspace take, or those of all of them."""
+    total, waiting = 0, [user_dir(place) if place is not None else data_dir()]
+    while waiting:
         try:
-            if str(uuid.UUID(name)) == name:
-                yield name
-        except ValueError:
+            with os.scandir(waiting.pop()) as entries:
+                for e in entries:
+                    try:
+                        if e.is_dir(follow_symlinks=False):
+                            waiting.append(e.path)
+                        elif not e.is_symlink():
+                            total += e.stat(follow_symlinks=False).st_size
+                    except OSError:         # removed just now
+                        pass
+        except OSError:
+            pass
+    return total
+
+
+def places_on_disk() -> Iterator[Place]:
+    """Every workspace that has a folder: the personal ones, then the teams."""
+    for kind, team in (("users", False), ("workspaces", True)):
+        try:
+            names = os.listdir(os.path.join(data_dir(), kind))
+        except OSError:
             continue
+        for name in names:
+            try:
+                place = Place(name, team)
+            except ValueError:
+                continue
+            if place == name:
+                yield place

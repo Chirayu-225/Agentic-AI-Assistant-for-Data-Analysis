@@ -3,6 +3,7 @@
 import AccountMenu from "@/components/AccountMenu";
 import Badge from "@/components/Badge";
 import ThemeToggle from "@/components/ThemeToggle";
+import WorkspaceSwitch from "@/components/WorkspaceSwitch";
 
 export default function Header() {
   return (
@@ -13,6 +14,7 @@ export default function Header() {
         </p>
         <div className="flex items-center gap-3">
           <ThemeToggle />
+          <WorkspaceSwitch />
           <AccountMenu />
         </div>
       </div>

@@ -196,6 +196,15 @@ def hide_with(fn: Callable[[str], str]) -> None:
     _hide.set(fn)
 
 
+_mask: Callable[[str], str] = str
+
+
+def mask_with(fn: Callable[[str], str]) -> None:
+    """`fn` masks personal data in every later entry of this process: an error can quote a value from a table."""
+    global _mask
+    _mask = fn
+
+
 def current_context() -> dict:
     return _request_ctx.get() or {}
 
@@ -212,8 +221,9 @@ def record(event: str, **fields) -> Optional[dict]:
     if _disabled():
         return None
     try:
-        hide = _hide.get()
-        if hide is not None:
+        first = _hide.get() or str
+        hide = lambda v: _mask(first(v)) if isinstance(v, str) else v
+        if any(k in fields for k in _QUOTING_FIELDS):
             fields = {k: ([hide(x) for x in v] if isinstance(v, list) else hide(v)) if k in _QUOTING_FIELDS and v else v
                       for k, v in fields.items()}
         rec = {"ts": round(time.time(), 3), "event": event, **current_context(), **fields}

@@ -2,6 +2,7 @@
 
 import { useRef, useState } from "react";
 import { plainError } from "@/lib/plainError";
+import { splitWorkspace, WORKSPACE_HEADER } from "@/lib/workspaceAddress";
 
 /**
  * Sends the file to /api/upload as a raw body (XMLHttpRequest, because fetch
@@ -14,6 +15,8 @@ function uploadFile(
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
     xhr.open("POST", "/api/upload");
+    const { workspace } = splitWorkspace(window.location.pathname); // as lib/ask.ts does for every other request
+    if (workspace) xhr.setRequestHeader(WORKSPACE_HEADER, workspace);
     xhr.setRequestHeader("Content-Type", "application/octet-stream");
     xhr.setRequestHeader("X-Filename", encodeURIComponent(file.name));
     // Lets the backend detect a truncated upload instead of storing it.

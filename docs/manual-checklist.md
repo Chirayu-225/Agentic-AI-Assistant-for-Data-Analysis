@@ -23,8 +23,11 @@ You need:
 | Do | Expect |
 |---|---|
 | Upload both spreadsheets; ask "total" and "average by" questions about one | Numbers that match a count you make yourself; each answer says how it was computed |
-| Run Auto-Analyze and ask one follow-up | Findings and charts; a follow-up answer |
+| Run Auto-Analyze and ask one follow-up | The page counts the AI calls while it runs; then findings and charts, and a follow-up answer |
+| Run Auto-Analyze on the other spreadsheet, close the page at once, and open the file from My datasets a minute later | The report is there, with the time it finished |
+| Run the Data Quality Agent and press Cancel | It says that it was cancelled and that your data was not changed |
 | Ask one question across both files on Join Datasets | A result marked BETA |
+| Upload one PDF, close the page at once, and open the PDF from My datasets a little later | It was indexed meanwhile, or shows how far it is |
 | Upload both PDFs and ask two questions | Answers with passage numbers, marked BETA; the figure check names what it found |
 | In B's browser, paste the address of one of A's saved answers | "This saved answer is not available" |
 
@@ -48,6 +51,53 @@ Ask new questions until you read "You have used today's 2 AI calls". B can still
 ```powershell
 .\astfs\Scripts\python.exe -m auth.set_limit <email of A> default
 ```
+
+## Teams (A and B)
+
+| Do | Expect |
+|---|---|
+| As A: the button *Personal* in the header, new team "Test". Open its page **Team** and invite the address of B as viewer | The invitation is listed with its last day. No email is sent |
+| Sign in as B in another browser | A notice with the name of the team and who invites. After *Join* the team can be chosen in the header |
+| As A in the team: upload a made-up file and ask a question. As B: open My datasets and History of the team | B sees both, with the address of A as the one who added them, and cannot ask or upload |
+| As A: make B an editor. As B: upload a file and delete it again | Both work. B cannot delete the file of A |
+| As A: ask something about a file of B. As B: try to delete that file | Refused, because a colleague has worked with it. A can delete it |
+| As A: delete the team by typing its name | It is gone for both; the personal files of both are still there |
+
+## Private data (A)
+
+Use a small made-up spreadsheet with the columns `region`, `project`, `email`, `amount`, at least ten rows, an email address in each. The names and addresses must be invented.
+
+| Do | Expect |
+|---|---|
+| Upload it and look under the personal-data report | A line "Goes to the AI with a question: ..." that says it goes without the values of email. *Show exactly what is sent* has no email address in it |
+| Read the notice about the report | It says that the file holds a lot of personal data and that nothing was sent yet |
+| Ask a question | No answer; it says to press *Allow the AI for this file* first. The counter on the Account page has not moved |
+| Press that button and ask again | An answer |
+| Under *Show exactly what is sent* press *Mark as private* next to `project` | The line now also says without the values of project, and they are gone from the text |
+| Ask for the total of one project by its name | The right number, although the name was masked for the AI. Check it by hand |
+| Account menu, **Privacy**: choose *Strict* and save. Ask for the total amount by region | It still answers; compare the numbers. *Show exactly what is sent* has no value from a cell |
+| Run Auto-Analyze, and ask a question about a PDF | Both say that the level is Strict |
+| Choose *No AI* and save. Ask a question | It says that nothing is sent. The profile, rule-based cleaning and History still work |
+| Go back to *Standard*, open **My activity** and search for "Sent to the AI" | One entry for each text that was sent, with its kinds and the provider, and none from the time of *No AI* |
+| In a team where B is a viewer, open **Privacy** as B | B sees the settings and cannot change them |
+
+What this cannot show: whether real models answer as well at *Strict*. Try your usual questions at both levels and note where the answers get worse.
+
+## Service page (A as administrator)
+
+```powershell
+.\astfs\Scripts\python.exe -m auth.make_admin a@example.com
+```
+
+Use the address A signs in with.
+
+| Do | Expect |
+|---|---|
+| As A: account menu, **Service** | Backends and workers running, the AI calls of today, "intact" for the audit chain, and the list of people. No file name, question or team name |
+| As B: open the address `/service` | B does not get the page |
+| As A: *Change limit* of B to 1. As B: ask two new questions | The second is refused with the real number in the sentence. A question can need more than one call, so the first may be refused too |
+| As A: leave the limit empty and save, then *Pause* B. As B: do anything | B is told that the account is paused, and cannot sign in again |
+| As A: *Resume* B. As B: sign in | Everything of B is still there |
 
 ## Delete
 

@@ -48,7 +48,10 @@ from data_cleaning.cleaning import rule_based_clean
 from storage.cache_layer import cached_rule_clean
 from collections import OrderedDict
 
+from llm import gate
 from llm.resilience import DeadlineExceeded, UserFacingError
+from security import sending
+from security.error_values import for_the_ai, without_private
 from ingestion.file_reader import read_tabular_file
 
 UNREADABLE_FILE_ERROR = "This file could not be read as a table. Check that it is a valid CSV or Excel file."
@@ -227,10 +230,10 @@ def _run_one_chart(plan: dict, schema_text: str, df: pd.DataFrame, session_id: s
             if attempt == 1:
                 prompt = build_chart_code_prompt(schema_text, mask.question)
             else:
-                prompt = _build_chart_repair_prompt(schema_text, mask.question, written, mask.safe(last_error))
+                prompt = _build_chart_repair_prompt(schema_text, mask.question, written, for_the_ai(mask.hide(last_error), written, [df]))
                 _log(f"[auto-analyze] chart '{plan['title']}' attempt 1 failed ({last_error}); retrying once")
 
-            raw = llm_with_fallback(prompt, temperature=0.1, session_id=session_id)
+            raw = llm_with_fallback(gate.says(prompt, gate.QUESTION, *sending.table_kinds()), temperature=0.1, session_id=session_id)
             written = extract_and_clean_code(raw)
             if problem := mask.unusable(written):
                 last_error = problem
@@ -386,7 +389,7 @@ def run_auto_analyze(csv_bytes: bytes, filename: str, session_id: str, table: pd
             # on insight_llm/the chat model for the same reliability
             # reason.
             plan_prompt = build_chart_plan_prompt(profile_str, insights_text)
-            plan_raw = insight_llm(plan_prompt, temperature=0.2)
+            plan_raw = insight_llm(gate.says(plan_prompt, gate.COLUMNS, gate.VALUES, gate.RESULTS), temperature=0.2)
             chart_plans = _parse_chart_plan(plan_raw)
 
             if not chart_plans:
@@ -516,7 +519,7 @@ def answer_followup(
 
         schema_text = ", ".join(df.columns.tolist())
         decision_prompt = build_followup_decision_prompt(schema_text, insights_text, prior_qa_text, asked)
-        decision_raw = llm_with_fallback(decision_prompt, temperature=0.1, session_id=session_id)
+        decision_raw = llm_with_fallback(gate.says(decision_prompt, gate.QUESTION, gate.COLUMNS, gate.VALUES, gate.RESULTS), temperature=0.1, session_id=session_id)
 
         computed_facts: list[tuple[str, str]] = []  # (what was measured, value)
         if "NO_CODE_NEEDED" not in decision_raw.upper():
@@ -526,7 +529,7 @@ def answer_followup(
                     continue
                 sbr = run_sandboxed(mask.restore_code(code), df, include_charts=False, timeout_seconds=15)
                 if sbr.success and sbr.produced:
-                    computed_facts.append((label, _format_computed_value(sbr.value)))
+                    computed_facts.append((label, without_private(_format_computed_value(sbr.value), df)))
                 else:
                     # One angle failing doesn't sink the others — proceed
                     # with whichever angles DID compute successfully.
@@ -557,7 +560,7 @@ def answer_followup(
             for label, f in computed_facts
         ]
         answer_prompt = build_followup_answer_prompt(insights_text, prior_qa_text, computed_facts, asked, currencies)
-        answer = mask.restore_text(insight_llm(answer_prompt, temperature=0.2))
+        answer = mask.restore_text(insight_llm(gate.says(answer_prompt, gate.QUESTION, gate.VALUES, gate.RESULTS), temperature=0.2))
 
         return {"success": True, "answer": answer.strip(), "error": None}
     except UserFacingError as e:
@@ -617,7 +620,7 @@ def _compute_evidence(item: dict, df: pd.DataFrame, session_id: str) -> tuple[st
         error = sbr.error or "the code did not assign a result"
         if attempt == 0:
             try:
-                raw = llm_with_fallback(build_retry_prompt(code, error), temperature=0.0, session_id=session_id)
+                raw = llm_with_fallback(gate.says(build_retry_prompt(code, for_the_ai(error, code, [df])), gate.COLUMNS, gate.VALUES), temperature=0.0, session_id=session_id)
                 code = extract_and_clean_code(raw)
             except Exception as e:  # repair is best-effort
                 error = f"{error}; repair failed: {e}"
@@ -637,7 +640,7 @@ def _verified_insights(df: pd.DataFrame, profile_str: str, session_id: str,
     schema_text = ", ".join(map(str, df.columns.tolist()))
 
     # 1. PLAN — questions + code, no numbers.
-    plan_raw = insight_llm(build_insight_plan_prompt(profile_str, schema_text, _MAX_PLANNED), temperature=0.2)
+    plan_raw = insight_llm(gate.says(build_insight_plan_prompt(profile_str, schema_text, _MAX_PLANNED), gate.COLUMNS, gate.VALUES), temperature=0.2)
     plan = [p for p in _parse_json_array(plan_raw) if p.get("code")][:_MAX_PLANNED]
     if not plan:
         print(f"[auto-analyze] insight plan unparseable. Raw response:\n{plan_raw}", flush=True)
@@ -654,7 +657,7 @@ def _verified_insights(df: pd.DataFrame, profile_str: str, session_id: str,
         if value is None:
             print(f"[auto-analyze] planned item {idx} failed to compute: {err}", flush=True)
             continue
-        shown = redact_pii_logged(_format_computed_value(value), context=f"auto-analyze evidence {idx}")
+        shown = redact_pii_logged(without_private(_format_computed_value(value), df), context=f"auto-analyze evidence {idx}")
         items.append({"id": idx, "question": str(item.get("question", "")).strip(),
                       "metric": str(item.get("metric", "")).strip(),
                       "code": code, "value": value, "shown": shown})
@@ -667,7 +670,7 @@ def _verified_insights(df: pd.DataFrame, profile_str: str, session_id: str,
         + wrap_untrusted(it["shown"], source_label=f"computed result for item {it['id']}")
         for it in items
     ]
-    write_raw = insight_llm(build_insight_writeup_prompt(blocks, currencies), temperature=0.2)
+    write_raw = insight_llm(gate.says(build_insight_writeup_prompt(blocks, currencies), gate.COLUMNS, gate.VALUES, gate.RESULTS), temperature=0.2)
     written = _parse_json_array(write_raw)
     by_id = {it["id"]: it for it in items}
 

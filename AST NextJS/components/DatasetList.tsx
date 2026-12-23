@@ -7,6 +7,9 @@ import DocumentList from "@/components/DocumentList";
 import { useOpenFile } from "@/components/OpenFile";
 import { plainError } from "@/lib/plainError";
 import type { DatasetGroup, DatasetListResponse, OpenDatasetResponse, StoredDataset } from "@/lib/pythonClient";
+import { ask } from "@/lib/ask";
+import { inWorkspace } from "@/lib/workspaceAddress";
+import { useWorkspace } from "@/components/OpenWorkspace";
 
 const SOURCES: Record<StoredDataset["source"], string> = {
   upload: "Upload",
@@ -53,6 +56,7 @@ export function DatasetRows({
             </p>
             <p className="font-mono text-[13px] text-muted mt-1">
               {SOURCES[d.source] ?? "Upload"} · {fileSize(d.bytes)}
+              {d.addedBy && ` · added by ${d.addedBy}`}
             </p>
           </div>
           <p className="font-mono text-sm text-muted w-28">{d.rows === null ? "rows counted when opened" : plural(d.rows, "row")}</p>
@@ -143,6 +147,7 @@ export function NoDatasets({ search }: { search: string }) {
 
 export default function DatasetList() {
   const router = useRouter();
+  const workspace = useWorkspace();
   const { open } = useOpenFile();
   const [typed, setTyped] = useState("");
   const [shown, setShown] = useState<{ search: string; data: DatasetListResponse } | null>(null);
@@ -159,7 +164,7 @@ export default function DatasetList() {
     const timer = setTimeout(
       async () => {
         try {
-          const res = await fetch(`/api/datasets?${new URLSearchParams({ search })}`, { cache: "no-store" });
+          const res = await ask(`/api/datasets?${new URLSearchParams({ search })}`, { cache: "no-store" });
           const data = (await res.json()) as DatasetListResponse;
           if (stale) return;
           if (!res.ok || !data.success) throw new Error(data.error ?? "Your datasets could not be listed. Please try again.");
@@ -181,11 +186,11 @@ export default function DatasetList() {
     setOpening(d.id);
     setProblem(null);
     try {
-      const res = await fetch(`/api/datasets/${d.id}/open`, { method: "POST" });
+      const res = await ask(`/api/datasets/${d.id}/open`, { method: "POST" });
       const data = (await res.json()) as OpenDatasetResponse;
       if (!res.ok || !data.success || !data.url || !data.filename) throw new Error(data.error ?? "This dataset could not be opened. Please try again.");
       open({ to: "analysis", file: { url: data.url, filename: data.filename } });
-      router.push("/");
+      router.push(inWorkspace(workspace.id, "/"));
     } catch (err) {
       setProblem(plainError(err));
       setOpening(null);
@@ -215,7 +220,7 @@ export default function DatasetList() {
         </p>
       )}
       {!shown && !problem && <p className="font-mono text-base text-accent animate-pulse">▸ Loading your datasets...</p>}
-      {shown && list.length > 0 && <DatasetRows datasets={list} opening={opening} onOpen={handleOpen} onDelete={setDeleting} />}
+      {shown && list.length > 0 && <DatasetRows datasets={list} opening={opening} onOpen={handleOpen} onDelete={workspace.mayChange ? setDeleting : undefined} />}
       {shown && groups.length > 0 && (
         <DatasetGroups
           groups={groups}
@@ -223,7 +228,7 @@ export default function DatasetList() {
           onToggle={(g, open) => setOpenGroups((now) => ({ ...now, [g.documentId]: open }))}
           opening={opening}
           onOpen={handleOpen}
-          onDelete={setDeleting}
+          onDelete={workspace.mayChange ? setDeleting : undefined}
         />
       )}
       {shown && list.length === 0 && groups.length === 0 && <NoDatasets search={shown.search} />}

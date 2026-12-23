@@ -37,6 +37,15 @@ def _imported(b: dict) -> str:
     return f"Imported {what} from {_SOURCES.get(b.get('source'), 'another place')}"
 
 
+_SENT = {"question": "the question", "columns": "column names", "values": "values from the table", "results": "calculated results", "document": "text of the document"}
+
+
+def _sent(b: dict) -> str:
+    kinds = [_SENT[k] for k in b.get("kinds") or [] if k in _SENT] or ["text"]
+    what = kinds[0] if len(kinds) == 1 else ", ".join(kinds[:-1]) + " and " + kinds[-1]
+    return f"Sent to the AI{' (backup provider)' if b.get('provider') == 'backup' else ''}: {what}"
+
+
 SENTENCES = {
     "sign_in": lambda b: f"Signed in with {_PROVIDERS.get(b.get('provider'), 'your account')}",
     "sign_out": lambda b: "Signed out on every device" if b.get("everywhere") else "Signed out",
@@ -46,6 +55,7 @@ SENTENCES = {
     "connect_failed": lambda b: f"An import from {_SOURCES.get(b.get('source'), 'another place')} did not work",
     "pii_scan": lambda b: f"Checked for personal data. Level: {b.get('risk') or 'unknown'}",
     "pii_redacted": lambda b: f"Hid {_n(sum((b.get('counts') or {}).values()), 'piece')} of personal data before text went to the AI",
+    "sent_to_ai": _sent,
     "injection_detected": lambda b: "Found text that looks like instructions to the AI, and treated it as data only",
     "sandbox_run": _calculation,
     "sandbox_blocked": lambda b: "A calculation was stopped by the safety rules",
@@ -59,20 +69,41 @@ SENTENCES = {
     "document_deleted": lambda b: "Deleted a document",
     "answer_deleted": lambda b: "Deleted a saved answer",
     "result_deleted": lambda b: "Deleted a saved report or join result",
+    "privacy_changed": lambda b: f"Changed the privacy level to {({'standard': 'Standard', 'strict': 'Strict', 'no_ai': 'No AI'}).get(b.get('kind'), 'another one')}",
+    "column_marked": lambda b: "Marked a column as private" if b.get("kind") == "private" else "Marked a column as not private",
+    "ai_allowed": lambda b: f"Allowed the AI for a {b.get('kind') or 'file'} with a lot of personal data",
+    "limit_changed": lambda b: "An administrator set your limit of AI calls " + (f"to {b['call_limit']:,} a day" if isinstance(b.get("call_limit"), int) else "back to the usual one"),
+    "account_paused": lambda b: "An administrator paused your account",
+    "account_resumed": lambda b: "An administrator resumed your account",
+    "administered": lambda b: {"limit": "Changed somebody's limit of AI calls, as administrator", "pause": "Paused an account, as administrator",
+                               "resume": "Resumed an account, as administrator"}.get(b.get("kind"), "Changed an account, as administrator"),
+    "team_created": lambda b: "Created a team",
+    "team_renamed": lambda b: "Renamed a team",
+    "team_deleted": lambda b: "Deleted a team",
+    "team_left": lambda b: "Left a team",
+    "member_invited": lambda b: f"Invited somebody to a team as {b.get('role') or 'a member'}",
+    "invitation_withdrawn": lambda b: "Withdrew an invitation to a team",
+    "invitation_answered": lambda b: "Joined a team" if b.get("accepted") else "Declined an invitation to a team",
+    "member_role_changed": lambda b: f"Changed the role of somebody in a team to {b.get('role') or 'another one'}",
+    "member_removed": lambda b: "Removed somebody from a team",
 }
 REQUESTS = {
     "/analyze": "Asked a question about a dataset",
     "/auto-analyze": "Ran Auto-Analyze",
+    "/auto-analyze/start": "Started Auto-Analyze",
     "/auto-analyze/follow-up": "Asked a follow-up question",
     "/auto-analyze/chart": "Asked for another chart",
     "/multi-table/query": "Asked a question across several datasets",
     "/clean/agent": "Ran the Data Quality Agent",
+    "/clean/agent/start": "Started the Data Quality Agent",
+    "/jobs/cancel": "Cancelled Auto-Analyze or the Data Quality Agent",
     "/clean/fill": "Filled missing values",
     "/clean/scale": "Divided values by 1000",
     "/clean/duplicates": "Removed repeated rows",
     "/clean/audit/csv": "Downloaded the list of cleaning changes",
     "/rag/index": "Indexed a document",
     "/rag/index/start": "Started indexing a document",
+    "/rag/index/cancel": "Cancelled indexing a document",
     "/rag/query": "Asked a question about a document",
     "/rag/insights": "Asked for the key insights of a document",
 }
@@ -89,13 +120,13 @@ def _item(at, body: dict, detail, erased: bool) -> dict:
     return {"at": at.isoformat(timespec="seconds"), "text": sentence(body), "file": str((detail or {}).get("filename") or ""), "erased": erased}
 
 
-def page(owner, search: str = "", number: int = 1) -> dict:
+def page(person, search: str = "", number: int = 1) -> dict:
     wanted = " ".join(search.lower().split())
     if wanted:
-        rows, _ = audit_store.mine(owner, KINDS, SEARCHED)
+        rows, _ = audit_store.mine(person, KINDS, SEARCHED)
         found = [i for i in (_item(*r) for r in rows) if wanted in f"{i['text']} {i['file']}".lower()]
         items, total = found[(number - 1) * PAGE:number * PAGE], len(found)
     else:
-        rows, total = audit_store.mine(owner, KINDS, PAGE, (number - 1) * PAGE)
+        rows, total = audit_store.mine(person, KINDS, PAGE, (number - 1) * PAGE)
         items = [_item(*r) for r in rows]
     return {"items": items, "total": total, "page": number, "pages": max(math.ceil(total / PAGE), 1)}

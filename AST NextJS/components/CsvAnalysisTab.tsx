@@ -12,6 +12,7 @@ import VersionNotice from "@/components/VersionNotice";
 import CleaningReport, { type AgentBlanks, type LiveStats } from "@/components/CleaningReport";
 import CleaningAgentReport, { type FillChoice, type ScaleChoice } from "@/components/CleaningAgentReport";
 import AutoAnalyzeReport from "@/components/AutoAnalyzeReport";
+import LongJobProgress, { LongJobTrouble } from "@/components/LongJobProgress";
 import AuditDashboard from "@/components/AuditDashboard";
 import type {
   AnalyzeResponse,
@@ -22,9 +23,13 @@ import type {
   ScaleFixResponse,
   AutoAnalyzeResponse,
   DataCheckCard,
+  JobStatus,
 } from "@/lib/pythonClient";
 import { formatNoteItems } from "@/lib/formatNotes";
+import SentToAi from "@/components/SentToAi";
 import { plainError } from "@/lib/plainError";
+import { useLongJob } from "@/lib/useLongJob";
+import { ask } from "@/lib/ask";
 
 const STEPS = [
   { number: "01", label: "INGEST", description: "Upload a file, or connect Google Drive, PostgreSQL or MySQL, in the sidebar" },
@@ -42,7 +47,6 @@ const EXAMPLE_QUERIES = [
 ];
 
 type PipelineStage = "idle" | "profiling" | "awaiting-clean-consent" | "cleaning" | "ready";
-type AgentState = "idle" | "running" | "done";
 
 // The agent's fills, per column, for the cleaning report (see AgentBlanks there).
 function agentBlanks(r: CleanAgentResponse | null): AgentBlanks | null {
@@ -63,18 +67,22 @@ function agentBlanks(r: CleanAgentResponse | null): AgentBlanks | null {
   return { missingNow: r.missingAfter, filled };
 }
 
+function FinishedBefore({ what, at }: { what: string; at: string | null }) {
+  if (!at) return null;
+  return <p className="font-mono text-sm text-muted">{what} finished on {new Date(at).toLocaleString()}. This is its result.</p>;
+}
+
 export default function CsvAnalysisTab({ file }: { file: UploadedFile | null }) {
   const [stage, setStage] = useState<PipelineStage>("idle");
   const [profile, setProfile] = useState<ProfileResponse | null>(null);
   const [cleaning, setCleaning] = useState<CleanResponse | null>(null);
-  const [agentState, setAgentState] = useState<AgentState>("idle");
-  const [agentReport, setAgentReport] = useState<CleanAgentResponse | null>(null);
+  const agent = useLongJob<CleanAgentResponse>(file, "/api/clean/agent");
+  const analysis = useLongJob<AutoAnalyzeResponse>(file, "/api/auto-analyze");
+  const agentReport = agent.report;
   const [fillChoices, setFillChoices] = useState<Record<string, FillChoice>>({});
   const [scaleChoices, setScaleChoices] = useState<Record<string, ScaleChoice>>({});
   // The scorecard's "after" numbers once the user removes duplicate rows or fills blanks (null = nothing changed yet).
   const [live, setLive] = useState<LiveStats | null>(null);
-  const [autoAnalyzeState, setAutoAnalyzeState] = useState<AgentState>("idle");
-  const [autoAnalyzeReport, setAutoAnalyzeReport] = useState<AutoAnalyzeResponse | null>(null);
   const [result, setResult] = useState<AnalyzeResponse | null>(null);
   const [querying, setQuerying] = useState(false);
   const [dataCheckCards, setDataCheckCards] = useState<DataCheckCard[] | null>(null);
@@ -91,13 +99,9 @@ export default function CsvAnalysisTab({ file }: { file: UploadedFile | null }) 
       setStage("idle");
       setProfile(null);
       setCleaning(null);
-      setAgentState("idle");
-      setAgentReport(null);
       setFillChoices({});
       setScaleChoices({});
       setLive(null);
-      setAutoAnalyzeState("idle");
-      setAutoAnalyzeReport(null);
       setResult(null);
       setDataCheckCards(null);
       setDataCheckColumns(null);
@@ -110,19 +114,15 @@ export default function CsvAnalysisTab({ file }: { file: UploadedFile | null }) 
       setStage("profiling");
       setProfile(null);
       setCleaning(null);
-      setAgentState("idle");
-      setAgentReport(null);
       setFillChoices({});
       setScaleChoices({});
       setLive(null);
-      setAutoAnalyzeState("idle");
-      setAutoAnalyzeReport(null);
       setResult(null);
       setDataCheckCards(null);
       setDataCheckColumns(null);
 
       try {
-        const profileRes = await fetch("/api/profile", {
+        const profileRes = await ask("/api/profile", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ fileUrl: file!.url, filename: file!.filename }),
@@ -145,6 +145,32 @@ export default function CsvAnalysisTab({ file }: { file: UploadedFile | null }) 
     };
   }, [file]);
 
+  // What was started for this file before: it may still run, or have finished while the page was closed.
+  const { found: agentFound } = agent;
+  const { found: analysisFound } = analysis;
+  useEffect(() => {
+    if (!file) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        const res = await ask("/api/jobs/latest", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ fileUrl: file.url, filename: file.filename }),
+        });
+        const { jobs } = (await res.json()) as { jobs?: { clean_agent?: JobStatus; auto_analyze?: JobStatus } };
+        if (cancelled) return;
+        agentFound(jobs?.clean_agent);
+        analysisFound(jobs?.auto_analyze);
+      } catch {
+        // Then the page offers to run them, and a job that runs already is not started a second time.
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [file, agentFound, analysisFound]);
+
   // One non-blocking fetch of the data-check cards when the pipeline reaches
   // "ready". Purely advisory: any failure just means no note is shown.
   useEffect(() => {
@@ -152,7 +178,7 @@ export default function CsvAnalysisTab({ file }: { file: UploadedFile | null }) 
     let cancelled = false;
     (async () => {
       try {
-        const res = await fetch("/api/data-checks", {
+        const res = await ask("/api/data-checks", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ fileUrl: file.url, filename: file.filename }),
@@ -178,7 +204,7 @@ export default function CsvAnalysisTab({ file }: { file: UploadedFile | null }) 
     if (!file) return;
     setStage("cleaning");
     try {
-      const cleanRes = await fetch("/api/clean", {
+      const cleanRes = await ask("/api/clean", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ fileUrl: file.url, filename: file.filename }),
@@ -221,30 +247,11 @@ export default function CsvAnalysisTab({ file }: { file: UploadedFile | null }) 
     return (n < 0 ? "−" : "+") + Math.abs(n).toLocaleString();
   }
 
-  async function handleRunAgent() {
-    if (!file) return;
-    setAgentState("running");
-    setAgentReport(null);
+  function handleRunAgent() {
     setLive(null); // the agent rebuilds the working table, so the earlier choices no longer apply
     setFillChoices({});
     setScaleChoices({});
-
-    try {
-      const res = await fetch("/api/clean/agent", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          fileUrl: file.url,
-          filename: file.filename,
-        }),
-      });
-      const data = (await res.json()) as CleanAgentResponse;
-      setAgentReport(data);
-    } catch (err) {
-      setAgentReport({ success: false, error: plainError(err) });
-    } finally {
-      setAgentState("done");
-    }
+    agent.run();
   }
 
   // The user's answer to one of the agent's questions: fill that column's blanks with "Unknown", or leave them empty.
@@ -256,7 +263,7 @@ export default function CsvAnalysisTab({ file }: { file: UploadedFile | null }) 
     }
     setFillChoices((prev) => ({ ...prev, [column]: "working" }));
     try {
-      const res = await fetch("/api/clean/fill", {
+      const res = await ask("/api/clean/fill", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -284,7 +291,7 @@ export default function CsvAnalysisTab({ file }: { file: UploadedFile | null }) 
     }
     setScaleChoices((prev) => ({ ...prev, [column]: "working" }));
     try {
-      const res = await fetch("/api/clean/scale", {
+      const res = await ask("/api/clean/scale", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -303,36 +310,13 @@ export default function CsvAnalysisTab({ file }: { file: UploadedFile | null }) 
     }
   }
 
-  async function handleRunAutoAnalyze() {
-    if (!file) return;
-    setAutoAnalyzeState("running");
-    setAutoAnalyzeReport(null);
-
-    try {
-      const res = await fetch("/api/auto-analyze", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          fileUrl: file.url,
-          filename: file.filename,
-        }),
-      });
-      const data = (await res.json()) as AutoAnalyzeResponse;
-      setAutoAnalyzeReport(data);
-    } catch (err) {
-      setAutoAnalyzeReport({ success: false, error: plainError(err) });
-    } finally {
-      setAutoAnalyzeState("done");
-    }
-  }
-
   async function handleQuery(query: string) {
     if (!file) return;
     setQuerying(true);
     setResult(null);
 
     try {
-      const res = await fetch("/api/analyze", {
+      const res = await ask("/api/analyze", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -383,6 +367,7 @@ export default function CsvAnalysisTab({ file }: { file: UploadedFile | null }) 
           )}
           {profile?.dataset && <VersionNotice filename={file.filename} facts={profile.dataset} />}
           {profile && <DatasetProfile profile={profile} />}
+          {profile?.success && <SentToAi item={{ fileUrl: file.url, filename: file.filename }} version={stage} />}
 
           {/* The ask, explicitly — rule-based cleaning rewrites values
               (fills nulls, reparses currency/dates/etc.), so it doesn't
@@ -426,7 +411,7 @@ export default function CsvAnalysisTab({ file }: { file: UploadedFile | null }) 
               defects (inconsistent categories, outliers, meaningful
               nulls) independent of whether any nulls are actually left,
               so it's still worth offering on a dataset with zero nulls. */}
-          {stage === "ready" && agentState === "idle" && (
+          {stage === "ready" && agent.state === "idle" && (
             <div className="border border-accent/40 rounded-lg bg-panel p-5">
               <p className="font-mono text-base text-text mb-1">
                 Let the model audit this dataset for defects rule-based cleaning can&apos;t catch.
@@ -448,11 +433,9 @@ export default function CsvAnalysisTab({ file }: { file: UploadedFile | null }) 
               </button>
             </div>
           )}
-          {agentState === "running" && (
-            <p className="font-mono text-base text-accent animate-pulse">
-              ▸ Auditing dataset for data quality defects...
-            </p>
-          )}
+          {agent.trouble && <LongJobTrouble trouble={agent.trouble} onRun={handleRunAgent} />}
+          {agent.state === "running" && <LongJobProgress title="The Data Quality Agent" progress={agent.progress} onCancel={agent.cancel} />}
+          <FinishedBefore what="The Data Quality Agent" at={agent.finishedAt} />
           {agentReport && (
             <CleaningAgentReport
               report={agentReport}
@@ -481,7 +464,7 @@ export default function CsvAnalysisTab({ file }: { file: UploadedFile | null }) 
 
           {/* User-triggered, same reasoning as the cleaning agent above —
               costs several LLM calls, so it never runs automatically. */}
-          {stage === "ready" && autoAnalyzeState === "idle" && (
+          {stage === "ready" && analysis.state === "idle" && (
             <div className="border border-accent/40 rounded-lg bg-panel p-5">
               <p className="font-mono text-base text-text mb-1">
                 Let the model find what matters in this dataset on its own.
@@ -493,21 +476,24 @@ export default function CsvAnalysisTab({ file }: { file: UploadedFile | null }) 
                 20&ndash;40s.
               </p>
               <button
-                onClick={handleRunAutoAnalyze}
+                onClick={analysis.run}
                 className="px-4 py-2 rounded-md bg-accent text-canvas font-mono text-base font-semibold"
               >
                 Run Auto-Analyze
               </button>
             </div>
           )}
-          {autoAnalyzeState === "running" && (
-            <p className="font-mono text-base text-accent animate-pulse">
-              ▸ Analyzing dataset and generating insights...
-            </p>
-          )}
-          {autoAnalyzeReport && file && (
+          {analysis.trouble && <LongJobTrouble trouble={analysis.trouble} onRun={analysis.run} />}
+          {analysis.state === "running" && <LongJobProgress title="Auto-Analyze" progress={analysis.progress} onCancel={analysis.cancel} />}
+          <FinishedBefore what="Auto-Analyze" at={analysis.finishedAt} />
+          {analysis.report && file && (
             <AutoAnalyzeReport
-              report={autoAnalyzeReport}
+              report={analysis.report}
+              saved={
+                analysis.report.saved?.id
+                  ? { reportId: analysis.report.saved.id, followUps: analysis.report.followUps ?? [], redosUsed: analysis.report.redosUsed ?? {}, closed: false }
+                  : undefined
+              }
               fileUrl={file.url}
               filename={file.filename}
             />

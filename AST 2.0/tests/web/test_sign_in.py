@@ -88,7 +88,7 @@ def main():
                   and parse_qs(urlsplit(r.headers["location"]).query)["callbackUrl"] == [path], r.headers)
         page = words(guest.get("/signin"))
         check("the sign-in page", all(x in page for x in ("// SIGN IN", "ANALYST_ASSISTANT", "Continue with Google", "Continue with GitHub",
-              "Your files and answers are saved to your account and only you see them.")), page[:400])
+              "Your files and answers are saved to your account. Only you see them. What you add to a team is seen by its members too.")), page[:400])
         api = routes()
         check("there are routes to look at", len(api) >= 25, len(api))
         open_to_all = [p for m, p in api if guest.send(m, p, json={}).status_code != 401]
@@ -300,8 +300,8 @@ def main():
         history, opened_before = b.get("/api/history").json(), b.get(saved).json()
         check("no documents yet: an empty list", b.get("/api/documents").json() == {"success": True, "documents": [], "total": 0})
         with db.connect("ast_owner") as c:        # a document indexed earlier: its record, as indexing leaves it
-            doc = str(c.execute("INSERT INTO documents (user_id, name, file_sha256, file_type, status, chunk_count, pii_report, indexed_at) "
-                                "SELECT user_id, 'report.pdf', repeat('a', 64), 'pdf', 'ready', 249, '{\"risk\": \"high\"}', now() FROM datasets "
+            doc = str(c.execute("INSERT INTO documents (workspace_id, name, file_sha256, file_type, status, chunk_count, pii_report, indexed_at) "
+                                "SELECT workspace_id, 'report.pdf', repeat('a', 64), 'pdf', 'ready', 249, '{\"risk\": \"high\"}', now() FROM datasets "
                                 "WHERE name = 'repeats.csv' RETURNING id").fetchone()[0])
         documents_before = b.get("/api/documents").json()
         check("... then the document, with its passages and personal data", [(d["name"], d["passages"], d["personalData"], d["status"]) for d in documents_before["documents"]]

@@ -4,6 +4,8 @@ llm_provider.py — Centralised LLM call layer.
 Single source of truth for all model inference. Every other module calls
 llm_code_call / llm_chat_call / llm_uncached_code_call from here.
 
+Every text says what it contains (llm/gate.py). One that does not, or that the workspace does not allow, is not sent.
+
 PRIMARY: Groq (GROQ_API_KEY)
     CODE slot  → openai/gpt-oss-20b   (fast pandas/SQL generation)
     CHAT slot  → openai/gpt-oss-120b  (insights, RAG answers, follow-ups)
@@ -65,7 +67,7 @@ import time
 from collections import OrderedDict
 from datetime import datetime, timezone
 
-from llm import resilience
+from llm import gate, resilience
 
 _CODE_MODEL = os.environ.get("GROQ_CODE_MODEL", "openai/gpt-oss-20b")
 _CHAT_MODEL = os.environ.get("GROQ_CHAT_MODEL", "openai/gpt-oss-120b")
@@ -362,6 +364,11 @@ def _daily_limit() -> int:
         return 400
 
 
+def daily_cap() -> int:
+    """The AI calls of all users together for one day; 0 is no cap."""
+    return _daily_limit()
+
+
 def _today() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%d")
 
@@ -636,6 +643,9 @@ def _call(prompt: str, temperature: float, model: str, max_tokens: int = 2048) -
     """Primary call, then the optional fallback provider. Raises only if
     every configured provider failed — callers handle that."""
     resilience.check_deadline()          # an expired request starts no new model call
+    declared = prompt
+    prompt, policy = gate.passed(declared)       # what may be sent, and to whom. Raises when it may not
+    backup = policy.backup and fallback_configured()
     place = _reserve_call()              # kept when the backup takes over: one question to the models is one call
     rejected = False                     # whether the main provider turned it down without spending anything
     slot = "chat" if model == _CHAT_MODEL else "code"
@@ -643,7 +653,7 @@ def _call(prompt: str, temperature: float, model: str, max_tokens: int = 2048) -
     primary_error: Exception
     if not primary.allow():
         # The primary has failed repeatedly: do not spend this request's time on it.
-        if not fallback_configured():
+        if not backup:
             _refund_call(place)
             raise resilience.ProviderUnavailable(
                 "The AI provider is temporarily unavailable. Please try again in "
@@ -652,6 +662,7 @@ def _call(prompt: str, temperature: float, model: str, max_tokens: int = 2048) -
     else:
         # A call squeezed by an almost-spent deadline says nothing about the provider's health.
         squeezed = resilience.call_timeout(90) < 15
+        gate.note(declared, "main")
         try:
             text = _call_primary(prompt, temperature, model, max_tokens)
             primary.record_success()
@@ -668,7 +679,7 @@ def _call(prompt: str, temperature: float, model: str, max_tokens: int = 2048) -
                 primary.release_trial()   # neither a success nor a failure
             else:
                 primary.record_failure(reason=_failure_kind(e))
-            if not fallback_configured():
+            if not backup:
                 if rejected:
                     _refund_call(place)
                 raise
@@ -686,6 +697,7 @@ def _call(prompt: str, temperature: float, model: str, max_tokens: int = 2048) -
         print(f"[llm] both providers unavailable: primary: {scrub_provider_text(primary_error)}; fallback: skipped (circuit open)",
               flush=True)
         raise ProvidersFailed(_both_failed_message(primary_error, skipped))
+    gate.note(declared, "backup")
     try:
         text = _call_fallback(prompt, temperature, slot, max_tokens)
     except resilience.DeadlineExceeded:
@@ -741,6 +753,7 @@ def cached_llm_call(model: str, prompt_text: str, temperature: float, session_id
         hit = _cache.get(key)
         if hit and now - hit[0] < _CACHE_TTL_SECONDS:
             _cache.move_to_end(key)
+            gate.allowed(prompt_text)           # nothing is sent, but what is not allowed is not answered either
             return hit[1]
     _tls.truncated = False
     text = _call(prompt_text, temperature, model, max_tokens)

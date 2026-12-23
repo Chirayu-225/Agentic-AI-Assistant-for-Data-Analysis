@@ -39,8 +39,6 @@ def main():
         "/auto-analyze/follow-up": ("MODEL_TIMEOUT_MS", "default"),
         "/auto-analyze/chart": ("MODEL_TIMEOUT_MS", "default"),
         "/multi-table/query": ("MODEL_TIMEOUT_MS", "default"),
-        "/clean/agent": ("CLEAN_AGENT_MODEL_TIMEOUT_MS", "cleaning_agent"),
-        "/auto-analyze": ("AUTO_ANALYZE_MODEL_TIMEOUT_MS", "auto_analyze"),
     }
     for route, (const, kind) in routes.items():
         front = num(const)
@@ -63,6 +61,13 @@ def main():
     from security.rate_limiter import POLICIES
     poll_ms, (limit, window) = num("POLL_MS"), POLICIES["poll"][0]
     check("indexing: asking at the page's pace stays well inside the rate limit", window * 1000 / poll_ms <= limit / 2 + 1, (poll_ms, limit))
+
+    # Auto-Analyze and the Data Quality Agent are jobs too: no request waits for them.
+    check("no request waits for a long job", not re.search(r'"/(auto-analyze|clean/agent)"', open(TS, encoding="utf-8").read()))
+    src = open(os.path.join(os.path.dirname(TS), "jobProgress.ts"), encoding="utf-8").read()
+    front, back = num("JOB_GIVE_UP_MS"), max(rs.default_request_seconds(k) for k in ("auto_analyze", "cleaning_agent")) * 1000
+    check(f"a long job: the page keeps asking for longer than its limit ({back/1000:.0f} s)", back < front <= back + 60_000, front)
+    check("indexing and both long jobs followed at once stay inside the rate limit", window * 1000 / poll_ms + 2 * window * 1000 / num("JOB_POLL_MS") <= limit, limit)
 
     print("\n" + ("DONE - all passed" if not FAIL else f"DONE - {len(FAIL)} FAILURE(S): {FAIL}"))
     raise SystemExit(1 if FAIL else 0)

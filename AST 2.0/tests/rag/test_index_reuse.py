@@ -7,8 +7,10 @@ Run from the "AST 2.0" folder:   python -m tests.rag.test_index_reuse     (no mo
 """
 import hashlib
 
+from storage.space import personal
+
 FAIL = []
-USER_A, USER_B = "00000000-0000-0000-0000-00000000000a", "00000000-0000-0000-0000-00000000000b"
+USER_A, USER_B = personal("00000000-0000-0000-0000-00000000000a"), personal("00000000-0000-0000-0000-00000000000b")
 
 
 def check(label, cond, detail=""):

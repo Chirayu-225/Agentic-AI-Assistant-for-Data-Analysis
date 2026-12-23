@@ -101,7 +101,7 @@ def belongs_to(db, user_id: str) -> dict:
     out = {}
     with db.connect("ast_owner") as c:
         for table in ("users", "identities", "sessions", "datasets", "dataset_versions", "documents", "history", "results", "result_sources", "usage_daily"):
-            out[table] = sorted(map(repr, c.execute(f"SELECT * FROM {table} WHERE {'id' if table == 'users' else 'user_id'} = %s", (user_id,)).fetchall()))
+            out[table] = sorted(map(repr, c.execute(f"SELECT * FROM {table} WHERE {'id' if table == 'users' else 'user_id' if table in ('identities', 'sessions', 'usage_daily') else 'workspace_id'} = %s", (user_id,)).fetchall()))
         out["audit"] = c.execute("SELECT count(*), count(detail) FROM audit_entries WHERE actor = (SELECT audit_actor FROM users WHERE id = %s)", (user_id,)).fetchone()
     for folder, _, names in os.walk(local_store.user_dir(user_id)):
         for name in names:
@@ -118,7 +118,7 @@ def chain_holds() -> bool:
 def main():
     db = signed.database()
     api = start()
-    from rag import index_jobs, rag_engine
+    from rag import rag_engine
     from storage import cache_layer, documents, local_store, result_store, session_cache
     asha = signed.client(api)
     ben = asha.another("ben")
@@ -267,7 +267,7 @@ def main():
     check("it is deleted, once the running step has ended", delete("documents", job) == {"success": True} and go_on.is_set())
     rag_engine.get_embed_model = fast
     time.sleep(0.5)
-    check("... and the job leaves nothing behind", documents.get(asha.user_id, job) is None and job not in index_jobs._jobs and everywhere(db, "MARKBUSY") == [], everywhere(db, "MARKBUSY"))
+    check("... and the job leaves nothing behind", documents.get(asha.user_id, job) is None and everywhere(db, "MARKBUSY") == [], everywhere(db, "MARKBUSY"))
     check("nothing is still noted for removal, and the chain verifies", noted() == [] and chain_holds(), noted())
 
     print("\n== the user next door ==")
@@ -283,7 +283,9 @@ def main():
 def _of(db, table: str, user_id: str, word: str) -> bool:
     """Whether a row of this user in this table holds the word."""
     name = table.split()[1]
-    own = {"audit_entries": "actor = (SELECT audit_actor FROM users WHERE id = %s)", "users": "id = %s"}.get(name, "user_id = %s")
+    shared = name not in ("usage_daily", "identities", "sessions", "request_counts")
+    own = {"audit_entries": "actor = (SELECT audit_actor FROM users WHERE id = %s)", "users": "id = %s", "workspaces": "id = %s"}.get(
+        name, "workspace_id = %s" if shared else "user_id = %s")
     if name in ("erasures", "schema_migrations", "usage_all"):
         return True
     with db.connect("ast_owner") as c:

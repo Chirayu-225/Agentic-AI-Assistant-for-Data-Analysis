@@ -6,6 +6,7 @@ path-traversal ids, files that are kept for good, the check for unrecorded files
 Run: python -m tests.api.test_local_upload
 """
 import io, os, shutil, sys, tempfile, time
+from concurrent.futures import ThreadPoolExecutor
 
 TMP = tempfile.mkdtemp(prefix="upload_test_")
 os.environ["AUDIT_LOG_DISABLED"] = "1"
@@ -53,6 +54,19 @@ def main():
         check("same bytes -> same id (content addressed)", r2.json().get("url") == url)
         r3 = c.post("/upload", content=CSV + b"West,5,1.0\n", headers=H)
         check("different bytes -> different id", r3.json().get("url") != url)
+
+        def send_again(until):
+            while time.monotonic() < until:
+                w = local_store.UploadWriter(me)
+                w.write(CSV)
+                w.finish()
+        end = time.monotonic() + 3
+        with ThreadPoolExecutor(6) as pool:
+            senders, reads = [pool.submit(send_again, end) for _ in range(4)], [0, 0]
+            while time.monotonic() < end:
+                reads[local_store.load(url, me) == CSV] += 1
+            [s.result() for s in senders]
+        check("a file can be read while the same one is uploaded again and again", reads[0] == 0 and reads[1] > 50, f"missed {reads[0]} of {sum(reads)}")
 
         print("\n" + "=" * 70); print("PART 2 — every endpoint family can read a local file"); print("=" * 70)
         r = c.post("/profile", json={"fileUrl": url, "filename": "sales.csv"}, headers=H)
@@ -102,7 +116,8 @@ def main():
         check("load() returns None for traversal ids", local_store.load("local://../../etc/passwd", me) is None)
 
         print("\n" + "=" * 70); print("PART 6 — nothing expires; files nobody recorded are removed"); print("=" * 70)
-        from auth import service as auth_service
+        from auth import accounts
+        from storage.space import personal
         from storage import database, datasets
         folder = local_store.upload_dir(me)
         p = os.path.join(folder, url[len("local://"):] + ".bin")
@@ -122,8 +137,8 @@ def main():
             os.utime(path, (time.time() - age,) * 2)
             return path
         orphan, half, fresh = put(folder, "a" * 32 + ".bin", 7200), put(folder, "up_x.part", 7200), put(folder, "b" * 32 + ".bin", 5)
-        stranger = put(local_store.upload_dir("00000000-0000-0000-0000-0000000000ff"), "c" * 32 + ".bin", 7200)
-        removed = datasets.sweep(auth_service.is_user)
+        stranger = put(local_store.upload_dir(personal("00000000-0000-0000-0000-0000000000ff")), "c" * 32 + ".bin", 7200)
+        removed = datasets.sweep(accounts.is_known)
         check("an unrecorded file and an unfinished upload are removed", removed == 2 and not os.path.exists(orphan) and not os.path.exists(half), str(removed))
         check("a recorded file is kept, and one that is only just arriving", os.path.exists(p) and os.path.exists(fresh))
         check("a folder this database does not know is left alone", os.path.exists(stranger))

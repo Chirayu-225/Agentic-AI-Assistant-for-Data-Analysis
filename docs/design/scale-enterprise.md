@@ -45,8 +45,8 @@ browser -> web app (3000) -> backend, 2 processes on one port (8000) -> PostgreS
 ```
 
 - The backend answers everything short, including ordinary questions. The worker does only queued jobs.
-- Started with `python -m uvicorn api:app --port 8000 --workers 2` and `python -m jobs.worker`. While developing, one process with `--reload` still works; `--reload` and `--workers` cannot be used together.
-- One start command, `python -m start`, starts both and stops both.
+- One start command, `python -m start`, starts two backends and the worker, and stops all. `--backends 1` changes the number. While developing, one process with `--reload` still works; the two options cannot be used together.
+- As built in S6: the start command keeps the backends itself instead of using uvicorn's `--workers`. On Windows, uvicorn ends its processes with a Ctrl+Break that reached every program in the same terminal. Now each process has a pipe to the start command and ends when it closes. A process that stops is started again; one that hangs is not noticed.
 - **Memory decides the number.** *Measured*: a backend takes about 0.6 GB, and 1.6 GB once the embedding model is loaded. Two backends and one worker need about 5 GB, before the sandboxes.
 - Database connections: at most 10 for each process plus one for signals. Three processes stay far below PostgreSQL's usual 100.
 
@@ -66,6 +66,26 @@ One table, no extra program. Several workers take jobs with [`FOR UPDATE SKIP LO
 - **Too many:** at most 5 waiting jobs for each user (*start value*), then a plain sentence.
 - A job holds ids and settings, never file contents or a question. An error is stored as the sentence shown to the user.
 - The page shows "2 jobs before yours", the stage and the time, and a Cancel button. Closing the page changes nothing.
+
+As built in S4 (migration 0010, `storage/job_queue.py`, `jobs/`), with these differences:
+- *Fair order*: "the oldest job of a user who has none running" would still let one person's ten documents go first when there is one worker. So users take turns: everybody's first job, then everybody's second; the user served longest ago comes first.
+- Taking a job is one database function with a lock, because the app's role may not see other users' jobs. It also looks after jobs whose worker is gone.
+- A job has no field for settings yet: indexing needs none. The error is kept with the document only.
+- Whether a worker runs is known by a shared lock that it holds. The page says when there is none.
+- A worker that is told to end puts its job back; that is not counted as a crash.
+- A document that is indexed again can be asked about meanwhile, with its earlier index.
+- `python -m start` starts one backend and one worker. Several backends came with S6.
+- *Measured*: the worker takes 0.55 GB before the model is loaded, 1.6 GB with it, and at most 1.9 GB while indexing 500 passages.
+
+As built in S5 (migration 0011, `jobs/dataset_jobs.py`), with these differences:
+- *Any kind of job*: a kind is a line in `job_queue.KINDS` (its lane, and how often it is started again after a crash) and a function in the worker. A job has a dataset, a document or neither, and settings. The database accepts ids, numbers, switches and single key words there, and nothing else.
+- *Lanes*: jobs of different lanes do not wait for each other, and "one running job for each user" and "5 waiting" hold for each lane. A worker is one process that does one short job (indexing) and two long ones at a time. A second worker process would have cost 1.5 GB more for the libraries and the model.
+- *Results*: `job_results` holds the agent's answer, or the id of the saved report. The last good one for each dataset is kept; other finished jobs go after a day.
+- *The agent saves at the end*, not after each of its two steps, so a cancelled or lost job changes nothing.
+- *Told to end*: a job that has asked the AI is marked interrupted. One that has not goes back into the queue.
+- *Tables in memory* are used only while they are the dataset's current version, because the worker makes versions that the backend has not seen.
+- `/auto-analyze` and `/clean/agent` still do the work in the request, for scripts and tests. The page does not use them.
+- *Measured* with a table of 150,000 rows: the worker takes at most 2.2 GB with two long jobs and a document, and each calculation 0.6 GB in a process of its own; 3.2 GB in all. Indexing one document took 3.5 s alone, 4.3 s beside one long job and 5.1 s beside two.
 
 ### 3.3 Locks and signals between processes
 
@@ -106,6 +126,8 @@ As built in S3 (migration 0009, `rag/index_files.py` and `rag/old_chroma.py`): `
 - **Runs:** 1, 5, 10, 20 and 40 people for 3 minutes each; one with a worker killed in the middle; one with one user sending far too much.
 - **What must hold** (correct first, fast second): no error 500; no counter over its limit; every job ends exactly once; nobody receives another user's marker text; memory stops growing. Times are measured first, and targets are written down from that.
 - Locust cannot start several processes by itself [on Windows](https://docs.locust.io/en/stable/running-distributed.html); one is enough for these sizes. The result says how this computer copes, not how a server would.
+
+As built in S7: `python -m loadtest.run` does all runs one after the other, each with a new site, and `loadtest/checks.py` holds the rules. Also added: runs in which the stand-in is slow, fails or refuses, one in which the cap of all users is reached, and one that is three times as long, for the memory. Results and targets are in [load-test-results.md](../load-test-results.md).
 
 ## 4. Enterprise A: workspaces and roles
 
@@ -161,7 +183,7 @@ In the code, what is called "owner" today becomes the workspace (files, caches, 
 
 | Delete | What happens |
 |---|---|
-| One item | As today, for everybody in the workspace. The confirmation says so and names who added it |
+| One item | As today, for everybody in the workspace. The confirmation says so and names who added it. An editor cannot delete their own item once colleagues have saved answers, results or cleaned versions of it: that is for an owner |
 | A team workspace | Owner only, by typing its name. The same steps as for an account today: mark, refuse, stop work, rows, files. Finished at the next start after a stop |
 | Leaving | What the member added stays |
 | "Delete my data" | The personal workspace goes completely, and so do teams where nobody else is a member. In other teams the items stay and show "a former member" |
@@ -275,20 +297,20 @@ Each step is one commit and leaves the app working. Every step also runs the ful
 | **S1** (built) | Shared counters: AI calls of all users, requests a minute, redone charts | 2 processes, 200 calls against a cap of 50: exactly 50. Midnight. Database down: no uncounted call | M, 500 |
 | **S2** (built) | Work locks, stop and forget signals, one finisher | Delete in A while B works, uploads or indexes; B killed; the signal connection cut; nothing of the marker text left | M, 700 |
 | **S3** (built) | Document index in files instead of Chroma, existing ones copied over | The same passages as before on the test documents; stop at each point of the copy; delete leaves no text; 2 processes read and write | L, 900 |
-| **S4** | Job table and worker, for indexing | Each job once with 3 workers; killed worker; late worker cannot save; fair order; A cannot see B's job; cancel | L, 900 |
-| **S5** | Auto-Analyze and the cleaning agent as jobs | Same results as today; closed page; a crash spends no call twice; limits count for the right person | M, 600 |
-| **S6** | Several backends: start command, start-up that leaves others' work alone | The restart, isolation and deletion tests again with 2 backends and a worker; clean in A, ask in B: the new version is used | M, 400 |
-| **S7** | Locust load test with the fake model | The rules of 3.6; a try to reach a real address fails | M, 500 |
-| **A1** | Tables for workspaces, renamed columns, personal workspaces | Migration on a copy of a filled test database: every row, file and hash is the same afterwards | L, 900 |
-| **A2** | Person and workspace apart in the code; roles in the row rules | Every route for owner, editor, viewer, former member and stranger; the row rules with the app's checks switched off | L, 1,200 |
-| **A3** | Pages: switch, members, invitations | Wrong, unverified and expired invitation; two tabs with two workspaces; last owner | M, 800 |
-| **A4** | Deleting with workspaces | Every row of 4.4; stop at each point; the audit chain; other teams unchanged | L, 900 |
-| **C1** | The gate, with today's rules as Standard (the typed question is masked already) | Marker texts of each kind through every AI feature; a call without a declaration; the answers of the eval gate unchanged | M, 700 |
-| **C2** | Levels, switches, private columns, the line that says what is sent | Every level with every feature; policy changed while a job waits; policy not readable; viewer and editor cannot change it | L, 900 |
-| **B1** | Figures and the read-only page | Not an administrator: refused, also in the database; no marker text in any reply; totals right with 2 backends | M, 700 |
-| **B2** | Limit and pause | Paused account: requests and jobs stop; entry in My activity; an administrator cannot pause themselves | S, 300 |
+| **S4** (built) | Job table and worker, for indexing | Each job once with 3 workers; killed worker; late worker cannot save; fair order; A cannot see B's job; cancel | L, 900 |
+| **S5** (built) | Auto-Analyze and the cleaning agent as jobs | Same results as today; closed page; a crash spends no call twice; limits count for the right person | M, 600 |
+| **S6** (built) | Several backends: start command, start-up that leaves others' work alone | The restart, isolation and deletion tests again with 2 backends and a worker; clean in A, ask in B: the new version is used | M, 400 |
+| **S7** (built) | Locust load test with the fake model | The rules of 3.6; a try to reach a real address fails | M, 500 |
+| **A1** (built) | Tables for workspaces, renamed columns, personal workspaces | Migration on a copy of a filled test database: every row, file and hash is the same afterwards | L, 900 |
+| **A2** (built) | Person and workspace apart in the code; roles in the row rules | Every route for owner, editor, viewer, former member and stranger; the row rules with the app's checks switched off | L, 1,200 |
+| **A3** (built) | Pages: switch, members, invitations | Wrong, unverified and expired invitation; two tabs with two workspaces; last owner | M, 800 |
+| **A4** (built) | Deleting with workspaces | Every row of 4.4; stop at each point; the audit chain; other teams unchanged | L, 900 |
+| **C1** (built) | The gate, with today's rules as Standard (the typed question is masked already) | Marker texts of each kind through every AI feature; a call without a declaration; the answers of the eval gate unchanged | M, 700 |
+| **C2** (built) | Levels, switches, private columns, the line that says what is sent | Every level with every feature; policy changed while a job waits; policy not readable; viewer and editor cannot change it | L, 900 |
+| **B1** (built) | Figures and the read-only page | Not an administrator: refused, also in the database; no marker text in any reply; totals right with 2 backends | M, 700 |
+| **B2** (built) | Limit and pause | Paused account: requests and jobs stop; entry in My activity; an administrator cannot pause themselves | S, 300 |
 
-Two backends may run only after S6. Until then the app is started with one, as today.
+Two backends run since S6.
 
 **You then test C by hand** with a made-up file: names, emails, a phone number and a column with an odd name, once at each level. The checklist is written with step C2.
 

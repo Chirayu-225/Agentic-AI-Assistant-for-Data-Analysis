@@ -230,7 +230,7 @@ ACCOUNT
 | Removed | Kept, and why |
 |---|---|
 | Account, linked sign-ins, all sessions | Audit entry **bodies**, with a random `actor` nobody can link to a person any more, so the chain still proves nothing was tampered with |
-| Datasets, versions, history, results, documents, usage counts | The global call count, which names nobody |
+| Datasets, versions, history, results, documents, usage counts | The global call count and the totals of each day for the administrator, which name nobody |
 | The whole `data/users/<id>/` folder: uploads, versions, join tables, Chroma | |
 | Detail of the user's audit entries: file names, errors, code excerpts | |
 | The user's entries in the memory caches | |

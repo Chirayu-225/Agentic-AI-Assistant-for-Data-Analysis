@@ -48,7 +48,7 @@ def main():
     index_files.write(young, ["being written"], [[1.0]], people[STAGES[0]][0].user_id)
     index_files.sweep(lambda u: False)
     check("a user this database does not know loses nothing", {s: count(people[s][0].user_id) - 4 for s in STAGES if s != STAGES[0]} == {s: n for s, n in left.items() if s != STAGES[0]})
-    index_files.sweep(api.auth_service.is_user)
+    index_files.sweep(api.accounts.is_known)
     check("an hour later they are removed, the recorded ones and one just being written are not", {s: count(people[s][0].user_id) - 4 for s in STAGES} == {s: 2 if s == STAGES[0] else 0 for s in STAGES}
           and all(answers(w, p["docs"]) == p["answers"] for w, p in people.values()), {s: count(people[s][0].user_id) for s in STAGES})
     index_files.remove(young, people[STAGES[0]][0].user_id)

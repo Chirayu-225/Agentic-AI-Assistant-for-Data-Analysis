@@ -3,6 +3,16 @@
  */
 export const CONFIRM_WORD = "DELETE";
 
+/** A team that would be left without an owner, and who could take it over. */
+export interface TeamToSettle {
+  id: string;
+  name: string;
+  members: { id: string; email: string; role: string }[];
+}
+/** For each such team: the id of the new owner, or DELETE_TEAM. */
+export type TeamChoices = Record<string, string>;
+export const DELETE_TEAM = "delete";
+
 export const NOT_REACHED = [
   "text that was already sent to the AI provider to answer your questions",
   "backups you made of this computer or of its database",
@@ -20,5 +30,6 @@ export interface Deletion {
   name?: string;
   goes?: string[];
   stays?: string[];
+  forEverybody?: string; // in a team: who added it, and that it is gone for everybody
   error?: string;
 }

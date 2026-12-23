@@ -11,11 +11,12 @@ from __future__ import annotations
 from typing import Optional
 
 from storage import database
+from storage.space import only_person
 
 
-def count(user_id, key: str, rules: list[tuple[int, float]]) -> Optional[float]:
+def count(person, key: str, rules: list[tuple[int, float]]) -> Optional[float]:
     try:
-        with database.transaction(user_id) as conn:
+        with database.transaction(None if person is None else only_person(person)) as conn:
             return conn.execute("SELECT ast_count_request(%s, %s::int[], %s::int[])",
                                 (key, [n for n, _ in rules], [int(w) for _, w in rules])).fetchone()[0]
     except database.DatabaseUnavailable:

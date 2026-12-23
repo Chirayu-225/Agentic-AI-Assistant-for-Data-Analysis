@@ -1,9 +1,10 @@
 "use client";
 
-import Link from "next/link";
+import { WorkspaceLink } from "@/components/OpenWorkspace";
 import type { ReactNode } from "react";
 import AccountMenu from "@/components/AccountMenu";
 import ThemeToggle from "@/components/ThemeToggle";
+import WorkspaceSwitch from "@/components/WorkspaceSwitch";
 
 /** The frame of the pages behind the account menu. */
 export default function PageFrame({ title, children }: { title: string; children: ReactNode }) {
@@ -14,15 +15,16 @@ export default function PageFrame({ title, children }: { title: string; children
           <p className="font-mono text-sm text-accent tracking-widest">// {title}</p>
           <div className="flex items-center gap-3">
             <ThemeToggle />
+            <WorkspaceSwitch />
             <AccountMenu />
           </div>
         </div>
         <p className="text-4xl font-bold tracking-tight">
           ANALYST<span className="text-accent">_</span>ASSISTANT
         </p>
-        <Link href="/" className="inline-block mt-3 font-mono text-sm text-muted hover:text-accent">
+        <WorkspaceLink href="/" className="inline-block mt-3 font-mono text-sm text-muted hover:text-accent">
           ← Back to the analysis
-        </Link>
+        </WorkspaceLink>
       </header>
       {children}
     </main>

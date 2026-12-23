@@ -12,9 +12,16 @@ from audit import audit_log
 from auth import accounts, assertion, sessions, usage
 from auth.sessions import User
 from storage import database
+from storage.space import Person
 
 SIGNED_OUT = "You have been signed out. Sign in to continue."
 NOT_SET_UP = "Sign-in is not set up on this server yet."
+
+
+class Paused(Exception):
+    """An administrator paused the account. str(e) is for the user."""
+    def __init__(self):
+        super().__init__(accounts.PAUSED)
 
 
 class NotSignedIn(Exception):
@@ -55,15 +62,18 @@ def current_user(token: str, path: str) -> User:
         raise _refused(e.reason) from None
     with database.transaction() as conn:
         user, why = sessions.check(conn, session_id, user_id)
+    if why == sessions.PAUSED:
+        raise Paused()
     if user is None:
         raise _refused(why)
     audit_log.bind(actor=str(user.audit_actor))
     return user
 
 
-def is_user(user_id: str) -> bool:
+def audit_actor(user_id: str) -> str | None:
+    """The random id under which this user is named in the audit entries."""
     with database.transaction() as conn:
-        return accounts.exists(conn, user_id)
+        return accounts.audit_actor(conn, user_id)
 
 
 def read_sign_in(token: str, path: str, body: bytes) -> SignInRequest:
@@ -99,7 +109,7 @@ def sign_out(user: User, everywhere: bool) -> dict:
 
 
 def profile(user: User) -> dict:
-    with database.transaction(user.id) as conn:
+    with database.transaction(Person(user.id)) as conn:
         rows = conn.execute("SELECT provider, email, linked_at FROM identities WHERE user_id = %s ORDER BY linked_at, provider", (user.id,)).fetchall()
         calls, limit = usage.today(conn, user.id)
     return {"success": True, "email": user.email, "displayName": user.display_name, "isAdmin": user.is_admin,

@@ -113,7 +113,7 @@ def restart(asha, ben, ids) -> dict:
 def main():
     db = signed.database()
     api = start()
-    from auth import service as auth_service
+    from auth import accounts
     from ingestion import data_connectors
     from storage import database, datasets, result_store, saved
     asha = signed.client(api)
@@ -224,8 +224,8 @@ def main():
     lie = json.dumps({"success": True, "verification": {"status": "verified"}, "answer": "x", "insights": []})
     with db.connect("ast_owner") as c:
         c.execute("UPDATE results SET response = %s WHERE id = %s", (saved._pack({"status": "cross_checked"}, lie), join["saved"]["id"]))
-        doc = c.execute("INSERT INTO documents (user_id, name, file_sha256, file_type, status) VALUES (%s, 'a.pdf', %s, 'pdf', 'ready') RETURNING id", (asha.user_id, "0" * 64)).fetchone()[0]
-        doc_answer = c.execute("INSERT INTO history (user_id, kind, document_id, question, response) VALUES (%s, 'document_question', %s, 'notice?', %s) RETURNING id",
+        doc = c.execute("INSERT INTO documents (workspace_id, name, file_sha256, file_type, status) VALUES (%s, 'a.pdf', %s, 'pdf', 'ready') RETURNING id", (asha.user_id, "0" * 64)).fetchone()[0]
+        doc_answer = c.execute("INSERT INTO history (workspace_id, kind, document_id, question, response) VALUES (%s, 'document_question', %s, 'notice?', %s) RETURNING id",
                                (asha.user_id, doc, saved._pack({"status": "cross_checked"}, lie))).fetchone()[0]
         c.execute("ALTER TABLE history DISABLE TRIGGER history_fixed")
         c.execute("UPDATE history SET response = %s WHERE id = %s", (saved._pack({"status": "cross_checked"}, lie), follow["saved"]["id"]))
@@ -235,7 +235,7 @@ def main():
     opened = {i: send(asha, p + i).json()["item"]["status"] for p, i in (("/results/", join["saved"]["id"]), ("/history/", str(doc_answer)), ("/history/", follow["saved"]["id"]))}
     check("... and when opened; a follow-up is never cross-checked either", list(opened.values()) == ["beta", "beta", "not_checked"], opened)
     with db.connect("ast_app") as c:
-        c.execute("SELECT set_config('ast.user_id', %s, true)", (asha.user_id,))
+        c.execute("SELECT set_config('ast.user_id', %s, true), set_config('ast.workspace_id', %s, true)", (asha.user_id, asha.user_id))
         try:
             c.execute("UPDATE history SET question = 'other' WHERE id = %s", (q1["saved"]["id"],))
             refused = False
@@ -322,7 +322,7 @@ def main():
     check("a stop leaves no result behind", saved.get_result(asha.user_id, str(new)) is None and f"{new}.parquet" in files())
     for n in files():
         os.utime(os.path.join(folder, n), (time.time() - 7200,) * 2)
-    check("the next start removes the file nobody recorded, and no other", datasets.sweep(auth_service.is_user) == 1 and files() == before_files, files())
+    check("the next start removes the file nobody recorded, and no other", datasets.sweep(accounts.is_known) == 1 and files() == before_files, files())
     good = [i["id"] for i in send(asha, "/results?kind=joins").json()["items"] if i["id"] != join["saved"]["id"]][0]
     path = os.path.join(folder, good + ".parquet")
     with open(path, "r+b") as f:
@@ -338,12 +338,12 @@ def main():
     def seen_by_ben():
         mine, total = saved.list_items(ben.user_id)
         theirs = [f(ben.user_id, i) for i in ids for f in (saved.get_answer, saved.get_result)]
-        return sorted(i.title for i in mine), total, set(theirs), saved.load_table(ben.user_id, good), saved.recorded_files(ben.user_id), \
+        return sorted(i.title for i in mine), total, set(theirs), saved.load_table(ben.user_id, good), {p for p in datasets.recorded(ben.user_id) if not p.startswith("uploads/")}, \
             saved.change_report(ben.user_id, report["saved"]["id"], source, lambda body, redos: json.dumps(body))
     wanted = (["Auto-Analyze, 2 findings", "Ben's own question"], 2, {None}, None, set(), False)
     check("Ben lists, opens, downloads and changes nothing of hers", seen_by_ben() == wanted, seen_by_ben())
     with database.transaction(ben.user_id) as c:
-        seen = [c.execute(f"SELECT count(*) FROM {t} WHERE user_id = %s", (asha.user_id,)).fetchone()[0] for t in ("history", "results", "result_sources")]
+        seen = [c.execute(f"SELECT count(*) FROM {t} WHERE workspace_id = %s", (asha.user_id,)).fetchone()[0] for t in ("history", "results", "result_sources")]
     check("the database's rules alone: a query that forgets the owner sees nothing of hers", seen == [0, 0, 0], seen)
     with db.connect("ast_owner") as c:
         for t in ("history", "results", "result_sources", "datasets", "dataset_versions"):

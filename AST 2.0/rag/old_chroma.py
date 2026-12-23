@@ -30,6 +30,7 @@ import numpy as np
 
 from rag import index_files
 from storage import documents, in_use, local_store, work_locks
+from storage.space import personal
 
 RECORD_LIMIT_S = 300                    # for one document
 GONE, KEPT, LATER = "gone", "kept", "later"
@@ -60,7 +61,7 @@ def bring_over(owner, seconds: float = 20) -> str:
         return GONE
     try:
         with in_use.working(owner), lock(owner, seconds) as held:
-            return LATER if held is None else _bring_over(str(owner), held)
+            return LATER if held is None else _bring_over(owner, held)
     except in_use.BeingDeleted:
         return LATER
 
@@ -261,12 +262,12 @@ def _record(stream) -> tuple[Optional[dict], bytes]:
 
 # ── at start ─────────────────────────────────────────────────────────────────
 
-def bring_all_over(is_user) -> None:
+def bring_all_over(is_known) -> None:
     """For every user this database knows. Never raises: the app runs without it."""
-    before = [u for u in local_store.users_on_disk() if there(u)]
+    before = [personal(u) for u in local_store.places_on_disk() if not u.team and there(u)]          # teams came later than Chroma went
     for owner in before:
         try:
-            if is_user(owner):
+            if is_known(owner):
                 bring_over(owner)
         except Exception as e:
             print(f"[index] old document indexes could not be copied yet: {type(e).__name__}", flush=True)

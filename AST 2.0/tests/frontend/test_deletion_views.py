@@ -16,7 +16,7 @@ SHOW = r"""
 const lists = load("components/DatasetList"), dialog = load("components/DeleteDialog"), mine = load("components/DeleteMyData"), words = load("lib/deletion"), messages = load("lib/auth/messages");
 const ds = { id: "a", name: "orders.csv", source: "upload", bytes: 10, rows: 1, columns: 1, versions: 1, createdAt: "2025-12-01T10:00:00+00:00", changedAt: "2025-12-01T10:00:00+00:00" };
 const none = { opening: null, onOpen() {}, onDelete() {} };
-const form = (typed, busy = false) => out(h(mine.DeleteForm, { goes: ["your account", "2 datasets", "1 document"], typed, busy, onType() {}, onDelete() {}, onKeep() {} }));
+const form = (typed, busy = false, stays = [], teams = [], choices = {}) => out(h(mine.DeleteForm, { goes: ["your account", "2 datasets", "1 document"], stays, teams, choices, typed, busy, onChoose() {}, onType() {}, onDelete() {}, onKeep() {} }));
 process.stdout.write(JSON.stringify({
   dataset: out(h(lists.DatasetRows, { datasets: [ds], ...none })), document: out(h(docs.DocumentRows, { documents: [docRow()], ...none })),
   history: out(h(list.HistoryRows, { items: [row()], onDelete() {} })),
@@ -24,6 +24,10 @@ process.stdout.write(JSON.stringify({
   asking: out(h(dialog.default, { item: { kind: "datasets", id: "a", name: "<b>orders</b>.csv" }, onClose() {}, onDeleted() {} })),
   text: out(h(dialog.DeletionText, { goes: ["3 versions and 12 saved answers"], stays: ["The uploaded file itself, because copy.csv still uses it."] })),
   nothingStays: out(h(dialog.DeletionText, { goes: ["x"], stays: [] })),
+  forAll: out(h(dialog.DeletionText, { goes: ["x"], stays: [], forEverybody: "This is deleted for everybody in the team. ben@example.com added it." })),
+  settle: form("DELETE", false, ["What you added stays there."], [{ id: "t", name: "Sales <b>", members: [{ id: "p", email: "ben@example.com", role: "viewer" }] }]),
+  settled: form("DELETE", false, [], [{ id: "t", name: "Sales", members: [{ id: "p", email: "ben@example.com", role: "viewer" }] }], { t: "p" }),
+  teamForms: ["", "sales", "Sales"].map((typed) => out(h(load("components/DeleteTeam").DeleteTeamForm, { found: { success: true, name: "Sales", goes: ["2 datasets", "1 document"], members: ["3 other members lose it too."] }, typed, busy: false, onType() {}, onDelete() {}, onKeep() {} }))),
   start: out(h(mine.default)), empty: form(""), wrong: form("delete"), right: form("DELETE"), busy: form("DELETE", true),
   reach: words.NOT_REACHED, kinds: ["datasets", "documents", "history", "results", "constructor", "admin"].map(words.isKind),
   done: [messages.signInMessage("account-deleted"), messages.signInMessage("account-deleted-soon")],
@@ -71,6 +75,11 @@ def main():
     pressable = lambda html, t: "disabled=" not in button(html, t)[0]
     check("the button works only when DELETE was typed", [pressable(o[k], "Delete everything") for k in ("empty", "wrong", "right")] == [False, False, True])
     check("... and only once", not pressable(o["busy"], "Deleting everything..."))
+    check("a team without another owner: the choice comes first, by name, and nothing goes before it is made", not pressable(o["settle"], "Delete everything") and pressable(o["settled"], "Delete everything")
+          and "ben@example.com becomes its owner" in words(o["settle"]) and "Delete the team for everybody" in o["settle"] and "Sales &lt;b&gt;" in o["settle"] and "What you added stays there." in o["settle"], o["settle"])
+    check("deleting a team: its exact name, what goes and who loses it", [pressable(f, "Delete the team") for f in o["teamForms"]] == [False, False, True]
+          and "with 2 datasets, 1 document. This cannot be undone. 3 other members lose it too." in words(o["teamForms"][0].replace("<!-- -->", "")), words(o["teamForms"][0]))
+    check("in a team the confirmation says that it goes for everybody", "This is deleted for everybody in the team. ben@example.com added it. THIS ALSO DELETES" in words(o["forAll"]), words(o["forAll"]))
     check("the sign-in page says that it is done, as good news", all(m["tone"] == "info" and m["text"].startswith("Your account") for m in o["done"]), o["done"])
     check("only the four kinds of items are known", o["kinds"] == [True] * 4 + [False] * 2, o["kinds"])
     everything = " ".join(words(v) for v in o.values() if isinstance(v, str))

@@ -20,6 +20,7 @@ import sys
 import time
 
 from tests.api import test_deleting as one
+from storage.space import personal  # noqa: E402
 from tests.support import old_index, signed
 
 FAIL = one.FAIL
@@ -86,7 +87,7 @@ def stopped(given: dict) -> None:
     one.start()
     stop_at(given["stage"])
     from rag import old_chroma
-    old_chroma.bring_over(given["user"])
+    old_chroma.bring_over(personal(given["user"]))
     os._exit(0)                                     # it was not stopped
 
 
@@ -163,7 +164,7 @@ def main():
     print("== the first start ==")
     good = dict(zip(("one", "two"), (person() for _ in range(2))))
     new = person(make=False)
-    was = {k: rows("SELECT id, indexed_at, status, chunk_count FROM documents WHERE user_id = %s ORDER BY id", w.user_id) for k, (w, _) in good.items()}
+    was = {k: rows("SELECT id, indexed_at, status, chunk_count FROM documents WHERE workspace_id = %s ORDER BY id", w.user_id) for k, (w, _) in good.items()}
     check("(the old folders are there, and the documents have no files)", all(old_chroma.there(w.user_id) and not os.path.exists(index_files.index_dir(w.user_id)) for w, _ in good.values()))
     bad = {"cannot be opened": person(), "vectors damaged": person(make=False), "a passage missing": None, "not in the folder": person()}
     old_index.damage(old_chroma.folder(bad["cannot be opened"][0].user_id), "chroma.sqlite3")
@@ -183,7 +184,7 @@ def main():
     c = old_index.client(old_chroma.folder(w.user_id))
     c.delete_collection(documents.get(w.user_id, p["docs"][f"{p['mark']} short.txt"]).id.hex)
     c.close()
-    stranger = "00000000-0000-4000-8000-00000000000f"          # a folder of nobody this database knows
+    stranger = personal("00000000-0000-4000-8000-00000000000f")          # a folder of nobody this database knows
     os.makedirs(old_chroma.folder(stranger))
     open(os.path.join(old_chroma.folder(stranger), "chroma.sqlite3"), "wb").close()
     before = {k: held(w.user_id) for k, (w, _) in bad.items()}
@@ -195,7 +196,7 @@ def main():
         check(f"user {k}: every document gives the same answers, passages and distances as before", same(k), after[k]["answers"])
         check("... and opens as it was", all(o["success"] for o in after[k]["opened"].values()), after[k]["opened"])
         check("... from two files for each document, and the old folder is gone", len(after[k]["files"]) == 4 and not after[k]["old"], after[k]["files"])
-        now = rows("SELECT id, indexed_at, status, chunk_count FROM documents WHERE user_id = %s ORDER BY id", good[k][0].user_id)
+        now = rows("SELECT id, indexed_at, status, chunk_count FROM documents WHERE workspace_id = %s ORDER BY id", good[k][0].user_id)
         check("... so a saved answer does not say that the document was indexed again", now == was[k], now)
     check("a user who only has new indexes is left alone", same("new") and len(after["new"]["files"]) == 4)
 
@@ -231,7 +232,7 @@ def main():
     check("... and the log says which", all(d in after["log"] for d in p["docs"].values()) and "MARK" not in after["log"], after["log"])
     after = start_again({"x": p})
     check("the next start tries again, and finishes", after["x"]["answers"] == p["answers"] and not after["x"]["old"] and after["embedded"] == 0, after["log"])
-    check("a start that removed the last one says that Chroma is not needed any more", "Chroma is not needed any more" in after["log"] or any(old_chroma.there(u) for u in local_store.users_on_disk()), after["log"])
+    check("a start that removed the last one says that Chroma is not needed any more", "Chroma is not needed any more" in after["log"] or any(old_chroma.there(u) for u in local_store.places_on_disk()), after["log"])
 
     print("\n== asked, deleted or worked on before the copy ==")
     w, p = person()
@@ -290,16 +291,21 @@ def main():
     out = send(w, "/rag/index", again).json()
     rag_engine.embed_chunks = embed
     check("it fails: the user is told, and the document goes on with its earlier index", out["success"] is False and documents.get(w.user_id, doc).index == first.index and answers(w, {name: doc}) == {name: p["answers"][name]}, out)
-    finish, documents.finish = documents.finish, lambda *a, **k: 1 / 0
+    from storage import job_queue
+    from tests.api import test_documents
+    test_documents.WORKERS.pop().end()          # what follows is about a job that nobody does
+    finish, fail = documents.finish, documents.fail
+    documents.finish = documents.fail = lambda *a, **k: 1 / 0
     out = send(w, "/rag/index", again).json()
-    documents.finish = finish
+    documents.finish, documents.fail = finish, fail
     with database.transaction(w.user_id) as c:
-        c.execute("UPDATE documents SET started_at = now() - interval '1 day' WHERE id = %s", (doc,))
+        c.execute("UPDATE jobs SET lease_until = now() - interval '1 second' WHERE document_id = %s AND status = 'running'", (doc,))
+    with db.connect("ast_owner") as c:
+        c.execute("UPDATE jobs SET crashes = 1 WHERE document_id = %s AND status = 'running'", (doc,))
     check("(the record was not switched)", out["success"] is False and documents.get(w.user_id, doc).status == "indexing", out)
     check("a stop before the record is switched: the earlier index answers", answers(w, {name: doc}) == {name: p["answers"][name]})
-    import datetime
-    documents.mark_interrupted(w.user_id, datetime.datetime.now(datetime.timezone.utc))
-    check("... and the next start calls the document ready", documents.get(w.user_id, doc).status == "ready")
+    job_queue.take()
+    check("... and a worker that finds its job given up twice calls the document ready", documents.get(w.user_id, doc).status == "ready")
     out = send(w, "/rag/index", again).json()
     then = documents.get(w.user_id, doc)
     check("it succeeds: new files, and those before are gone", out["success"] and then.index != first.index and index_files.exists(then.index, w.user_id) and not index_files.exists(first.index, w.user_id), out)

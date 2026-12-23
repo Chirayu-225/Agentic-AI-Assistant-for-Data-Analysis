@@ -13,7 +13,7 @@ Ask plain-English questions about a spreadsheet and get numbers you can check. T
 
 | | |
 |---|---|
-| Automated test modules | **149**, all offline (no network, no API key) |
+| Automated test modules | **172**, all offline (no network, no API key) |
 | Eval gate | **56** hand-checked questions over 4 datasets: 56 correct, **0 wrong answers shown as verified** |
 | Adversarial suite | **92** attack checks: query-plan, sandbox, prompt injection, hijacked model, cross-session, resource |
 | Double computation | **10 of 10** injected engine faults caught; no false alarms over **2,500** random plans |
@@ -74,7 +74,7 @@ The system was designed hazard-first: name what must never happen, state the rul
 | # | Hazard | Control | Proof |
 |---|---|---|---|
 | H1 | A wrong number is shown as verified | Typed query plans, double computation, the eval gate, a dropped-condition guard | `tests/analysis/test_plan_verify.py`, `python -m evaluation.eval_gate` |
-| H2 | One user's data reaches another | Every route needs a signed-in user; files, document indexes, caches, jobs and results are looked up among that user's own only, so somebody else's id gets the same answer as one that never existed | `tests/api/test_user_isolation.py`, `tests/api/test_route_coverage.py`, Part 4 of the adversarial suite, `tests/storage/test_versions.py` |
+| H2 | One user's data reaches another | Every route needs a signed-in user; files, document indexes, caches, jobs and results are looked up in the open workspace only, and the database looks up the person's role there in every transaction, so an id from somewhere else gets the same answer as one that never existed | `tests/api/test_user_isolation.py`, `tests/api/test_roles.py`, `tests/api/test_route_coverage.py`, Part 4 of the adversarial suite, `tests/storage/test_versions.py` |
 | H3 | Generated code reaches secrets or the host | Hardened sandbox: AST checks, allowlist proxies, reduced environment, OS memory cap, pickle-free result channel | `tests/execution/`, sandbox cases S01–S18 |
 | H4 | Data is changed without a record | Every cleaning step writes a new version; a version is never changed, only deleted by its owner, and a file that was altered on disk is noticed by its SHA-256 and not used | `tests/storage/test_versions.py`, `tests/api/test_datasets.py`, `tests/api/test_deleting.py` |
 | H5 | A user or a failing provider exhausts the service | Upload and rate limits, a circuit breaker per model provider, Groq-to-Gemini failover, one deadline per request | Part 5 of the adversarial suite, `tests/llm/test_resilience.py` |
@@ -144,14 +144,18 @@ Every calculated spreadsheet answer has a **"How this was computed"** panel with
 ### Security and operations
 - **Sandbox** for model-written code: an AST check refuses `import`, dunder access and dangerous attributes (including names built at runtime); pandas, NumPy, Plotly and DuckDB objects are reached only through attribute-allowlist proxies; the worker runs with a reduced environment (no API keys), an OS-enforced memory cap (Windows Job Object, Unix `RLIMIT_AS`) and a timeout; results come back over a strict JSON/Parquet/NumPy codec, never pickle.
 - **Prompt-injection fence**: uploaded text sits between randomly tagged markers, and marker look-alikes in the data are removed, including Unicode disguises (zero-width spaces, full-width letters, soft hyphens).
+- **One gate to the AI**: every text for the AI passes one place in the code. The caller must say what the text contains; one that does not say it is refused. The gate masks once more and writes an audit entry with the kinds that were sent, never the text. If the settings of the workspace cannot be read, nothing is sent. Error messages from a calculation no longer quote values from the data.
+- **Privacy level**: the owner of a workspace chooses on the page *Privacy*. *Standard* sends what a step needs, masked. *Strict* sends no values from cells and no text of documents, only the masked question, column names, types and counts. *No AI* sends nothing; profiles, rule-based cleaning, checks and saved answers go on working. Three switches: whether the backup provider may be used (at the start not for files with a lot of personal data, never at *Strict*), whether such a file is refused, asked about first (at the start) or allowed, and whether viewers may download. An editor can mark a column as private. Before the first AI step a line says what will be sent, made from the text that is really sent.
 - **PII protection**: checksum-validated detection (cards, Aadhaar, PAN, UPI, SSN, email, phone); columns named like personal data are withheld from every prompt by default. Personal values typed in a question are masked by the same rules, and put back only on this computer, in the query that runs.
 - **Tamper-evident audit log** in Postgres: entries chained with SHA-256 under one database lock, so several processes can write. It stores no request bodies, prompts or data values, and names a user only by a random id. File names and error texts are kept apart from the chain and can be erased without breaking it. `python -m audit.verify` checks the chain. Each user sees their own entries in plain words under *My activity*.
+- **Service page** for administrators (`python -m auth.make_admin`): processes, AI providers, space, the audit chain, totals of 30 days, people with counts, and jobs without file names. It never shows file names, questions, answers, contents or the names of teams. The database itself refuses everybody else. Two things can be changed there: the daily limit of a person, and pausing an account. While it is paused, its requests are refused and its jobs are cancelled; nothing is deleted. The person finds both in *My activity*.
 - **Rate limits** per user (and per address for requests without one), upload size caps, and a daily model-call budget.
 - **Sign-in with Google or GitHub** (required). The same verified email on both is one account; an unverified one is refused. The cookie is encrypted and holds two random ids. A session ends after 7 days without use, after 30 days in any case, or at sign-out, in the database and not only in the browser. Every request that can change something must come from the app's own pages. The web app signs a token that names the user for every single backend call; the backend checks it on every route.
+- **Workspaces**: everybody has a personal workspace that nobody else sees. Anyone can create a team and invite people by email address as viewer (looks), editor (adds and changes) or owner (also members, settings and deleting). Nothing is mailed: the invitation is shown when that person signs in with that verified address, and ends after 14 days. The address of the page names the open workspace, so two tabs can show two. AI calls count for the person who asks.
 - **Each user's data apart**: uploads, imports and join results go to `AST 2.0/data/users/<user id>/uploads/` and document indexes to `.../index/`, two files for each document. Nothing expires; it stays until its owner deletes it. Two people with the same file have two copies.
 - **My datasets**: every uploaded or imported table is listed with its source, rows, versions and date, and opens again without an upload. Each change that cleaning makes (the Data Quality Agent, a fill, a divide by 1000, removed repeats) is saved as a new version, never changed, and deleted only by its owner. Questions, Auto-Analyze, joins, the profile and the audit trail all use the current version, also after a restart. Every spreadsheet answer names the version it was computed from.
 - **History**: answers, follow-ups, answers about documents, Auto-Analyze reports and join results are saved as they were shown, with the dataset version or the document's index they were computed from, and open again without a model call. A saved answer keeps its status: cross-checked only if it was, BETA for joins and documents. When the data has changed or the document was indexed again since, the page says so and offers to ask again. Keys, tokens and passwords are taken out before saving. If saving fails, the answer is still shown, with a note.
-- **Deleting**: every dataset, document, saved answer, report and join result has a Delete button. The confirmation first lists what goes with it and what stays. Files go too: an upload once nothing else uses it, and a document's text, by building the user's index folder again from the documents that are left. *Delete my data* on the Account page removes the account with everything in it. If the app is stopped halfway, the next start finishes the deletion. What was done stays in the audit log without names, file names or contents, and its chain still verifies.
+- **Deleting**: every dataset, document, saved answer, report and join result has a Delete button. The confirmation first lists what goes with it and what stays. Files go too: an upload once nothing else uses it, and a document's text, by building the user's index folder again from the documents that are left. An editor deletes what they added, as long as no colleague has saved an answer, a result or a cleaned version of it. An owner deletes everything. An owner can delete a whole team by typing its name. *Delete my data* on the Account page removes the account with the personal workspace and the teams where nobody else is. For a team with others and no second owner, the page asks who shall take it over, or whether it goes too. What the person added to other teams stays, shown as added by a former member. If the app is stopped halfway, the next start finishes the deletion. What was done stays in the audit log without names, file names or contents, and its chain still verifies.
 - **What deleting cannot reach**: text that was already sent to the AI provider, your own backups of the computer or the database, files you downloaded, and places on the disk that were freed but not yet written over.
 - **Resilience**: a circuit breaker per provider (opens after 3 failures in a row, 60 s cooldown, one trial call), automatic failover from Groq to Gemini, and one time budget per request that caps every model call (120 s; 180 s for the cleaning agent, 300 s for Auto-Analyze). The Groq client's own retries are off; at most two retries on a short outage are ours, and none starts that could not finish inside the request's time. The backup call gets one short retry on a 502/503/504 or a 429 that asks for a brief wait, never more. When both fail, every feature shows one plain sentence that names the real cause for each provider (a used-up daily quota, a per-minute limit, a busy model) and never raw HTTP text. Every model-backed endpoint marks an answer from the second provider with `llmFallbackUsed`, and the web app shows "Answered by the backup model, so this may be slower or less detailed". Backup calls count against the daily cap like any other.
 
@@ -166,6 +170,8 @@ flowchart LR
     API --> CLN[data_cleaning<br/>rules, agent, checks, audit trail]
     API --> ANA[analysis<br/>shortcuts, query plan, verify, auto-analyze, joins]
     API --> RAG[rag<br/>passage search in files, cited answers]
+    PG -->|waiting jobs| WRK[jobs.worker<br/>indexing, Auto-Analyze,<br/>Data Quality Agent]
+    WRK --> RAG
     ANA --> EXE[execution<br/>sandbox, limits, codec]
     CLN --> EXE
     ANA --> LLM[llm<br/>Groq, Gemini fallback, breaker, deadline]
@@ -190,8 +196,11 @@ flowchart LR
 | `storage/` | Each user's files, datasets and their versions, caches per user, accounts database |
 | `audit/` | Hash-chained audit log and the change ledger |
 | `auth/` | Accounts, linked sign-ins, sessions and the signed user token |
+| `jobs/` | The worker, a second program that takes long work from the queue: indexing, Auto-Analyze and the Data Quality Agent |
+| `start.py` | Starts the backend and one worker together |
 | `erasure/` | Deleting one item or a whole account, what goes with it in words, and finishing after a stop |
 | `evaluation/` | Eval harness, eval gate, cleaning benchmark — measures the rest, imported by nothing |
+| `loadtest/` | The load test: many people at once, with a stand-in for the AI. Not part of the app |
 | `tests/` | One folder per package, plus `tests/architecture/` |
 
 **Dependency rules are tested.** `tests/architecture/test_package_boundaries.py` reads every import (including ones inside functions) and fails on any package dependency not in its map, on any stale map entry, and on any new cycle. Leaf packages (`llm`, `storage`) import nothing else; `audit` uses only `storage`; `security` and `execution` use only `audit`. One cycle is accepted and documented: `ingestion` ↔ `data_cleaning` (the file reader applies the cleaning package's missing-value rules).
@@ -269,6 +278,8 @@ Use letters and digits in the `ast_app` password, or percent-encode other charac
 
 ### 3. Run the migrations
 
+*When you update an app that is in use:* stop it first. After migration `0010`, documents that were being indexed or were interrupted are put into the queue, and are indexed when the worker first runs. Migration `0011` changes how the worker takes its jobs, so the app and a worker that you started by itself must both be stopped before it.
+
 *If you used the app when it still kept document indexes in Chroma:* stop the app and make a copy of `AST 2.0\data` first. After migration `0009`, the next start copies each index into files of its own, without computing it again. It compares passages and vectors, and only then removes the old `chroma` folder of that user. Documents can be used meanwhile. If one cannot be copied, the folder stays, the backend log says `[index] document <id>: ...`, and the page offers to index that document again. When the log says *Chroma is not needed any more* (or no `chroma` folder is left under `data\users`), `chromadb` can be taken out of `requirements.txt` and uninstalled. An earlier version of the app cannot read the new files.
 
 
@@ -326,11 +337,36 @@ GITHUB_CLIENT_SECRET=<from GitHub>
 
 ### 6. Start both
 
-Backend, in a PowerShell window in `AST 2.0`:
+Backend and worker together, in a PowerShell window in `AST 2.0`:
 
 ```powershell
-.\astfs\Scripts\python.exe -m uvicorn api:app --reload --port 8000
+.\astfs\Scripts\python.exe -m start
 ```
+
+This starts three processes: two backends, which share port 8000, and the **worker**, which indexes documents and runs Auto-Analyze and the Data Quality Agent. Ctrl+C ends all of them. If one stops by itself, the others go on and it is started again. With less than 8 GB of memory free, start one backend instead of two:
+
+```powershell
+.\astfs\Scripts\python.exe -m start --backends 1
+```
+
+While you change the backend's code, add `--reload`. It starts one backend. The worker does not reload, so restart after a change to that work:
+
+```powershell
+.\astfs\Scripts\python.exe -m start --reload
+```
+
+To run them apart, use one window for each (this way there is one backend). Without a worker, indexing, Auto-Analyze and the Data Quality Agent wait in the queue, and the page says that the program is not running. Everything else works.
+
+A worker does one document and up to two long jobs at the same time, so a long analysis does not hold up anybody's documents. After a crash, indexing starts again by itself. Auto-Analyze and the agent do not, because they call the AI: they are marked as interrupted, and the page has a **Run again** button.
+
+```powershell
+.\astfs\Scripts\python.exe -m uvicorn api:app --port 8000
+```
+```powershell
+.\astfs\Scripts\python.exe -m jobs.worker
+```
+
+**Memory.** The worker takes about 0.6 GB at first, 1.6 GB once the model for document search is loaded, and up to 1.9 GB while it indexes (measured with 500 passages; a large PDF may need more). With two analyses of a table with 150,000 rows at the same time it took up to 2.2 GB, and their calculations, which run in processes of their own, 0.6 GB each: 3.2 GB in all. Each backend takes about 0.6 GB at first and 1.6 GB with the same model, which it needs for questions about documents. Two backends and a worker together need about 5 GB.
 
 Web app, in a second window in `AST NextJS`:
 
@@ -354,7 +390,7 @@ Let one account see the service's totals (never anyone's data); `--remove` takes
 .\astfs\Scripts\python.exe -m auth.make_admin you@example.com
 ```
 
-Set how many AI calls one account may make a day (`0` for none, the word `default` for the usual limit):
+Set how many AI calls one account may make a day, here or on the page *Service* (`0` for none, the word `default` for the usual limit):
 
 ```powershell
 .\astfs\Scripts\python.exe -m auth.set_limit you@example.com 20
@@ -445,7 +481,7 @@ From the `AST 2.0` folder, in PowerShell (the whole suite takes several minutes)
 .\astfs\Scripts\python.exe run_tests.py
 ```
 
-That runs all 149 test modules, offline. Words after it run only the modules whose name contains them:
+That runs all 172 test modules, offline. Words after it run only the modules whose name contains them:
 
 ```powershell
 .\astfs\Scripts\python.exe run_tests.py storage llm
@@ -473,14 +509,15 @@ npm.cmd run build
 
 - **Offline by design.** `run_tests.py` removes fallback-provider keys from every test's environment, and `tests/llm/test_offline_suite.py` fails if a test could reach a real provider.
 - **Never on real data.** Importing the `tests` package points the audit log, counters and the folder with every user's files and indexes into a temporary folder, ignores `.env`, and fails any test that opens a real file. `run_tests.py` also compares the real folders before and after. Everything a test puts in the temporary folder is removed when it has ended, also after a failure or a kill, and the run fails if something is left.
-- **One user, another user.** `tests/api/test_route_coverage.py` fails when a route does not ask who is calling. `tests/api/test_user_isolation.py` sends one user's ids as another user to every route that takes one.
+- **One user, another user.** `tests/api/test_route_coverage.py` fails when a route does not ask who is calling. `tests/api/test_user_isolation.py` sends one user's ids as another user to every route that takes one. `tests/api/test_roles.py` calls every route as owner, editor, viewer, former member and stranger, and asks the database the same with the app's own checks left out.
 - **The signed-out page.** `tests/web/test_sign_in_page.py` renders it from the real TypeScript (no server): both buttons, the toggle, every notice, and the claims it may make.
 - **Sign-in, end to end.** `tests/web/test_sign_in.py` builds the web app in a temporary folder and runs it on port 3100 with the backend on 8100, against a local stand-in for Google and GitHub. Both ports must be free.
 - **Throwaway PostgreSQL.** The database tests start their own server from `C:\Program Files\PostgreSQL\18\bin` (or the folder in `AST_PG_BIN`) in a temporary folder, on 127.0.0.1 and a free port, with no password, and delete it afterwards. Your own server is not involved. Without those programs the tests are reported as SKIPPED, never as passed.
 - **Golden test.** `tests/data_cleaning/test_na_policy_golden.py` freezes the cleaned output of every eval file; its hashes are for pandas 3.0.5 (it skips on other versions).
 - **Old data.** `tests/storage/test_clean_old_data.py` runs the clean-up command on a pretend computer and a throwaway database.
 - **Saved answers.** `tests/api/test_history.py` saves every kind of answer, reopens them in a second process whose model must not be asked, makes saving fail, and looks for planted secrets in everything that was stored.
-- **Documents after a restart.** `tests/api/test_documents.py` kills a backend while it indexes, starts a new one, and checks that the job says *interrupted*, that every document is listed and answers from its kept index, and that saved document answers reopen without a model call.
+- **Documents after a restart.** `tests/api/test_documents.py` kills a process while it indexes, starts a new one, and checks that the job waits for a worker and says *interrupted* after the second time, that every document is listed and answers from its kept index, and that saved document answers reopen without a model call.
+- **Long jobs.** `tests/jobs/test_dataset_jobs.py` compares Auto-Analyze and the Data Quality Agent in a real worker with the same work in a request. `tests/jobs/test_long_jobs.py` kills the worker, cancels and deletes in the middle, and counts every AI call of a stand-in model.
 - **Datasets after a restart.** `tests/api/test_datasets.py` cleans a dataset, starts a second process with nothing in memory, and compares everything the pages show.
 
 ### Eval gate (release check)
@@ -521,11 +558,35 @@ These call the real model, except the cleaning benchmark's `stage0` adapter. Run
 
 `eval_data/sample_*.csv` is the dev set (tuned against; catches regressions only). `eval_data/heldout/` is the held-out set; its answers are computed from the clean data before it is corrupted (`.\astfs\Scripts\python.exe -m eval_data.heldout.build_heldout`).
 
+### Load test
+
+It shows how the app behaves when up to 40 people use it at once. It starts its own copy of the app on port 8100 with a throwaway database, a temporary folder and a stand-in for the AI, so it uses none of your AI calls and none of your data. A connection that would leave this computer is refused and makes the run fail. The results are in [docs/load-test-results.md](docs/load-test-results.md).
+
+Locust, the program that plays the people, gets an environment of its own. Once, from `AST 2.0`:
+
+```powershell
+python -m venv loadenv
+```
+
+```powershell
+python -m pip --python loadenv install -r requirements-load.txt
+```
+
+Then all runs, about 45 minutes, or a short one:
+
+```powershell
+.\astfs\Scripts\python.exe -m loadtest.run --locust .\loadenv\Scripts\locust.exe
+```
+
+```powershell
+.\astfs\Scripts\python.exe -m loadtest.run --locust .\loadenv\Scripts\locust.exe --only people-10 --minutes 1
+```
+
 ---
 
 ## API
 
-All routes are `POST` unless noted, take JSON, and require the `X-Service-Secret` header and, except `/health` and `/auth/sign-in`, an `X-User-Assertion`: a signed token that names the user and the session, for one path and 60 seconds. Files are referenced by the `local://…` id returned from `/upload`, which means something only to the user who uploaded them. `/admin/stats` also needs an administrator, named on the machine with `python -m auth.make_admin <email>`. There is no `/docs` or `/openapi.json`.
+All routes are `POST` unless noted, take JSON, and require the `X-Service-Secret` header and, except `/health` and `/auth/sign-in`, an `X-User-Assertion`: a signed token that names the user and the session, for one path and 60 seconds. Another header, `X-Workspace`, says which workspace is open (none: the personal one); it is only a wish, and the database looks up the role. Files are referenced by the `local://…` id returned from `/upload`, which means something only to the user who uploaded them. `/admin/stats` also needs an administrator, named on the machine with `python -m auth.make_admin <email>`. There is no `/docs` or `/openapi.json`.
 
 | Route | Purpose |
 |---|---|
@@ -537,7 +598,13 @@ All routes are `POST` unless noted, take JSON, and require the `X-Service-Secret
 | `GET /documents`, `GET /documents/{id}`, `POST /documents/{id}/open` | The user's documents: list with search, one with its kept report and tables, and opening its index without indexing again |
 | `DELETE /datasets/{id}`, `/documents/{id}`, `/history/{id}`, `/results/{id}` | Delete one item for good; `GET .../deletion` says first what goes with it and what stays |
 | `GET /me/deletion`, `POST /me/delete` | What the account holds, counted; delete the account with everything in it |
+| `GET` and `POST /workspaces`, `/invitations/answer` | The person's workspaces and invitations, a new team, accept or decline |
+| `GET /workspace`, `/workspace/rename`, `/workspace/invite`, `/workspace/withdraw`, `/workspace/role`, `/workspace/remove` | The open team: members and invitations, and changing them. Leaving is removing oneself |
+| `GET /workspace/deletion`, `POST /workspace/delete` | What goes with a team; delete it, for an owner who types its name |
+| `GET` and `POST /privacy`, `/privacy/preview`, `/privacy/column`, `/privacy/allow` | The privacy settings of the workspace; what a step would send; mark a column as private; allow the AI for one file with a lot of personal data |
 | `/analyze` | Answer a question (shortcut → plan → Python fallback) |
+| `/auto-analyze/start`, `/clean/agent/start` | Put Auto-Analyze or the Data Quality Agent into the queue; the answer is an id |
+| `/jobs/status`, `/jobs/cancel`, `/jobs/latest` | How such a job is going and what it answered; cancel it; what runs or was finished for one dataset |
 | `/auto-analyze`, `/auto-analyze/chart`, `/auto-analyze/follow-up` | Verified findings and charts; grounded follow-ups |
 | `/clean`, `/clean/agent`, `/clean/fill`, `/clean/scale` | Rule cleaning, AI cleaning, exact fills, scale review |
 | `/data-checks` | Value checks (negatives, dates, encoding) |
@@ -549,6 +616,8 @@ All routes are `POST` unless noted, take JSON, and require the `X-Service-Secret
 | `/auth/sign-in`, `/auth/sign-out`, `GET /me` | Accounts: sign-in report, sign-out, who is signed in. They also need a signed `X-User-Assertion` |
 | `GET /health` | Liveness |
 | `GET /my-activity` | The signed-in user's own audit entries in plain words, with search and pages |
+| `GET /admin/service`, `/admin/people`, `/admin/jobs` | The Service page: totals, people with counts, jobs. Administrators only |
+| `/admin/limit`, `/admin/pause` | Change a person's daily limit; pause or resume an account. Administrators only |
 | `GET /admin/stats` | Cache hit rates, limiter counters, audit-chain status, circuit breakers, model calls today and how many the backup answered or failed |
 
 ---
@@ -559,12 +628,15 @@ All routes are `POST` unless noted, take JSON, and require the `X-Service-Secret
 - **The Python fallback can answer a question the data can't support.** Asked for a "profit margin" on data with no cost column, it may invent a definition. Such answers are never labelled cross-checked, but they are not refused either.
 - **The test set is the tuning set.** 56 of 56 shows the fixes hold on those questions; it is not an accuracy estimate for new questions.
 - **36% of gate answers are unverified** (Python route or shortcut): correct on this set, but without a second computation.
+- **Not every name or kind of personal data is recognised.** *Strict*, private columns and *No AI* send less, but only *No AI* sends nothing. What was already sent cannot be taken back.
 - **Deleting has limits**: see "What deleting cannot reach" above. A file that another program holds open is removed as soon as it is closed.
 - **Taking secrets out of saved answers goes by shape** (known key formats, `password=...`, addresses with a login). A secret that looks like an ordinary word is saved as typed. The whole table of a join is your own data and is not searched.
 - **The sandbox is a hardened process, not a container or VM.**
 - **`SANDBOX_LOCAL_FAST_MODE` is a developer setting that turns off sandbox isolation**; the headings still say "sandbox" when it is on.
 - **Prompt injection is reduced, not solved**; a model that obeys injected text still cannot get past the validator or the sandbox.
-- **One backend process is assumed.** The daily AI calls, the request limits and the redos of a chart are counted in the database, for all processes together. Deleting stops running work in every process and empties their caches. The document index is in files that several processes can read. The progress of indexing and the breaker state are still per process, so run only one.
+- **Several backends run on one computer only.** They share the files in `AST 2.0/data` and the port. The caches and the state of the breaker are kept by each process for itself, and `/admin/stats` shows those of the process that answers.
+- **A backend that hangs is not replaced**, only one that stops. The other one goes on answering.
+- **Cancelling does not cut off an AI call that is already on its way.** The job stops before the next one, and the call that was made stays counted.
 - **A database administrator can still change history**: versions are fixed for the app and for the owner of the tables, but whoever administers PostgreSQL can drop the triggers.
 - **The second provider is a different model**; the eval gate measured the primary model only.
 - **Scanned PDFs** need OCR, which isn't implemented.

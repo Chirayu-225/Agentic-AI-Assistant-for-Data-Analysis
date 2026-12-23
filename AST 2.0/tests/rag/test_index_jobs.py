@@ -3,13 +3,14 @@ test_index_jobs.py - indexing runs as a background job with a stage and an elaps
 
   * starting returns at once; the status shows the stages in order, the passage count and the time; the result is the
     same as /rag/index gives, personal-data report and its audit record included
-  * another session, an unknown id and a lost job all get the same answer
+  * another user and an unknown id get the same answer
   * the same file asked for twice while it runs is one job; a failing job and the time limit end in a plain message
   * asking for the status fills neither the audit log nor the per-address limit
   * the page's own loop (lib/indexProgress.ts): progress, a hiccup, a lost connection, giving up, a changed file
 
 Run from the "AST 2.0" folder:   python -m tests.rag.test_index_jobs     (no model calls, no network)
 """
+import hashlib
 import json
 import os
 import shutil
@@ -50,6 +51,8 @@ async function play(answers, opts = {}) {
   return { result, seen, polls: n };
 }
 const run = (stage, extra) => ({ success: true, status: "running", stage, elapsed: 1, ...extra });
+const wait = (before, worker = true) => ({ success: true, status: "waiting", before, worker, elapsed: 1 });
+const html = (progress) => renderToStaticMarkup(React.createElement(View, { progress, elapsed: 3, onCancel: () => {} })).replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
 const done = { success: true, status: "done", stage: "checking", elapsed: 4, result: { success: true, doc_id: "d" } };
 (async () => process.stdout.write(JSON.stringify({
   normal: await play([run("reading"), run("embedding", { done: 64, total: 128 }), done]),
@@ -59,6 +62,15 @@ const done = { success: true, status: "done", stage: "checking", elapsed: 4, res
   interrupted: await play([run("reading"), { success: false, status: "interrupted", documentId: "d1", canIndexAgain: true, error: "Index it again." }]),
   refused: await play([], { start: { success: false, error: "gone" } }),
   endless: await play([run("embedding")]),
+  queued: await play([wait(2), wait(1), wait(0), run("reading"), done]),
+  noWorker: await play([wait(0, false)]),
+  workerBack: await play([...Array(20).fill(wait(0, false)), wait(0), ...Array(20).fill(wait(0, false)), run("saving"), done]),
+  longQueue: await play([...Array(500).fill(wait(2)), ...Array(500).fill(wait(1)), ...Array(170).fill(run("embedding")), done]),
+  stuck: await play([wait(3)]),
+  ready: await play([], { start: { success: true, jobId: "j", result: { success: true, doc_id: "d", reused: true } } }),
+  waitingView: html({ stage: "waiting", waiting: { before: 2, worker: true }, elapsed: 3 }),
+  nextView: html({ stage: "waiting", waiting: { before: 0, worker: true }, elapsed: 3 }),
+  noWorkerView: html({ stage: "waiting", waiting: { before: 0, worker: false }, elapsed: 3 }),
   moved: await play([run("reading")], { stopAfter: 2 }),
   view: renderToStaticMarkup(React.createElement(View, { progress: { stage: "embedding", done: 64, total: 128, elapsed: 3 }, elapsed: 3 })).replace(/<[^>]+>/g, " ").replace(/\s+/g, " "),
 })))();
@@ -74,9 +86,13 @@ def check(label, cond, detail=""):
 def main():
     import api
     from tests.support import signed
-    from rag import index_deadline, index_jobs, rag_engine as engine
+    from jobs import indexing
+    from rag import index_deadline, rag_engine as engine
     api.SERVICE_SECRET = "s3cret-for-tests"
-    signed.files(api, lambda url: TEXT if url == "local://x" else TEXT + url.encode())     # another address, another file
+    files = {"local://x": TEXT, "local://bad": TEXT + b"bad", "local://slow": TEXT + b"slow"}
+    files.update({"local://" + hashlib.sha256(b).hexdigest()[:32]: b for b in list(files.values())})    # as the worker asks for them
+    signed.files(api, files.get)
+    signed.worker()
     gate = threading.Event()
 
     class Model:
@@ -115,6 +131,8 @@ def main():
     st = wait_for(job, lambda s: s["status"] == "done")
     result = st.get("result") or {}
     check("the finished job carries the whole result", result.get("success") and result["chunk_count"] >= 3 and result["piiReport"]["totalFound"] == 3, str(result)[:300])
+    again = post("/rag/index/start", body).json()
+    check("started again, it is answered at once from its index", again["result"] == {**result, "reused": True}, again)
     direct = post("/rag/index", body).json()
     check("... the same one /rag/index gives", {k: v for k, v in direct.items() if k != "reused"} == result, str(direct)[:200])
     time.sleep(0.2)
@@ -127,20 +145,15 @@ def main():
     check("reading, splitting, embedding, saving, checking", list(dict.fromkeys(seen)) == ["reading", "splitting", "embedding", "saving", "checking"], seen)
 
     print("\n== when it goes wrong ==")
-    real, limit = api.index_document, index_deadline.INDEX_DEADLINE_S
-    api.index_document = lambda *a, **k: 1 / 0
+    real, limit = indexing.index_document, index_deadline.INDEX_DEADLINE_S
+    indexing.index_document = lambda *a, **k: 1 / 0
     st = wait_for(post("/rag/index/start", {"fileUrl": "local://bad", "filename": "bad.txt"}).json()["jobId"], lambda s: s["status"] == "done")
-    check("a failure is a plain message", st["result"]["success"] is False and st["result"]["error"].startswith("Something went wrong"), st)
-    api.index_document, index_deadline.INDEX_DEADLINE_S = (lambda *a, **k: time.sleep(3)), 0.3
-    st = wait_for(post("/rag/index/start", {"fileUrl": "local://slow", "filename": "slow.txt"}).json()["jobId"], lambda s: s["status"] == "done", 2)
+    check("a failure is a plain message", st["result"]["success"] is False and st["result"]["error"] == "This document could not be indexed. Please try again.", st)
+    indexing.index_document, index_deadline.INDEX_DEADLINE_S = (lambda *a, **k: time.sleep(3)), 0.3
+    st = wait_for(post("/rag/index/start", {"fileUrl": "local://slow", "filename": "slow.txt"}).json()["jobId"], lambda s: s["status"] == "done", 2.5)
     check("the time limit still ends it, with the same message", {k: v for k, v in (st.get("result") or {}).items() if k not in ("documentId", "canIndexAgain")}
           == {"success": False, "error": index_deadline.TOO_SLOW_MESSAGE} and st["result"]["canIndexAgain"] is True, st)
-    api.index_document, index_deadline.INDEX_DEADLINE_S = real, limit
-    index_jobs._clock = lambda: time.monotonic() + index_jobs.KEEP_SECONDS + 1
-    check("a new job has its own id, also when it clears away old ones", index_jobs.start("s9", "k", lambda on_stage: {"success": True}, job_id="its-own") == "its-own")
-    check("finished jobs are forgotten after a while: then the document's record answers, with the same result",
-          ask(job)["status"] == "done" and {k: v for k, v in ask(job)["result"].items() if k != "reused"} == result, ask(job))
-    index_jobs._clock = time.monotonic
+    indexing.index_document, index_deadline.INDEX_DEADLINE_S = real, limit
 
     print("\n== limits and records ==")
     log = signed.audit_entries()
@@ -167,7 +180,17 @@ def main():
             check("a job interrupted by a restart: its sentence, its document and a way to index it again", o["interrupted"]["result"]
                   == {"success": False, "error": "Index it again.", "documentId": "d1", "canIndexAgain": True}, o["interrupted"])
             check("a refused start shows its reason", o["refused"]["result"]["error"] == "gone" and o["refused"]["polls"] == 0, o["refused"])
-            check("it never waits for ever", o["endless"]["result"]["error"] == index_deadline.TOO_SLOW_MESSAGE and o["endless"]["polls"] == 180, o["endless"]["polls"])
+            check("it never waits for ever", o["endless"]["result"]["error"] == index_deadline.TOO_SLOW_MESSAGE and o["endless"]["polls"] == 181, o["endless"]["polls"])
+            check("in the queue, then running, then the result", o["queued"]["seen"] == ["waiting"] * 3 + ["reading"] and o["queued"]["result"]["success"], o["queued"])
+            check("no worker: it stops asking after 30 s, says so, and offers to look again", o["noWorker"]["polls"] == 31 and "is not running" in o["noWorker"]["result"]["error"]
+                  and "stays in the queue" in o["noWorker"]["result"]["error"] and o["noWorker"]["result"]["inQueue"] is True, o["noWorker"])
+            check("... unless one is started meanwhile", o["workerBack"]["result"]["success"] is True, o["workerBack"]["result"])
+            check("a long queue that moves is waited for: the 180 s begin when the job does", o["longQueue"]["result"]["success"] is True, (o["longQueue"]["result"], o["longQueue"]["polls"]))
+            check("a queue that does not move ends after 10 minutes", o["stuck"]["polls"] == 601 and o["stuck"]["result"]["inQueue"] is True, o["stuck"])
+            check("a document that is ready is not asked about at all", o["ready"]["polls"] == 0 and o["ready"]["result"]["reused"] is True, o["ready"])
+            check("the view in the queue: the place, that the page may be left, and Cancel", all(x in o["waitingView"] for x in ("2 jobs before yours", "You can leave this page", "Cancel")) and "Embedding" not in o["waitingView"]
+                  and "Yours is next" in o["nextView"], (o["waitingView"], o["nextView"]))
+            check("... and that no worker runs", "is not running" in o["noWorkerView"] and "next" not in o["noWorkerView"], o["noWorkerView"])
             check("choosing another file stops the asking", o["moved"]["result"] is None and o["moved"]["polls"] == 2, o["moved"])
             check("the view: stages, count and time", all(x in o["view"] for x in ("✓ Reading", "✓ Splitting", "● Embedding 64 of 128 passages", "○ Saving", "3 s")), o["view"])
 

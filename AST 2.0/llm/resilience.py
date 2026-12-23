@@ -140,6 +140,11 @@ _breakers: dict[str, CircuitBreaker] = {}
 _breakers_lock = threading.Lock()
 
 
+def providers(backup: bool) -> tuple[str, str]:
+    """How this process finds the two providers now: closed (fine), half_open or open. "none": there is no backup."""
+    return breaker("primary").state(), breaker("fallback").state() if backup else "none"
+
+
 def breaker(name: str) -> CircuitBreaker:
     with _breakers_lock:
         if name not in _breakers:

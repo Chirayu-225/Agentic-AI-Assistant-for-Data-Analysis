@@ -1,11 +1,13 @@
 "use client";
 
-import Link from "next/link";
+import { useWorkspace, WorkspaceLink } from "@/components/OpenWorkspace";
 import { useEffect, useState } from "react";
 import DeleteDialog, { DeleteButton } from "@/components/DeleteDialog";
 import { HISTORY_TABS, type HistoryTab } from "@/lib/historyTabs";
 import { plainError } from "@/lib/plainError";
 import type { HistoryListResponse, SavedItemRow } from "@/lib/pythonClient";
+import { ask } from "@/lib/ask";
+import { inWorkspace } from "@/lib/workspaceAddress";
 
 const when = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 
@@ -46,18 +48,19 @@ export function HistoryRows({ items, onDelete }: { items: SavedItemRow[]; onDele
             </p>
             <p className="font-mono text-[13px] text-muted mt-1 truncate" title={s.datasets.join(", ")}>
               {s.datasets.join(", ")}
+              {s.addedBy && ` · asked by ${s.addedBy}`}
             </p>
           </div>
           <p className="w-44">
             <StatusLabel item={s} />
           </p>
-          <Link
+          <WorkspaceLink
             href={`/history/${s.type}/${s.id}`}
             aria-label={`Open ${s.title}`}
             className="px-4 py-2 rounded-md border border-border bg-canvas text-accent font-mono text-sm hover:bg-border transition-colors"
           >
             Open
-          </Link>
+          </WorkspaceLink>
           {onDelete && <DeleteButton name={s.title} onClick={() => onDelete(s)} />}
         </li>
       ))}
@@ -83,6 +86,7 @@ export function NothingSaved({ tab, search }: { tab: HistoryTab; search: string 
 }
 
 export default function HistoryList({ firstTab, firstSearch }: { firstTab: HistoryTab; firstSearch: string }) {
+  const workspace = useWorkspace();
   const [tab, setTab] = useState<HistoryTab>(firstTab);
   const [typed, setTyped] = useState(firstSearch);
   const [page, setPage] = useState(1);
@@ -99,9 +103,9 @@ export default function HistoryList({ firstTab, firstSearch }: { firstTab: Histo
       async () => {
         // Going back from a saved answer returns to the same tab and search.
         const here = new URLSearchParams({ ...(tab === "all" ? {} : { kind: tab }), ...(search ? { search } : {}) }).toString();
-        window.history.replaceState(null, "", here ? `/history?${here}` : "/history");
+        window.history.replaceState(null, "", inWorkspace(workspace.id, "/history") + (here ? `?${here}` : ""));
         try {
-          const res = await fetch(`/api/history?${new URLSearchParams({ kind: tab, search, page: String(page) })}`, { cache: "no-store" });
+          const res = await ask(`/api/history?${new URLSearchParams({ kind: tab, search, page: String(page) })}`, { cache: "no-store" });
           const data = (await res.json()) as HistoryListResponse;
           if (stale) return;
           if (!res.ok || !data.success) throw new Error(data.error ?? "Your saved answers could not be listed. Please try again.");
@@ -117,7 +121,7 @@ export default function HistoryList({ firstTab, firstSearch }: { firstTab: Histo
       stale = true;
       clearTimeout(timer);
     };
-  }, [tab, typed, page, round]);
+  }, [tab, typed, page, round, workspace.id]);
 
   const items = shown?.data.items ?? [];
   const pages = shown?.data.pages ?? 1;
@@ -163,7 +167,7 @@ export default function HistoryList({ firstTab, firstSearch }: { firstTab: Histo
         </p>
       )}
       {!shown && !problem && <p className="font-mono text-base text-accent animate-pulse">▸ Loading your history...</p>}
-      {shown && (items.length > 0 ? <HistoryRows items={items} onDelete={setDeleting} /> : <NothingSaved tab={shown.tab} search={shown.search} />)}
+      {shown && (items.length > 0 ? <HistoryRows items={items} onDelete={workspace.mayChange ? setDeleting : undefined} /> : <NothingSaved tab={shown.tab} search={shown.search} />)}
       {pages > 1 && (
         <div className="flex items-center gap-4">
           <button type="button" className={step} disabled={page <= 1} onClick={() => setPage(page - 1)}>

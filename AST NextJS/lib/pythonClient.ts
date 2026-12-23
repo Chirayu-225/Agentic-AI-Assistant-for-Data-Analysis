@@ -10,10 +10,13 @@
  *                          could call the service directly
  */
 
+import type { ServiceChange, ServicePart } from "@/lib/service";
+import type { PrivacyAnswer, PrivacyChoices, PrivacyStep } from "@/lib/privacy";
 import { NextResponse } from "next/server";
 import { fetchAs, type SignedIn } from "@/lib/auth/backend";
 import { DATABASE_DOWN, SIGNED_OUT, tooManyRequests } from "@/lib/auth/messages";
-import type { Deletion, DeletionKind } from "@/lib/deletion";
+import type { Deletion, DeletionKind, TeamChoices, TeamToSettle } from "@/lib/deletion";
+import type { TeamDeletion, MyWorkspaces, OpenWorkspace, TeamAnswer, TeamChange } from "@/lib/teams";
 
 if (!process.env.PYTHON_SERVICE_URL || !process.env.PYTHON_SERVICE_SECRET) {
   // Fails loudly at import time in dev rather than silently 500ing later.
@@ -30,12 +33,10 @@ if (!process.env.PYTHON_SERVICE_URL || !process.env.PYTHON_SERVICE_SECRET) {
 const FETCH_TIMEOUT_MS = 35_000;
 
 // Every route that calls a language model gets a little more time than the Python service's own request
-// budget for it (REQUEST_DEADLINE_S 120 s, CLEANING_AGENT_DEADLINE_S 180 s, AUTO_ANALYZE_DEADLINE_S 300 s),
+// budget for it (REQUEST_DEADLINE_S 120 s),
 // so the backend gives up first and the user sees its plain message instead of a generic client abort.
-// Keep these about 10 s above the backend numbers if those are changed.
+// Keep it about 10 s above the backend's number if that is changed. Auto-Analyze and the Data Quality Agent take longer; no request waits for them (lib/jobProgress.ts).
 const MODEL_TIMEOUT_MS = 130_000;
-const CLEAN_AGENT_MODEL_TIMEOUT_MS = 190_000;
-const AUTO_ANALYZE_MODEL_TIMEOUT_MS = 310_000;
 
 /** What became of saving an answer: where it is in the history, or a sentence for the user when it is not (fully) there. */
 export interface SavedMark {
@@ -104,12 +105,15 @@ export interface RagIndexResponse {
 export interface IndexStart {
   success: boolean;
   jobId?: string;
+  result?: RagIndexResponse; // it was indexed before, so there is nothing to wait for
   error?: string;
 }
 
-/** One answer about an indexing job (rag/index_jobs.py). */
+/** One answer about an indexing job (storage/job_queue.py). */
 export interface IndexJobStatus {
-  status?: "running" | "done" | "lost" | "interrupted"; // interrupted: the backend stopped while it ran
+  status?: "waiting" | "running" | "done" | "lost" | "interrupted"; // interrupted: stopped twice while it ran, or cancelled
+  before?: number; // waiting: how many jobs come first
+  worker?: boolean; // waiting: whether anything is working on the queue
   documentId?: string;
   canIndexAgain?: boolean;
   stage?: string;
@@ -306,9 +310,9 @@ export class RateLimitedError extends Error {
   }
 }
 
-/** The session ended, or saved data went away, between asking who is calling and the call itself. */
+/** The session ended, saved data went away, or the person may not do this in the open workspace. */
 export class NotAnsweredError extends Error {
-  constructor(message: string, readonly status: 401 | 503) {
+  constructor(message: string, readonly status: 401 | 403 | 404 | 503) {
     super(message);
     this.name = "NotAnsweredError";
   }
@@ -317,10 +321,12 @@ export class NotAnsweredError extends Error {
 /** Throws the error that fits a refusal every route of the service can give; does nothing for any other response. */
 async function throwIfRefused(res: Response): Promise<void> {
   if (res.status === 429) throw new RateLimitedError(Number(res.headers.get("Retry-After")) || 30);
-  if (res.status !== 401 && res.status !== 503) return;
+  if (![401, 403, 404, 503].includes(res.status)) return;
   const { detail } = (await res.clone().json().catch(() => ({}))) as { detail?: string };
   if (res.status === 401 && detail === SIGNED_OUT) throw new NotAnsweredError(SIGNED_OUT, 401);
   if (res.status === 503 && detail === DATABASE_DOWN) throw new NotAnsweredError(DATABASE_DOWN, 503);
+  // Which workspace it is and what this person may do there: the backend's own sentence (api.py, _workspace and _changes).
+  if ((res.status === 403 || (res.status === 404 && detail !== "Not Found")) && detail) throw new NotAnsweredError(detail, res.status);
 }
 
 /** Shown when a request reaches this app without what it needs: only a stale page or a hand-made request does that. */
@@ -447,6 +453,10 @@ export function startIndexing(who: SignedIn, req: RagIndexRequest): Promise<Inde
 
 export function indexStatus(who: SignedIn, req: { jobId: string }): Promise<IndexJobStatus> {
   return callPythonService<IndexJobStatus>(who, "/rag/index/status", req);
+}
+
+export function cancelIndexing(who: SignedIn, req: { jobId: string }): Promise<{ success: boolean; cancelled?: boolean; error?: string }> {
+  return callPythonService(who, "/rag/index/cancel", req);
 }
 
 export function scanPii(who: SignedIn, req: PiiScanRequest): Promise<PiiScanResponse> {
@@ -723,35 +733,51 @@ export function removeDuplicates(who: SignedIn, req: { fileUrl: string; filename
   return callPythonService<RemoveDuplicatesResponse>(who, "/clean/duplicates", req, FILE_READ_TIMEOUT_MS);
 }
 
-// LIVE BUG: a 5-sheet, 18MB workbook (hotel_revenue_historical_full-2.xlsx,
-// the same file that filed the /profile timeout above) took 46253ms here
-// and got aborted at the old 45s ceiling — "Cleaning agent service
-// unavailable: The operation was aborted due to timeout", again our own
-// client-side abort, not a Python crash (backend log showed the request
-// reached the LLM stage and printed "[cleaning-agent] 0 defects
-// diagnosed" — it was still running, just past our deadline).
-//
-// WHY THIS ROUTE IS SLOWER THAN /profile'S FILE_READ_TIMEOUT_MS ALONE:
-// cleaning_agent.py's run_cleaning_agent() does NOT share session_cache
-// (that cache only covers /analyze) and does NOT reuse the /profile or
-// /clean call the user already made — it calls read_tabular_file() on
-// its own, fresh, every time. So this endpoint pays that same ~24s
-// large-sheet parse cost (see file_reader.py's _pick_best_excel_sheet
-// docstring) EVERY time it's invoked, THEN does rule_based_clean(),
-// THEN one LLM call to diagnose defects, and — only if defects are
-// found — a SECOND LLM call to generate a fix plus a sandboxed exec
-// (run_sandboxed(..., timeout_seconds=20)) on top of that. 45s was sized
-// as if this were one LLM call over a small in-memory frame; it doesn't
-// have room for a real file parse plus up to two LLM calls plus a
-// sandbox exec, stacked sequentially. 120s covers the worst realistic
-// case (large-sheet parse + diagnose call + fix call + a full 20s
-// sandbox timeout) with headroom, same order of magnitude as this app's
-// other worst-case budget (FETCH_TIMEOUT_SECONDS on the Python side is
-// already 120s for exactly this class of large-file cost).
-const CLEAN_AGENT_TIMEOUT_MS = CLEAN_AGENT_MODEL_TIMEOUT_MS;
+/** Auto-Analyze and the Data Quality Agent are done by the worker: starting one returns its id at once, and the page asks how it goes. */
+export type LongJobKind = "auto_analyze" | "clean_agent";
 
-export function runCleaningAgent(who: SignedIn, req: CleanAgentRequest): Promise<CleanAgentResponse> {
-  return callPythonService<CleanAgentResponse>(who, "/clean/agent", req, CLEAN_AGENT_TIMEOUT_MS);
+export interface JobStart {
+  success: boolean;
+  jobId?: string;
+  error?: string;
+}
+
+export interface JobStatus {
+  success: boolean;
+  jobId?: string;
+  kind?: LongJobKind;
+  status?: "waiting" | "running" | "done" | "interrupted" | "lost";
+  stage?: string;
+  aiCalls?: number; // asked so far
+  elapsed?: number;
+  before?: number; // waiting: jobs that come first
+  worker?: boolean; // waiting: false when no worker runs
+  cancelled?: boolean;
+  canRunAgain?: boolean;
+  result?: unknown; // what the kind answers: AutoAnalyzeResponse or CleanAgentResponse
+  changed?: boolean; // the data has changed since
+  endedAt?: string | null;
+  error?: string;
+}
+
+export function startCleaningAgent(who: SignedIn, req: CleanAgentRequest): Promise<JobStart> {
+  return callPythonService<JobStart>(who, "/clean/agent/start", req);
+}
+
+export function startAutoAnalyze(who: SignedIn, req: AutoAnalyzeRequest): Promise<JobStart> {
+  return callPythonService<JobStart>(who, "/auto-analyze/start", req);
+}
+
+export function jobStatus(who: SignedIn, req: { jobId: string }): Promise<JobStatus> {
+  return callPythonService<JobStatus>(who, "/jobs/status", req);
+}
+
+export function cancelJob(who: SignedIn, req: { jobId: string }): Promise<{ success: boolean; cancelled?: boolean; error?: string }> {
+  return callPythonService(who, "/jobs/cancel", req);
+}
+
+export function latestJobs(who: SignedIn, req: AutoAnalyzeRequest): Promise<{ success: boolean; jobs?: Partial<Record<LongJobKind, JobStatus>>; error?: string }> {
+  return callPythonService(who, "/jobs/latest", req);
 }
 
 export interface AutoAnalyzeRequest {
@@ -813,19 +839,11 @@ export interface AutoAnalyzeResponse {
   droppedUnverified?: number;
   charts?: AutoAnalyzeChart[];
   chartsError?: string | null;
+  redosUsed?: Record<number, number>; // of a report that was opened again
+  followUps?: FollowUpQaPair[];
   timedOut?: boolean; // the request ran out of time part-way: what finished is returned, chartsError says how far it got
   error?: string;
   llmFallbackUsed?: boolean;
-}
-
-// Costs the most of any endpoint here: 1 LLM call for insights, 1 for the
-// chart plan, then up to 3 more LLM calls + sandboxed execs (one per
-// chart), all sequential. Give it more room than the cleaning agent's
-// single LLM call + single sandbox exec.
-const AUTO_ANALYZE_TIMEOUT_MS = AUTO_ANALYZE_MODEL_TIMEOUT_MS;
-
-export function runAutoAnalyze(who: SignedIn, req: AutoAnalyzeRequest): Promise<AutoAnalyzeResponse> {
-  return callPythonService<AutoAnalyzeResponse>(who, "/auto-analyze", req, AUTO_ANALYZE_TIMEOUT_MS);
 }
 
 export interface FollowUpQaPair {
@@ -982,6 +1000,7 @@ export function runMultiTableQuery(who: SignedIn, req: MultiTableQueryRequest): 
 // ── My datasets (storage/datasets.py) ────────────────────────────────────────
 export interface StoredDataset {
   id: string;
+  addedBy?: string; // in a team: the address of a member, or "a former member"
   name: string;
   source: "upload" | "drive" | "mysql" | "postgres" | "document_table" | "join";
   bytes: number;
@@ -1047,6 +1066,7 @@ export function openDataset(who: SignedIn, id: string): Promise<OpenDatasetRespo
 // ── Documents (storage/documents.py) ─────────────────────────────────────────
 export interface StoredDocument {
   id: string;
+  addedBy?: string; // in a team
   name: string;
   fileType: string;
   status: "indexing" | "ready" | "failed" | "interrupted";
@@ -1087,6 +1107,7 @@ export function openDocument(who: SignedIn, id: string): Promise<OpenDocumentRes
 // ── History (storage/saved.py) ───────────────────────────────────────────────
 export interface SavedItemRow {
   id: string;
+  addedBy?: string; // in a team: who asked
   type: "answer" | "result"; // which address opens it: /history or /results
   kind: "question" | "follow_up" | "auto_analyze" | "join" | "document_question" | "document_insights";
   title: string;
@@ -1179,6 +1200,15 @@ export async function listActivity(who: SignedIn, query: string): Promise<Activi
   return (await send(who, "GET", `/my-activity?${query}`, null, FETCH_TIMEOUT_MS)).json();
 }
 
+/** The administrator's figures: ServiceNow, ServicePeople or ServiceJobs (lib/service.ts). */
+export async function getServicePart(who: SignedIn, part: ServicePart, query: string): Promise<{ success: boolean; error?: string }> {
+  return (await send(who, "GET", `/admin/${part}${query && `?${query}`}`, null, FILE_READ_TIMEOUT_MS)).json();
+}
+
+export async function changePerson(who: SignedIn, { change, ...body }: ServiceChange): Promise<{ success: boolean; error?: string }> {
+  return callPythonService(who, `/admin/${change}`, body);
+}
+
 export async function getAnswer(who: SignedIn, id: string): Promise<SavedItemResponse> {
   return (await send(who, "GET", `/history/${idOrNone(id)}`, null, FETCH_TIMEOUT_MS)).json();
 }
@@ -1200,6 +1230,8 @@ export async function deleteItem(who: SignedIn, kind: DeletionKind, id: string):
 export interface AccountDeletionResponse {
   success: boolean;
   goes?: string[]; // what is removed, with counts
+  stays?: string[];
+  teams?: TeamToSettle[];
   finished?: boolean; // false: some files are still in use and are removed later
   message?: string; // from this app, once it is done: a key of lib/auth/messages.ts
   error?: string;
@@ -1209,8 +1241,30 @@ export async function getAccountDeletion(who: SignedIn): Promise<AccountDeletion
   return (await send(who, "GET", "/me/deletion", null, FETCH_TIMEOUT_MS)).json();
 }
 
-export function deleteAccount(who: SignedIn, confirm: string): Promise<AccountDeletionResponse> {
-  return callPythonService<AccountDeletionResponse>(who, "/me/delete", { confirm }, FILE_READ_TIMEOUT_MS);
+export function deleteAccount(who: SignedIn, confirm: string, teams: TeamChoices): Promise<AccountDeletionResponse> {
+  return callPythonService<AccountDeletionResponse>(who, "/me/delete", { confirm, teams }, FILE_READ_TIMEOUT_MS);
+}
+
+export async function getTeamDeletion(who: SignedIn): Promise<TeamDeletion> {
+  return (await send(who, "GET", "/workspace/deletion", null, FETCH_TIMEOUT_MS)).json();
+}
+
+export function deleteTeam(who: SignedIn, name: string): Promise<TeamDeletion> {
+  return callPythonService<TeamDeletion>(who, "/workspace/delete", { name }, FILE_READ_TIMEOUT_MS);
+}
+
+// ── What goes to the AI (lib/privacy.ts) ─────────────────────────────────────
+
+export async function getPrivacy(who: SignedIn): Promise<PrivacyAnswer> {
+  return (await send(who, "GET", "/privacy", null, FETCH_TIMEOUT_MS)).json();
+}
+
+export function changePrivacy(who: SignedIn, choices: PrivacyChoices): Promise<{ success: boolean; error?: string }> {
+  return callPythonService(who, "/privacy", choices);
+}
+
+export function privacyStep(who: SignedIn, step: PrivacyStep, about: object): Promise<{ success: boolean; error?: string }> {
+  return callPythonService(who, `/privacy/${step}`, about, FILE_READ_TIMEOUT_MS);
 }
 
 // ── Data connectors (Join SQL Analysis: Google Drive / MySQL) ────────────────
@@ -1272,4 +1326,25 @@ export interface PostgresImportRequest extends MySqlImportRequest {
 
 export function importFromPostgres(who: SignedIn, req: PostgresImportRequest): Promise<ConnectorImportResponse> {
   return callPythonService<ConnectorImportResponse>(who, "/connect/postgres", req, CONNECTOR_TIMEOUT_MS);
+}
+
+// ── Workspaces and teams (auth/workspaces.py) ───────────────────────────────
+export async function myWorkspaces(who: SignedIn): Promise<MyWorkspaces> {
+  return (await send(who, "GET", "/workspaces", null, FETCH_TIMEOUT_MS)).json();
+}
+
+export async function getWorkspace(who: SignedIn): Promise<OpenWorkspace> {
+  return (await send(who, "GET", "/workspace", null, FETCH_TIMEOUT_MS)).json();
+}
+
+export function createTeam(who: SignedIn, name: string): Promise<TeamAnswer> {
+  return callPythonService<TeamAnswer>(who, "/workspaces", { name });
+}
+
+export function changeTeam(who: SignedIn, change: TeamChange, given: Record<string, string>): Promise<TeamAnswer> {
+  return callPythonService<TeamAnswer>(who, `/workspace/${change}`, given);
+}
+
+export function answerInvitation(who: SignedIn, id: string, accept: boolean): Promise<TeamAnswer> {
+  return callPythonService<TeamAnswer>(who, "/invitations/answer", { id, accept });
 }

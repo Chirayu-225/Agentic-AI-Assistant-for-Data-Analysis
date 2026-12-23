@@ -35,8 +35,8 @@ def main():
     check("a folder that only starts with the same letters is not", not tests.is_protected(os.path.join(ROOT, "logs_of_a_test")))
 
     names = ["AUDIT_LOG_PATH", "LLM_USAGE_PATH", "AST_DATA_DIR"]
-    out = run("import os, tempfile\nfrom rag import index_files\nfrom audit import audit_log\nfrom llm import llm_provider\n"
-              f"paths = [os.environ[n] for n in {names!r}] + [index_files.index_dir('0' * 32), audit_log.log_path(), llm_provider._usage_path]\n"
+    out = run("import os, tempfile\nfrom rag import index_files\nfrom storage.space import personal\nfrom audit import audit_log\nfrom llm import llm_provider\n"
+              f"paths = [os.environ[n] for n in {names!r}] + [index_files.index_dir(personal('00000000-0000-0000-0000-000000000001')), audit_log.log_path(), llm_provider._usage_path]\n"
               "print(all(p.startswith(tests.STATE) and p.startswith(tests.REAL_TEMP) for p in paths))",
               AUDIT_LOG_PATH=os.path.join(ROOT, "logs", "audit.jsonl"), AST_DATA_DIR=os.path.join(ROOT, "data"))
     check("every path points into the test's own temporary folder, even when the shell names the real one",
@@ -67,8 +67,9 @@ def main():
 
     rc, text = run("import os\nimport api\nfrom storage import database\n"
                    "print([n for n in ('DATABASE_URL', 'AST_DATABASE_URL', 'GROQ_API_KEY', 'GEMINI_API_KEY') if n in os.environ], "
-                   "database.configured())", AST_DATABASE_URL="postgresql://someone@127.0.0.1:9/real")
-    check("the .env file is not read, and a database named in the shell is dropped",
+                   "database.configured())", AST_DATABASE_URL="postgresql://someone@127.0.0.1:9/real",
+                   GROQ_API_KEY="planted", GEMINI_API_KEY="planted")
+    check("the .env file is not read, and a database or a key of an AI provider in the shell is dropped",
           rc == 0 and text.strip().splitlines()[-1] == "[] False", text[-300:])
 
     rc, text = run("print('fine')")

@@ -211,14 +211,14 @@ def size(n: int) -> str:
 
 def _indexes_in_use() -> list[str]:
     """What the data folder has of document indexes, in words. Only looked at."""
-    base, out = os.path.join(local_store.data_dir(), "users"), []
+    out = []
     for name, what, why in (("index", "document indexes", "in use: the app removes them with their document or account"),
                             ("chroma", "old document indexes not copied yet", "start the app: it copies them and then removes the folder")):
-        folders = [os.path.join(base, user, name) for user in local_store.users_on_disk()]
+        folders = [os.path.join(local_store.user_dir(place), name) for place in local_store.places_on_disk()]
         folders = [f for f in folders if os.path.isdir(f) and not _is_link(f)]
         files = [os.path.join(at, f) for folder in folders for at, _, names in os.walk(folder) for f in names]
         if folders:
-            out.append(f"  {what} of {len(folders)} account(s): {len(files)} file(s), {size(sum(map(os.path.getsize, files)))}\n      KEPT, {why}")
+            out.append(f"  {what} of {len(folders)} workspace(s): {len(files)} file(s), {size(sum(map(os.path.getsize, files)))}\n      KEPT, {why}")
     return out
 
 

@@ -1,5 +1,6 @@
 /**
- * app/api/auto-analyze/route.ts — triggers the proactive dataset
+ * app/api/auto-analyze/route.ts — puts Auto-Analyze into the queue and returns the job's id at once
+ * (app/api/jobs/status tells how it goes). It is the proactive dataset
  * intelligence pipeline: up to 5 ranked business insights (each with a
  * concrete action) plus up to 3 charts chosen specifically to make those
  * insights visible at a glance. Explicitly separate from any automatic
@@ -10,7 +11,7 @@
 
 import { NextRequest, NextResponse } from "next/server";
 import { requireUser } from "@/lib/auth/session";
-import { runAutoAnalyze, upstreamErrorResponse, INCOMPLETE_REQUEST } from "@/lib/pythonClient";
+import { startAutoAnalyze, upstreamErrorResponse, INCOMPLETE_REQUEST } from "@/lib/pythonClient";
 
 export async function POST(request: NextRequest) {
   const who = await requireUser();
@@ -35,7 +36,7 @@ export async function POST(request: NextRequest) {
   }
 
   try {
-    const result = await runAutoAnalyze(who, { fileUrl, filename });
+    const result = await startAutoAnalyze(who, { fileUrl, filename });
     return NextResponse.json(result);
   } catch (err) {
     return upstreamErrorResponse(err, "Auto-analyze service unavailable");

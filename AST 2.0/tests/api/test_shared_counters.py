@@ -21,7 +21,11 @@ import time
 import types
 from concurrent.futures import ThreadPoolExecutor
 
+from tests.support.fake_ai import declared
 from tests.support import signed, signing
+
+from security import sending  # noqa: E402
+from storage.space import Person  # noqa: E402
 
 FAIL = []
 H = {"x-service-secret": signing.SERVICE_SECRET}
@@ -50,14 +54,16 @@ def child(user: str, dataset: str, report: str, folder: str):
     from llm import resilience
     from security import rate_limiter
     from storage import owner, saved
+    from storage.space import personal
+    user = personal(user)
     os.environ["LLM_DAILY_CALL_LIMIT"] = "50"
     made = []
     lp._call_groq = lambda prompt, *a, **k: made.append(1) or "ok"
 
     def ask(i):
-        with owner.acting_for(user):
+        with owner.acting_for(user), sending.rules(sending.Rules()):
             try:
-                return lp._call(f"q{i}", 0.1, "m")
+                return lp._call(declared(f"q{i}"), 0.1, "m")
             except lp.DailyLimitReached as e:
                 return str(e)
 
@@ -82,6 +88,14 @@ def child(user: str, dataset: str, report: str, folder: str):
                                   "allowed": allowed.count(True), "redone": [n for n in redone if n is not None and n <= 2]}))
 
 
+def usage_refused(usage, who, day) -> bool:
+    try:
+        usage.take(Person(str(who)), day, 50)
+        return False
+    except usage.AllUsed:
+        return True
+
+
 def main():
     db = signed.database()
     api, lp = load()
@@ -102,7 +116,7 @@ def main():
     print("== two processes at the same moment ==")
     up = asha.post("/upload", content=b"region,amount\nnorth,1\nsouth,2\n", headers={**H, "x-filename": "o.csv"}).json()
     asha.post("/profile", json={"fileUrl": up["url"], "filename": "o.csv"}, headers=H)
-    dataset = str(count("SELECT id FROM datasets WHERE user_id = %s", asha.user_id))
+    dataset = str(count("SELECT id FROM datasets WHERE workspace_id = %s", asha.user_id))
     report = saved.uuid.uuid4()
     source = saved.Source(saved.uuid.UUID(dataset), None)
     saved.save_result(asha.user_id, report, saved.REPORT, "r", json.dumps({"success": True, "insights": [], "charts": [CHART], "followUps": []}), [source])
@@ -139,7 +153,7 @@ def main():
 
             def take(who):
                 try:
-                    return usage.take(who, lp._today(), 50)
+                    return usage.take(Person(str(who)), lp._today(), 50)
                 except usage.AllUsed:
                     return "all used"
             waiting = [pool.submit(take, who) for who in six]
@@ -149,6 +163,31 @@ def main():
         got = [w.result() for w in waiting]
     check("six people want the last of 50 at the same moment: one gets it", got.count(None) == 1 and got.count("all used") == 5 and calls() == 50, (got, calls()))
     check("... and the other five are not charged for it", count("SELECT coalesce(sum(calls), 0) FROM usage_daily") == 1)
+
+    print("\n== the first calls of a day ==")
+    clean()
+
+    class Between:
+        """The connection of a call that looks for today's row, while another process makes that row right after the look."""
+        def __init__(self, conn):
+            self.conn, self.looks = conn, 0
+
+        def execute(self, sql, *a):
+            done = self.conn.execute(sql, *a)
+            self.looks += sql.startswith("UPDATE usage_all")
+            if sql.startswith("UPDATE usage_all") and self.looks == 1:
+                root.execute("INSERT INTO usage_all (day, calls) VALUES (%s, 1)", (lp._today(),))
+            return done
+    try:
+        with database.transaction(asha.user_id) as c:
+            usage._take_for_all(Between(c), lp._today(), 50, dict)
+        took = True
+    except usage.AllUsed:
+        took = False
+    check("another process counts the first call of the day in between: this one counts too, and is not told that all are used", took and calls() == 2, (took, calls()))
+    clean()
+    signed.calls_so_far(50)
+    check("... and on a day that is really used up it is", usage_refused(usage, asha.user_id, lp._today()) and calls() == 50, calls())
 
     print("\n== redoing a chart of a saved report ==")
     from analysis import auto_analyze_service as aa
@@ -180,9 +219,9 @@ def main():
     lp._call_groq = lambda prompt, *a, **k: made.append(1) or "ok"
 
     def ask():
-        with owner.acting_for(asha.user_id):
+        with owner.acting_for(asha.user_id), sending.rules(sending.Rules()):
             try:
-                return lp._call("q", 0.1, "m")
+                return lp._call(declared("q"), 0.1, "m")
             except (lp.DailyLimitReached, lp.CannotCount) as e:
                 return str(e)
     clean()

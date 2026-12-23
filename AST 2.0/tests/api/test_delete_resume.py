@@ -2,7 +2,7 @@
 test_delete_resume.py - a deletion that was stopped at any point is finished by the next start.
 
 Other processes play the backend: each ends itself at another point of a deletion, as if it was killed, and one more plays the
-next start. Five points for an account, five for a document (two of them while its
+next start. Five points for an account and for a team, five for a document (two of them while its
 index is still in an old folder), one for a dataset.
   * what was being deleted is gone from every file and table, and the other document still answers without being indexed again
   * the user next door: not one row or file is different
@@ -24,7 +24,8 @@ FAIL = one.FAIL
 check, send, everywhere = one.check, one.send, one.everywhere
 STOPPED = 9
 # where a process ends itself: (what is deleted, stage)
-STAGES = [("account", s) for s in ("marked", "work stopped", "rows deleted", "half of the folder removed", "folder removed")] \
+WHOLE = ("marked", "work stopped", "rows deleted", "half of the folder removed", "folder removed")
+STAGES = [("account", s) for s in WHOLE] + [("team", s) for s in WHOLE] \
     + [("document", s) for s in ("rows deleted", "half of the index removed", "index removed", "rows deleted, old index folder", "others copied, old index folder")] + [("dataset", "rows deleted")]
 
 
@@ -50,11 +51,11 @@ def stop_at(stage: str) -> None:
         remove(document, owner)
         end()
     where, name, instead = {
-        "account: marked": (erase, "_stop_work", end), "account: work stopped": (erase, "_erase_account", end), "account: rows deleted": (erase, "_remove_folder", end),
+        "account: marked": (erase, "_stop_work", end), "account: work stopped": (erase, "_erase_rows", end), "account: rows deleted": (erase, "_remove_folder", end),
         "account: half of the folder removed": (erase, "_remove_tree", half_removed), "account: folder removed": (erase, "_cross_off", end),
         "document: rows deleted": (erase, "_remove", end), "document: half of the index removed": (index_files, "remove_document", half_of_it),
         "document: index removed": (index_files, "remove_document", all_of_it), "document: rows deleted, old index folder": (old_chroma, "without_deleted", end),
-        "document: others copied, old index folder": (old_chroma, "_remove", end), "dataset: rows deleted": (erase, "_remove", end)}[stage]
+        "document: others copied, old index folder": (old_chroma, "_remove", end), "dataset: rows deleted": (erase, "_remove", end)}[stage.replace("team:", "account:")]
     setattr(where, name, instead)
 
 
@@ -64,6 +65,8 @@ def stopped(given: dict) -> None:
     stop_at(given["stage"])
     if given["what"] == "account":
         send(who, "/me/delete", {"confirm": "DELETE"})
+    elif given["what"] == "team":
+        send(who.within(given["team"]), "/workspace/delete", {"name": "Stopped"})
     else:
         send(who, f"/{given['what']}s/{given[given['what']]}", method="DELETE")
     os._exit(0)                                     # it was not stopped
@@ -76,7 +79,7 @@ def next_start(given: dict) -> None:
 
     def left() -> tuple:
         with database.transaction() as c:
-            return c.execute("SELECT (SELECT count(*) FROM erasures), (SELECT count(*) FROM users WHERE erasing)").fetchone()
+            return c.execute("SELECT (SELECT count(*) FROM erasures), (SELECT count(*) FROM users WHERE erasing) + (SELECT count(*) FROM ast_teams_being_erased())").fetchone()
     out["left before"] = left()
     first = signed.SignedClient(api.app, tuple(given["users"]["dataset: rows deleted"]["who"]))
     with first:
@@ -88,6 +91,8 @@ def next_start(given: dict) -> None:
             who = signed.SignedClient(api.app, tuple(user["who"]))
             if stage.startswith("account"):
                 out[stage] = who.get("/me", headers=one.H).status_code
+            elif stage.startswith("team"):
+                out[stage] = who.within(user["team"]).get("/datasets", headers=one.H).status_code
             else:
                 embedded = one.docs.calls["embedded"]
                 out[stage] = {"documents": [d["name"] for d in send(who, "/documents").json()["documents"]], "datasets": [d["name"] for d in send(who, "/datasets").json()["datasets"]],
@@ -119,7 +124,9 @@ def main():
     print("== stopped halfway ==")
     users = {}
     for n, (what, stage) in enumerate(STAGES):
-        users[f"{what}: {stage}"] = fill(asha.another(f"stop{n}"), f"MARKSTOP{n}x", answers=False)
+        who = asha.another(f"stop{n}")
+        team = signed.team("Stopped", **{f"stop{n}": "owner", "ben": "editor"}) if what == "team" else ""
+        users[f"{what}: {stage}"] = {**fill(who.within(team), f"MARKSTOP{n}x", answers=False), "team": team}
         if "old index folder" in stage:
             old_index.make_old(db, users[f"{what}: {stage}"]["who"][0])
     assert audit_store.verify()["ok"]
@@ -136,12 +143,15 @@ def main():
     with open(out, encoding="utf-8") as f:
         after = json.load(f)
     os.remove(out)
-    check("the next start found unfinished deletions and finished them all", after["left before"][0] >= 9 and after["left before"][1] == 2 and after["left after"] == [0, 0], (after["left before"], after["left after"]))
+    check("the next start found unfinished deletions and finished them all", after["left before"][0] >= 12 and after["left before"][1] == 4 and after["left after"] == [0, 0], (after["left before"], after["left after"]))
     for stage, user in users.items():
-        left = everywhere(db, user["mark"] + ("" if stage.startswith("account") else "DOC" if stage.startswith("document") else " sales"))
+        left = everywhere(db, user["mark"] + ("" if stage.startswith(("account", "team")) else "DOC" if stage.startswith("document") else " sales"))
         home = local_store.user_dir(user["who"][0])
         if stage.startswith("account"):
             check(f"{stage}: the account, its folder and its text are gone", after[stage] == 401 and not os.path.exists(home) and left == [] and not rows("SELECT 1 FROM users WHERE id = %s", user["who"][0]), (after[stage], left))
+        elif stage.startswith("team"):
+            check(f"{stage}: the team, its folder and its text are gone, its owner is still there", after[stage] == 404 and left == [] and everywhere(db, user["team"]) in ([], ["table audit_entries"])
+                  and not rows("SELECT 1 FROM workspaces WHERE id = %s", user["team"]) and len(rows("SELECT 1 FROM users WHERE id = %s", user["who"][0])) == 1, (after[stage], left, everywhere(db, user["team"])))
         elif stage.startswith("document"):
             got = after[stage]
             check(f"{stage}: its text is gone, and the other document still answers without being indexed again", got["documents"] == ["keep.txt"] and got["answer"].get("success") and "gardens" in str(got["answer"].get("sources"))

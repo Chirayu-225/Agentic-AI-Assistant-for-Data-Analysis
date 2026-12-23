@@ -5,6 +5,8 @@
 export const SIGNED_OUT = "You have been signed out. Sign in to continue.";
 export const DATABASE_DOWN = "Saved data cannot be reached right now. Check that PostgreSQL is running, then reload.";
 export const SERVICE_DOWN = "The analysis service cannot be reached right now. Check that it is running, then reload.";
+export const NO_SUCH_WORKSPACE = "This workspace is not available. You may have been removed from it, or it was deleted.";
+export const ACCOUNT_PAUSED = "This account was paused by an administrator. Nothing was deleted. Ask them to resume it.";
 export const NOT_SET_UP = "Sign-in is not set up on this server yet.";
 export const tooManyRequests = (seconds: number) => `Too many requests. Please wait ${seconds}s and try again.`;
 const FAILED = "Sign-in did not work. Nothing was changed. Please try again.";
@@ -14,6 +16,7 @@ const PLAIN: Record<string, string> = {
   database: DATABASE_DOWN,
   service: SERVICE_DOWN,
   "not-set-up": NOT_SET_UP,
+  paused: ACCOUNT_PAUSED,
   cancelled: "Sign-in was cancelled. Nothing was changed.",
   "signed-out": "You have signed out.",
   "signed-out-here":

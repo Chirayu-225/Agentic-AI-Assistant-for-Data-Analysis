@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { plainError } from "@/lib/plainError";
 import type { ActivityItem, ActivityResponse } from "@/lib/pythonClient";
+import { ask } from "@/lib/ask";
 
 const when = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
 
@@ -51,7 +52,7 @@ export default function ActivityList() {
     const timer = setTimeout(
       async () => {
         try {
-          const res = await fetch(`/api/my-activity?${new URLSearchParams({ search, page: String(page) })}`, { cache: "no-store" });
+          const res = await ask(`/api/my-activity?${new URLSearchParams({ search, page: String(page) })}`, { cache: "no-store" });
           const data = (await res.json()) as ActivityResponse;
           if (stale) return;
           if (!res.ok || !data.success) throw new Error(data.error ?? "Your activity could not be listed. Please try again.");

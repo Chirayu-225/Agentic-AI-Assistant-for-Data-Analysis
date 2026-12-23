@@ -127,8 +127,8 @@ def folders():
         code, out, asked = command([], backend, temp)
         check("the list changes nothing and asks nothing", code == 0 and not asked and snapshot(tmp) == before, out)
         check("it gives counts and sizes", "2 file(s), 10 bytes" in out and "2 other item(s)" in out and "already gone" not in out, out)
-        check("the indexes in the data folder are counted as kept, the new files and the old folders", "document indexes of 1 account(s): 2 file(s), 23 bytes" in out
-              and "not copied yet of 1 account(s): 1 file(s), 14 bytes" in out and out.count("KEPT") == 2, out)
+        check("the indexes in the data folder are counted as kept, the new files and the old folders", "document indexes of 1 workspace(s): 2 file(s), 23 bytes" in out
+              and "not copied yet of 1 workspace(s): 1 file(s), 14 bytes" in out and out.count("KEPT") == 2, out)
         check("the old audit files are not listed", "audit.jsonl" not in out, out)
         for answer in ("", "delete", "yes", "DELETE it"):
             code, out, asked = command(["--delete"], backend, temp, answer)

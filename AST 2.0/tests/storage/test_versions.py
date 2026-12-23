@@ -51,7 +51,7 @@ def raises(fn, *kinds):
 def main():
     db = signed.database()
     import psycopg
-    from auth import service
+    from auth import accounts
     from data_cleaning.cleaning import rule_based_clean
     from ingestion.file_reader import read_tabular_file
     from storage import database, datasets, local_store, session_cache, versions, working_table
@@ -132,7 +132,7 @@ def main():
     for role, label in (("ast_app", "the app"), ("ast_owner", "the owner of the tables")):
         for sql in ("UPDATE dataset_versions SET row_count = 999 WHERE id = %s", "UPDATE dataset_versions SET content_sha256 = repeat('0', 64) WHERE id = %s"):
             with db.connect(role) as c:
-                c.execute("SELECT set_config('ast.user_id', %s, true)", (asha,))
+                c.execute("SELECT set_config('ast.user_id', %s, true), set_config('ast.workspace_id', %s, true)", (asha, asha))
                 e = raises(lambda: c.execute(sql, (h[1].id,)), psycopg.Error)
                 check(f"{label}: {sql[28:52].strip()}... is refused", e is not None and ("immutable" in str(e) or "permission denied" in str(e)), e)
     for sql in ("DELETE FROM dataset_versions", "DELETE FROM datasets"):
@@ -200,10 +200,10 @@ def main():
     check("no version appears, not even half of one", len(versions.history(asha, d().id)) == count and len(orphans) == 2, (count, orphans))
     with open(os.path.join(versions.folder(asha), "v_left.part"), "wb") as f:
         f.write(b"half")
-    check("files that are only just arriving are left alone", datasets.sweep(service.is_user) == 0 and orphans <= set(files()))
+    check("files that are only just arriving are left alone", datasets.sweep(accounts.is_known) == 0 and orphans <= set(files()))
     for n in (*files(), "../uploads/" + url[8:] + ".bin"):
         os.utime(os.path.join(versions.folder(asha), n), (time.time() - 7200,) * 2)
-    check("the next start removes the orphans and the unfinished file", datasets.sweep(service.is_user) == 3 and files() == before, files())
+    check("the next start removes the orphans and the unfinished file", datasets.sweep(accounts.is_known) == 3 and files() == before, files())
     check("... and every recorded version can still be read", all(versions.load(asha, v) is not None for v in versions.history(asha, d().id)[1:]) and local_store.load(url, asha) == CSV)
 
     print("\n== two users ==")
@@ -213,14 +213,14 @@ def main():
 
     def attempts():
         own = datasets.list_all(ben)
-        datasets.rename(ben, hers, "taken.csv")
+        assert raises(lambda: datasets.rename(ben, hers, "taken.csv"), datasets.RenameRefused), "it was renamed"
         return (own[1], [x.name for x in own[0]], datasets.get(ben, hers.id), versions.history(ben, hers.id), versions.current(ben, hers.id),
-                versions.recorded_files(ben), type(raises(lambda: versions.add(ben, hers.id, first, "fill"), versions.Gone)).__name__, files(ben))
+                {p for p in datasets.recorded(ben) if not p.startswith("uploads/")}, type(raises(lambda: versions.add(ben, hers.id, first, "fill"), versions.Gone)).__name__, files(ben))
     wanted = (1, ["sales.csv"], None, [], None, set(), "Gone", [])
     got = attempts()
     check("he lists, renames, reads and adds to nothing of hers", got == wanted and d().name == "sales.csv", got)
     with database.transaction(ben) as c:
-        seen = [c.execute(f"SELECT count(*) FROM {t} WHERE user_id = %s", (asha,)).fetchone()[0] for t in ("datasets", "dataset_versions")]
+        seen = [c.execute(f"SELECT count(*) FROM {t} WHERE workspace_id = %s", (asha,)).fetchone()[0] for t in ("datasets", "dataset_versions")]
     check("the database's rules alone: a query that forgets the owner sees nothing of hers", seen == [0, 0], seen)
     with db.connect("ast_owner") as c:
         c.execute("ALTER TABLE datasets DISABLE ROW LEVEL SECURITY; ALTER TABLE dataset_versions DISABLE ROW LEVEL SECURITY")

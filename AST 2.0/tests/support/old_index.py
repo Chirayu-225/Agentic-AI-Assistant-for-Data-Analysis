@@ -35,7 +35,7 @@ def make_old(db, user_id: str, leave_out=()) -> str:
     chroma.close()
     index_files.remove_folder(index_files.index_dir(user_id))
     with db.connect("ast_owner") as c:
-        c.execute("UPDATE documents SET index_id = NULL WHERE user_id = %s", (uuid.UUID(user_id),))
+        c.execute("UPDATE documents SET index_id = NULL WHERE workspace_id = %s", (uuid.UUID(user_id),))
     return folder
 
 

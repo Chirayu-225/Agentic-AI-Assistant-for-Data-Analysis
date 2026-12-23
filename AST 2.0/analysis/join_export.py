@@ -86,6 +86,8 @@ def export_result(session_id: str, result_id: str, kind: str) -> dict:
     """{"success", "content", "mediaType", "filename"} for "csv" and "xlsx"; {"success", "url", "filename", ...} for
     "dataset"; {"success": False, "error"} otherwise."""
     recorded = saved.get_result(session_id, result_id)
+    if recorded is None and getattr(session_id, "team", False):
+        return {"success": False, "error": EXPIRED}         # in a team the record says who may have it, not the memory of this process
     df = result_store.get(session_id, result_id)
     if df is None:
         df = saved.load_table(session_id, result_id)        # after half an hour or a restart: the saved table

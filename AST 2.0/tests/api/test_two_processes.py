@@ -70,12 +70,10 @@ def in_memory(word: str) -> list[str]:
     from analysis import profiler
     from audit import audit_ledger
     from llm import llm_provider
-    from rag import index_jobs
     from storage import cache_layer, result_store, session_cache
     out = []
     for name, kept in {"files": cache_layer.frame_cache._data, "reports": cache_layer.result_cache._data, "tables": session_cache._cache, "joins": result_store._items,
-                       "profiles": profiler._PROFILE_CACHE, "replies": llm_provider._cache, "ledger": audit_ledger._store,
-                       "jobs": {k: j.result for k, j in index_jobs._jobs.items()}}.items():
+                       "profiles": profiler._PROFILE_CACHE, "replies": llm_provider._cache, "ledger": audit_ledger._store}.items():
         def text(v, deep=0):
             if hasattr(v, "to_csv"):
                 return v.to_csv()
@@ -421,7 +419,7 @@ def main():
 
 def rows_url(rows, user, ending="sales.csv") -> str:
     """The address of the file with this name."""
-    return "local://" + rows("SELECT file_sha256 FROM datasets WHERE user_id = %s AND name = %s", user["who"][0], f"{user['mark']} {ending}")[0][0][:32]
+    return "local://" + rows("SELECT file_sha256 FROM datasets WHERE workspace_id = %s AND name = %s", user["who"][0], f"{user['mark']} {ending}")[0][0][:32]
 
 
 if __name__ == "__main__":
