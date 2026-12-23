@@ -70,6 +70,10 @@ SENTENCES = {
     "answer_deleted": lambda b: "Deleted a saved answer",
     "result_deleted": lambda b: "Deleted a saved report or join result",
     "privacy_changed": lambda b: f"Changed the privacy level to {({'standard': 'Standard', 'strict': 'Strict', 'no_ai': 'No AI'}).get(b.get('kind'), 'another one')}",
+    "outside_changed": lambda b: {"off": "Switched AI programs outside of this app off", "figures": "Allowed figures for AI programs outside of this app",
+                                  "figures_and_text": "Allowed figures and text of documents for AI programs outside of this app"}.get(b.get("kind"), "Changed what AI programs outside of this app get"),
+    "outside_token_made": lambda b: "An AI program got access",
+    "outside_token_ended": lambda b: "An AI program lost its access",
     "column_marked": lambda b: "Marked a column as private" if b.get("kind") == "private" else "Marked a column as not private",
     "ai_allowed": lambda b: f"Allowed the AI for a {b.get('kind') or 'file'} with a lot of personal data",
     "limit_changed": lambda b: "An administrator set your limit of AI calls " + (f"to {b['call_limit']:,} a day" if isinstance(b.get("call_limit"), int) else "back to the usual one"),
@@ -117,7 +121,10 @@ def sentence(body: dict) -> str:
 
 
 def _item(at, body: dict, detail, erased: bool) -> dict:
-    return {"at": at.isoformat(timespec="seconds"), "text": sentence(body), "file": str((detail or {}).get("filename") or ""), "erased": erased}
+    text, program = sentence(body), (detail or {}).get("program")
+    if program:                                 # the name its owner gave it, while it has not been erased
+        text = text.replace("An AI program", str(program), 1)
+    return {"at": at.isoformat(timespec="seconds"), "text": text, "file": str((detail or {}).get("filename") or ""), "erased": erased}
 
 
 def page(person, search: str = "", number: int = 1) -> dict:

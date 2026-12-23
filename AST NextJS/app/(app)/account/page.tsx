@@ -1,5 +1,6 @@
 import { WorkspaceLink } from "@/components/OpenWorkspace";
 import DeleteMyData from "@/components/DeleteMyData";
+import OutsideProgramsPanel from "@/components/OutsideProgramsPanel";
 import PageFrame from "@/components/PageFrame";
 import SignOutEverywhere from "@/components/SignOutEverywhere";
 import { requirePageUser } from "@/lib/auth/session";
@@ -61,6 +62,7 @@ export default async function AccountPage() {
             <p className="text-muted text-sm mt-2">You are an administrator: how the whole service is doing, in totals.</p>
           </div>
         )}
+        <OutsideProgramsPanel />
         <DeleteMyData />
       </section>
     </PageFrame>

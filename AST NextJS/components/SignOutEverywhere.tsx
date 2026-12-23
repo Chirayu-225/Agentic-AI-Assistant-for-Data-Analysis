@@ -20,7 +20,7 @@ export default function SignOutEverywhere() {
       >
         {busy ? "Signing out..." : "Sign out everywhere"}
       </button>
-      <p className="text-muted text-sm mt-2">Ends every session of this account, in this browser and on other devices.</p>
+      <p className="text-muted text-sm mt-2">Ends every session of this account, in this browser and on other devices, and the access of every AI program below.</p>
       {problem && <p className="text-danger text-sm mt-2">{problem}</p>}
     </div>
   );

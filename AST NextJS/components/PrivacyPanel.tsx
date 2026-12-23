@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import OutsideSwitchForm from "@/components/OutsideSwitchForm";
 import { useWorkspace } from "@/components/OpenWorkspace";
 import { ask } from "@/lib/ask";
 import { plainError } from "@/lib/plainError";
@@ -107,12 +108,11 @@ export default function PrivacyPanel() {
     look().catch((err) => setMessage({ bad: true, text: plainError(err) }));
   }, []);
 
-  async function save(choices: PrivacyChoices) {
+  async function save(path: string, body: object) {
     setBusy(true);
     setMessage(null);
     try {
-      const { level, backup, highRisk, viewersDownload } = choices;
-      const res = await ask("/api/privacy", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ level, backup, highRisk, viewersDownload }) });
+      const res = await ask(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
       const data = (await res.json()) as { success: boolean; error?: string };
       if (!res.ok || !data.success) throw new Error(data.error ?? "This did not work. Please try again.");
       await look();
@@ -135,7 +135,11 @@ export default function PrivacyPanel() {
         </p>
       )}
       {saved ? (
-        <PrivacyForm key={JSON.stringify(saved)} saved={saved} workspace={team ? name : "this workspace"} busy={busy} onSave={save} />
+        <>
+          <PrivacyForm key={JSON.stringify(saved)} saved={saved} workspace={team ? name : "this workspace"} busy={busy}
+            onSave={({ level, backup, highRisk, viewersDownload }) => save("/api/privacy", { level, backup, highRisk, viewersDownload })} />
+          <OutsideSwitchForm key={saved.outside} saved={saved.outside} mayChange={saved.mayChange} noAi={saved.level === "no_ai"} busy={busy} onSave={(outside) => save("/api/privacy/outside", { outside })} />
+        </>
       ) : (
         !message && <p className="font-mono text-base text-accent animate-pulse">▸ Loading the settings...</p>
       )}

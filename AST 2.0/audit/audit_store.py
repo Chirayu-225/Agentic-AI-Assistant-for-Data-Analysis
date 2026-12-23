@@ -36,7 +36,7 @@ from storage import database
 from storage.space import only_person
 
 MAX_QUEUED = 10_000
-_IDS = ("actor", "dataset_id", "workspace_id")
+_IDS = ("actor", "dataset_id", "workspace_id", "token_id")
 _BODY = frozenset("""event request_id method path status duration_ms source risk found flagged reason scope retry_after expected received bytes
     files rows provider outcome everywhere sessions kind version success elapsed_ms code_len counts matches disguised_marker error_type missing
     old_files role accepted kinds call_limit""".split())

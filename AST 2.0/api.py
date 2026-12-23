@@ -92,7 +92,7 @@ from storage import saved
 from storage import work_locks
 from storage.space import Person, Space, personal
 from auth import assertion as auth_assertion
-from auth import accounts, administration, workspaces
+from auth import accounts, administration, outside_tokens, workspaces
 from auth import service as auth_service
 from erasure import erase, goes_with
 from jobs import ai_calls, dataset as dataset_work, indexing, privacy
@@ -1048,6 +1048,20 @@ class PrivacyItem(BaseModel):
     join: bool = False                                      # what a join question sends about the dataset
 
 
+class OutsideSwitch(BaseModel):
+    outside: Literal["off", "figures", "figures_and_text"]
+
+
+class NewOutsideToken(BaseModel):
+    name: str = Field(max_length=200)
+    rights: list[Literal["read", "compute", "documents"]] = Field(max_length=3)
+    days: int = outside_tokens.DAYS
+
+
+class OutsideTokenId(BaseModel):
+    id: str = Field(max_length=64)
+
+
 class PrivateColumn(PrivacyItem):
     column: str = Field(min_length=1, max_length=500)
     private: bool
@@ -1068,7 +1082,7 @@ def privacy_policy(space: Reads):
     def work():
         now = policy.read(space)
         return {"success": True, "level": now.level, "backup": now.backup, "highRisk": now.high_risk, "viewersDownload": now.viewers_download,
-                "mayChange": space.role == "owner", "team": space.team, "backupConfigured": llm_provider.fallback_configured()}
+                "outside": now.outside, "mayChange": space.role == "owner", "team": space.team, "backupConfigured": llm_provider.fallback_configured()}
     return _privacy_route(work)
 
 
@@ -1080,6 +1094,46 @@ def change_privacy_policy(req: PrivacyPolicy, space: Reads):
         audit_log.record("privacy_changed", kind=req.level)
         return {"success": True}
     return _privacy_route(work)
+
+
+@app.post("/privacy/outside")
+def change_outside_switch(req: OutsideSwitch, space: Reads):
+    """What AI programs outside of the app may get from this workspace. For its owners. Off ends every access token for it."""
+    def work():
+        _limit("light", space.person)
+        policy.write_outside(space, req.outside)
+        audit_log.record("outside_changed", kind=req.outside)
+        return {"success": True}
+    return _privacy_route(work)
+
+
+@app.get("/outside-tokens")
+def my_outside_tokens(space: Reads):
+    """The person's own access tokens, for all their workspaces, and what the open one allows."""
+    def work():
+        now = policy.read(space)
+        return {"success": True, "items": outside_tokens.mine(space.person), "outside": now.outside, "level": now.level, "mayCompute": space.may_change, "mostDays": outside_tokens.LONGEST_DAYS}
+    return _privacy_route(work)
+
+
+@app.post("/outside-tokens")
+def make_outside_token(req: NewOutsideToken, space: Reads):
+    """A token for the open workspace. This answer is the only one that holds its text."""
+    def work():
+        _limit("light", f"{space.person}:outside-token")
+        try:
+            return {"success": True, **outside_tokens.make(space, req.name, req.rights, req.days)}
+        except outside_tokens.Refused as e:
+            return {"success": False, "error": str(e)}
+    return _privacy_route(work)
+
+
+@app.post("/outside-tokens/end")
+def end_outside_token(req: OutsideTokenId, user: SignedIn):
+    def work():
+        ended = outside_tokens.end(Person(user.id), req.id)
+        return {"success": ended, **({} if ended else {"error": "There is no such access token. Reload the page to see your list."})}
+    return _auth_errors(work)
 
 
 def _about_item(space, req: PrivacyItem) -> tuple:

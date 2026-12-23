@@ -196,6 +196,13 @@ Short sections for the project report, one for each feature. "Tested" means an a
 **How it was tested.** `test_leaving.py` tries a marker of each kind at each level and switch position. `test_summaries.py` tries groups of 4 and of 5, filters that leave few rows or leave few out, and private columns in every place of a calculation.
 **Limits.** Somebody who compares many large groups with each other could still work something out. Names of people inside ordinary text cells are not recognised.
 
+## Access tokens for outside AI programs
+
+**What it does.** On the Account page a person can give an AI program outside of this app access to one workspace, and end it again. An owner decides on the Privacy page whether that is possible at all.
+**How it works.** The app makes a random token and shows it once. Only its SHA-256 is stored, as with sign-ins. The token belongs to one person and one workspace and never gives more than that person may do. It ends after 7, 30 or 90 days, when the person ends it or signs out everywhere, when they leave the workspace, when the account is deleted, and when the owner switches outside programs off.
+**How it was tested.** `test_outside_tokens.py` looks for the token in every table and in the log. It tries wrong, ended, expired and paused tokens and one of a removed member: all get the same answer. Eight tokens asked for at the same moment give five. An account is deleted while its token is in use.
+**Limits.** The outside program keeps the token as readable text in its own settings. Whoever can read those can use it until it ends.
+
 ## Clean-up of old data
 
 **What it does.** A command lists data left from before accounts and removes it only when asked.

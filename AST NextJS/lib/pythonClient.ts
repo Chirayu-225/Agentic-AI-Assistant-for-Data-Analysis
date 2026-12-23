@@ -11,6 +11,7 @@
  */
 
 import type { ServiceChange, ServicePart } from "@/lib/service";
+import type { NewOutsideToken, OutsidePrograms, OutsideRight, OutsideSwitch } from "@/lib/outside";
 import type { PrivacyAnswer, PrivacyChoices, PrivacyStep } from "@/lib/privacy";
 import { NextResponse } from "next/server";
 import { fetchAs, type SignedIn } from "@/lib/auth/backend";
@@ -1265,6 +1266,24 @@ export function changePrivacy(who: SignedIn, choices: PrivacyChoices): Promise<{
 
 export function privacyStep(who: SignedIn, step: PrivacyStep, about: object): Promise<{ success: boolean; error?: string }> {
   return callPythonService(who, `/privacy/${step}`, about, FILE_READ_TIMEOUT_MS);
+}
+
+// ── AI programs outside of this app (lib/outside.ts) ─────────────────────────
+
+export function changeOutside(who: SignedIn, outside: OutsideSwitch): Promise<{ success: boolean; error?: string }> {
+  return callPythonService(who, "/privacy/outside", { outside });
+}
+
+export async function listOutsidePrograms(who: SignedIn): Promise<OutsidePrograms> {
+  return (await send(who, "GET", "/outside-tokens", null, FETCH_TIMEOUT_MS)).json();
+}
+
+export function makeOutsideToken(who: SignedIn, name: string, rights: OutsideRight[], days: number): Promise<NewOutsideToken> {
+  return callPythonService(who, "/outside-tokens", { name, rights, days });
+}
+
+export function endOutsideToken(who: SignedIn, id: string): Promise<{ success: boolean; error?: string }> {
+  return callPythonService(who, "/outside-tokens/end", { id });
 }
 
 // ── Data connectors (Join SQL Analysis: Google Drive / MySQL) ────────────────

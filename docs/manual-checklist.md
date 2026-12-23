@@ -83,6 +83,13 @@ Use a small made-up spreadsheet with the columns `region`, `project`, `email`, `
 
 What this cannot show: whether real models answer as well at *Strict*. Try your usual questions at both levels and note where the answers get worse.
 
+## Access for outside AI programs (A)
+
+1. On **Privacy**, under *AI programs outside of this app*, choose *Figures* and save. It should say where results go.
+2. On **Account**, make an access token named "Test" for 7 days. It is shown once. Reload the page: the program is listed, the token is gone.
+3. Press **End access**. The program disappears from the list.
+4. Make another one, then set the switch on **Privacy** back to *Nothing*. The list on **Account** is empty again.
+
 ## Service page (A as administrator)
 
 ```powershell

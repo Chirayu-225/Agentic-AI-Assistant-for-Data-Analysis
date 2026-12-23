@@ -1,4 +1,6 @@
 /** lib/privacy.ts — the privacy level of a workspace and what goes to the AI, as the backend describes them (AST 2.0/jobs/privacy.py). */
+import type { OutsideSwitch } from "@/lib/outside";
+
 export type PrivacyLevel = "standard" | "strict" | "no_ai";
 export type BackupChoice = "always" | "not_high" | "never";
 export type HighRiskChoice = "refuse" | "ask" | "allow";
@@ -16,6 +18,7 @@ export interface PrivacyAnswer extends PrivacyChoices {
   mayChange: boolean;
   team: boolean;
   backupConfigured: boolean;
+  outside: OutsideSwitch; // what AI programs outside of this app may get. Changed apart from the choices
 }
 
 export interface SentColumn {

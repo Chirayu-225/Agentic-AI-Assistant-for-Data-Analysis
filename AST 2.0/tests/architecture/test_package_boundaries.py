@@ -166,7 +166,7 @@ def main():
           str(importers_of("evaluation")))
 
     print("\n" + "=" * 70 + "\nPART 5 - the account tables belong to auth\n" + "=" * 70)
-    table = re.compile(r"\b(?:FROM|JOIN|INTO|UPDATE)\s+(?:public\.)?(users|identities|sessions)\b")
+    table = re.compile(r"\b(?:FROM|JOIN|INTO|UPDATE)\s+(?:public\.)?(users|identities|sessions|outside_tokens)\b")
     inside = {p for p, text in sources() if table.search(text) and p.startswith("auth" + os.sep)}
     outside = [p for p, text in sources() if table.search(text) and not p.startswith("auth" + os.sep)]
     check("auth reads and writes them", len(inside) >= 2, str(inside))

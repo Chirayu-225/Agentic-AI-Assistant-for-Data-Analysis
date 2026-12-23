@@ -9,7 +9,7 @@ from __future__ import annotations
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from audit import audit_log
-from auth import accounts, assertion, sessions, usage
+from auth import accounts, assertion, outside_tokens, sessions, usage
 from auth.sessions import User
 from storage import database
 from storage.space import Person
@@ -102,8 +102,11 @@ def sign_in(req: SignInRequest) -> dict:
 
 
 def sign_out(user: User, everywhere: bool) -> dict:
-    with database.transaction() as conn:
+    """Everywhere: the access of AI programs outside of the app ends too."""
+    with database.transaction(Person(user.id)) as conn:
         ended = sessions.end(conn, user, everywhere)
+        tokens = outside_tokens.end_all(conn) if everywhere else []
+    outside_tokens.noted(tokens)
     audit_log.record("sign_out", everywhere=everywhere, sessions=ended)
     return {"success": True, "sessionsEnded": ended}
 

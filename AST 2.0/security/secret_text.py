@@ -20,6 +20,7 @@ _SHAPES = [
     r"\b(?:ya29\.|1//)[A-Za-z0-9_\-.]{20,}",                                # Google access and refresh tokens
     r"\bGOCSPX-[A-Za-z0-9_\-]{10,}",                                        # Google client secret
     r"\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})",
+    r"\bast_out_[A-Za-z0-9_\-]{16,}",                                         # an access token of this app
     r"\bAKIA[A-Z0-9]{16}\b",
     r"\bxox[abprs]-[A-Za-z0-9\-]{10,}",
     r"\beyJ[A-Za-z0-9_\-]{8,}\.[A-Za-z0-9_\-]{8,}\.[A-Za-z0-9_\-]*",        # a signed token

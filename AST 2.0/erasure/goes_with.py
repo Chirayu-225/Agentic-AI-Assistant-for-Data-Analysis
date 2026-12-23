@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from auth import accounts, workspaces
+from auth import accounts, outside_tokens, workspaces
 from erasure import erase
 from storage import added_by, database, datasets, documents, saved
 from storage.space import Space, personal
@@ -161,6 +161,8 @@ def everything(user_id) -> dict:
     goes = ["your account", _n(sign_ins, "linked sign-in"), _n(tables, "dataset"), _n(docs, "document"), _n(answers, "saved answer")]
     if never:
         goes.append(f"{_n(never, 'uploaded document')} that {'was' if never == 1 else 'were'} never indexed")
+    if programs := outside_tokens.mine(owner.person):
+        goes.append(f"the access of {_n(len(programs), 'AI program')} outside of this app")
     if alone:
         goes.append(f"{_n(len(alone), 'team')} with nobody else in {'it' if len(alone) == 1 else 'them'}, and everything in {'it' if len(alone) == 1 else 'them'} ({_and(alone[:3])}"
                     + (f" and {len(alone) - 3} more" if len(alone) > 3 else "") + ")")
