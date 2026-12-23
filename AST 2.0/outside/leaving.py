@@ -169,4 +169,5 @@ def may_leave(space, result: dict) -> Leaving:
     if cleaner.orders:
         body["warning"] = ORDERS
     body["about"] = FROM_FILES
-    return Leaving(body, [k for k in KINDS if k in kinds], sum(len(v) for v in body.values() if isinstance(v, list)), cleaner.masked)
+    lines = [body["rows"]] if isinstance(body.get("rows"), list) else [v for v in body.values() if isinstance(v, list)]          # of a table its rows, not its columns too
+    return Leaving(body, [k for k in KINDS if k in kinds], sum(map(len, lines)), cleaner.masked)

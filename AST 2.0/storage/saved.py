@@ -1,6 +1,6 @@
 """
 saved.py - the answers a user got, kept as they were shown: questions, follow-ups and answers about documents in `history`,
-Auto-Analyze reports and join results in `results`, with the datasets and versions, or the document and its index, they
+Auto-Analyze reports, join results and calculations for outside AI programs in `results`, with the datasets and versions, or the document and its index, they
 were computed from.
 
 An answer is saved by api.py after it was made, and never decides whether it is shown. What arrives here was already cut to
@@ -32,8 +32,9 @@ from storage import database, in_use, local_store, versions
 ANSWERS = ("question", "follow_up")
 DOCUMENT_ANSWERS = ("document_question", "document_insights")
 REPORT, JOIN = "auto_analyze", "join"
+OUTSIDE = "outside_calculation"              # asked for by an AI program outside of the app (outside/calculate.py)
 BETA = (JOIN, *DOCUMENT_ANSWERS)             # never cross-checked, whatever a stored answer may say
-TABS = {"all": None, "questions": ANSWERS, "auto_analyze": (REPORT,), "joins": (JOIN,), "documents": DOCUMENT_ANSWERS}
+TABS = {"all": None, "questions": ANSWERS, "auto_analyze": (REPORT,), "joins": (JOIN,), "documents": DOCUMENT_ANSWERS, "outside": (OUTSIDE,)}
 PAGE = 25
 MAX_REDOS = 2
 _HEAD_BYTES = 1024
@@ -51,7 +52,7 @@ def marks(kind: str, body: dict) -> dict:
         return {"status": "findings", "findings": len(findings), "verified": sum(f.get("verified") is True for f in findings)}
     if kind == "question" and body.get("success") is not True:
         return {"status": "not_answered"}
-    checked = kind == "question" and (body.get("verification") or {}).get("status") == "verified"
+    checked = kind in ("question", OUTSIDE) and (body.get("verification") or {}).get("status") == "verified"
     return {"status": "cross_checked" if checked else "not_checked"}
 
 
@@ -109,8 +110,8 @@ def save_document_answer(owner, kind: str, document_id: uuid.UUID, indexed_at: O
 
 
 def save_result(owner, result_id: uuid.UUID, kind: str, title: str, body: str, sources: list[Source], table: Optional[pd.DataFrame] = None,
-                also: Callable = lambda conn: None) -> None:
-    """`also(conn)` runs in the same transaction: when it raises, nothing was saved."""
+                also: Callable = lambda conn: None, token: Optional[uuid.UUID] = None) -> None:
+    """`also(conn)` runs in the same transaction: when it raises, nothing was saved. token: the access token of an AI program that asked."""
     import psycopg
     head, path = marks(kind, json.loads(body)), None
     in_use.refuse_if_stopped(owner)
@@ -119,8 +120,8 @@ def save_result(owner, result_id: uuid.UUID, kind: str, title: str, body: str, s
         path = f"{owner.folder}/results/{result_id}{versions.ENDING}"
     try:
         with database.transaction(owner) as conn:
-            conn.execute("INSERT INTO results (id, workspace_id, kind, title, response, file_path) VALUES (%s, %s, %s, %s, %s, %s)",
-                         (result_id, str(owner), kind, title[:300], _pack(head, body), path))
+            conn.execute("INSERT INTO results (id, workspace_id, kind, title, response, file_path, outside_token) VALUES (%s, %s, %s, %s, %s, %s, %s)",
+                         (result_id, str(owner), kind, title[:300], _pack(head, body), path, token))
             for s in {s.dataset_id: s for s in sources}.values():
                 conn.execute("INSERT INTO result_sources (result_id, dataset_id, version_id, workspace_id) VALUES (%s, %s, %s, %s)",
                              (result_id, s.dataset_id, s.version_id, str(owner)))

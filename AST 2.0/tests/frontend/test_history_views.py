@@ -55,13 +55,14 @@ process.stdout.write(JSON.stringify({
   docChanged: out(h(item.DocumentChanged, { document: document({ changed: true, currentIndexedAt: "2025-12-21T09:00:00+00:00" }), onAgain() {} })),
   docBroken: out(h(item.DocumentChanged, { document: document({ changed: true, ready: false }), onAgain() {} })),
   rows: out(h(list.HistoryRows, { items: [row(), row({ id: "2", status: "not_checked", title: "<b>x</b>" }), row({ id: "3", kind: "follow_up", status: "not_checked", title: "Why?" }), { ...rep, id: "4", title: "Auto-Analyze, 2 findings" }, { ...joinRow, id: "5", title: "countries" }, row({ id: "6", status: "not_answered" })] })),
-  empty: ["all", "questions", "auto_analyze", "joins", "documents"].map((tab) => out(h(list.NothingSaved, { tab, search: "" }))), none: out(h(list.NothingSaved, { tab: "all", search: "x<i>" })),
+  empty: ["all", "questions", "auto_analyze", "joins", "documents", "outside"].map((tab) => out(h(list.NothingSaved, { tab, search: "" }))), none: out(h(list.NothingSaved, { tab: "all", search: "x<i>" })),
   page: out(h(list.default, { firstTab: "joins", firstSearch: "north" })),
   label: item.savedLabel(row(), [source()]), labels: item.savedLabel(joinRow, [source(), source({ name: "people.csv", versionNo: 1 })]),
   same: out(h(item.VersionChanged, { sources: [source()], again: "Ask again", onAgain() {} })),
   changed: out(h(item.VersionChanged, { sources: [source({ changed: true, currentVersionNo: 4 }), source({ id: "e", name: "people.csv" })], again: "Ask again on the current version", onAgain() {} })),
   question: show(row(), { success: true, resultType: "table", resultData: [{ region: "north", total: 90 }], code: "SELECT 1", method: "query_plan", basis: "Computed from a validated query plan, run as parameterised SQL and cross-checked by an independent second computation", rowsAnalyzed: 180 }),
   report: show(rep, report), closed: show(rep, report, [source({ changed: true, currentVersionNo: 3 })]), used: show(rep, report, [source()], { redosUsed: { 1: 2 } }),
+  outside: show(row({ type: "result", kind: "outside_calculation" }), { success: true, resultType: "table", resultData: [{ region: "north", total: 90 }], code: "SELECT 1", method: "query_plan", basis: "Computed from a validated query plan", program: "Helper <i>", notes: ["Groups with fewer than 5 rows are shown together."] }),
   join: show(joinRow, join), noFile: show(joinRow, { ...join, resultId: null }), follow: show(row({ kind: "follow_up" }), { success: true, answer: "**Because** of C2.", reportId: "77" }),
   note: out(h(note, { saved: { note: "This answer could not be saved, so it will not be in your History." } })), fine: out(h(note, { saved: { id: "1", type: "answer" } })), old: out(h(note, {})),
 }));
@@ -93,9 +94,9 @@ def main():
     check("a join lists all its datasets", "orders.csv, people.csv" in rows[4], rows[4])
     check("a title is shown as text, never as page code", "&lt;b&gt;x&lt;/b&gt;" in o["rows"])
     check("Open leads to the right address, and says what it opens", 'href="/history/answer/1"' in o["rows"] and 'href="/history/result/4"' in o["rows"] and 'aria-label="Open countries"' in o["rows"])
-    check("nothing there yet: what to do, for each tab", [words(x).split(".")[0] for x in o["empty"]] == ["Nothing is saved yet", "Nothing is saved yet", "You have no saved reports yet", "You have no saved join results yet", "You have no saved answers about documents yet"], o["empty"])
+    check("nothing there yet: what to do, for each tab", [words(x).split(".")[0] for x in o["empty"]] == ["Nothing is saved yet", "Nothing is saved yet", "You have no saved reports yet", "You have no saved join results yet", "You have no saved answers about documents yet", "There are no calculations by AI programs outside of this app yet"], o["empty"])
     check("nothing found: says what was looked for", "No saved answer mentions “x&lt;i&gt;”." in o["none"])
-    check("the five tabs and a labelled search box, on the tab and search of the address", all(t in words(o["page"]) for t in ("All Questions Auto-Analyze Joins Documents", "SEARCH QUESTIONS AND DATASETS"))
+    check("the six tabs and a labelled search box, on the tab and search of the address", all(t in words(o["page"]) for t in ("All Questions Auto-Analyze Joins Documents AI programs", "SEARCH QUESTIONS AND DATASETS"))
           and re.search(r'aria-pressed="true"[^>]*>Joins<', o["page"]) and 'value="north"' in o["page"], words(o["page"]))
 
     print("\n== a saved answer ==")
@@ -104,6 +105,7 @@ def main():
     check("after a change: both versions in words, for the changed dataset only, and a way to ask again",
           words(o["changed"]) == "orders.csv has changed since: it is on version 4 now, and this was computed from version 2. Ask again on the current version", words(o["changed"]))
     check("a question: table, basis and code as before", all(x in words(o["question"]) for x in ("north 90", "cross-checked by an independent second computation", "180 rows", "How this was computed")), words(o["question"]))
+    check("a calculation for an AI program: who asked, the figures and the notes", all(x in words(o["outside"]) for x in ("Asked by an AI program outside of this app: Helper &lt;i&gt;.", "north 90", "shown together")), words(o["outside"]))
     check("a report: one finding VERIFIED and the other not", o["report"].count("✓ VERIFIED") == 1 and all(x in o["report"] for x in ("North leads", "South follows")))
     check("... its drawn chart, the failed one with its button, and the follow-up", o["report"].count("data-plot") == 1 and "Redo analysis" in o["report"] and "Why north?" in o["report"] and "Because of C2." in words(o["report"]))
     check("... with its redos used up, no button", "Redo analysis" not in o["used"] and "Could not be drawn." in o["used"])

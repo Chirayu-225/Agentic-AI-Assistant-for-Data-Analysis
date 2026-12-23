@@ -40,7 +40,7 @@ import traceback
 import uuid
 from datetime import datetime, timezone
 from concurrent.futures import ThreadPoolExecutor
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 from urllib.parse import unquote
 
 from dotenv import load_dotenv
@@ -95,7 +95,7 @@ from auth import assertion as auth_assertion
 from auth import accounts, administration, outside_tokens, workspaces
 from auth import service as auth_service
 from erasure import erase, goes_with
-from outside import answers as outside_answers, calls as outside_calls, files as outside_files
+from outside import answers as outside_answers, calculate as outside_calculate, calls as outside_calls, files as outside_files
 from jobs import ai_calls, dataset as dataset_work, indexing, privacy
 from jobs.lease import Lease, Lost
 from ingestion import data_connectors
@@ -1179,8 +1179,13 @@ class OutsideDataset(_Outside):
     dataset_id: str = Field(max_length=64)
 
 
+class OutsideCalculation(_Outside):
+    dataset_id: str = Field(max_length=64)
+    plan: dict[str, Any]
+
+
 class OutsideAnswers(_Outside):
-    kind: Literal["all", "questions", "auto_analyze", "joins", "documents"] = "all"
+    kind: Literal["all", "questions", "auto_analyze", "joins", "documents", "outside"] = "all"
     page_number: int = Field(default=1, ge=1, le=100_000)
 
 
@@ -1206,6 +1211,11 @@ def outside_list_data(req: OutsideSearch, who: Outside):
 @app.post("/outside/describe-dataset")
 def outside_describe_dataset(req: OutsideDataset, who: Outside):
     return _outside(who, "describe_dataset", outside_tokens.READ, lambda: outside_files.describe(who.space, req.dataset_id))
+
+
+@app.post("/outside/calculate")
+def outside_calculation(req: OutsideCalculation, who: Outside):
+    return _outside(who, "calculate", outside_tokens.COMPUTE, lambda: outside_calculate.calculate(who, req.dataset_id, req.plan))
 
 
 @app.post("/outside/list-answers")

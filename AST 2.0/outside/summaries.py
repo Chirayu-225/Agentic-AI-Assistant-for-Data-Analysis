@@ -25,6 +25,7 @@ MOST_GROUPED_BY = 3             # more would list rows in all but name
 MOST_FIGURES = 12
 _NUMBER_SAMPLE, _NUMBER_SHARE = 1000, 0.2
 _ROWS, _FILLED = "__rows__", "__filled_%d__"
+MOST_SINGLE = 50                # groups of one row, when they are named by a text
 SMALL_GROUPS = "small groups together"
 
 
@@ -39,6 +40,7 @@ TOO_MANY_FIGURES = f"A calculation can have at most {MOST_FIGURES} figures."
 PRIVATE = "This calculation uses a private column. Its values are never shown, grouped, filtered or counted for an AI program."
 ONE_PERSON = "This file has private columns, so the smallest, largest and middle value are not given: each is the value of one row. Ask for an average, a sum or a count."
 TOO_FEW = f"This file has private columns, and this calculation would be about fewer than {FEW} rows, or would show them by leaving them out. Ask for a larger group."
+ROWS_IN_ALL_BUT_NAME = "Most groups of this calculation would be a single row with its text, so it would list the rows. Group by another column, or open the app."
 TOO_MANY_GROUPS = "This calculation has too many groups. Group by another column."
 DISAGREE = "Two independent calculations of this disagreed, so no figure is given."
 DID_NOT_RUN = "This calculation did not work. Ask for the description of the dataset, and use its columns."
@@ -91,7 +93,11 @@ def _real_names(plan, columns) -> object:
         return there[0] if len(there) == 1 else name
 
     def fix(value):
-        return {k: real(v) if k in ("column", "by") else v for k, v in value.items()} if isinstance(value, dict) else value
+        if not isinstance(value, dict):
+            return value
+        if not value.get("agg") and value.get("as") == value.get("column"):          # as a plan is written in a result. The name of a column can hold a space, a new name cannot
+            value = {k: v for k, v in value.items() if k != "as"}
+        return {k: real(v) if k in ("column", "by") else v for k, v in value.items()}
     if not isinstance(plan, dict):
         return plan
     out = {k: [fix(v) for v in value] if k in ("select", "filters", "order_by") and isinstance(value, list) else value for k, value in plan.items()}
@@ -147,6 +153,19 @@ def _refuse_few(plan: qp.Plan, table: pd.DataFrame) -> None:
     for i in range(len(plan.filters)):
         if 0 < _count(table, plan.filters[:i] + plan.filters[i + 1:]) - left < FEW:
             raise Refused(TOO_FEW)
+
+
+def _refuse_lists(plan: qp.Plan, table: pd.DataFrame) -> None:
+    """Grouped by a text that is different in every row, such as a remark, a summary is the list of the rows. A table with one line for each
+    month or shop stays possible: it has few groups, or they are named by a date or a number."""
+    texts = [g for g in plan.group_by if not (pd.api.types.is_numeric_dtype(table[g].dtype) or pd.api.types.is_datetime64_any_dtype(table[g].dtype))]
+    if not texts:
+        return
+    count = qp.Plan(select=(*(qp.SelectItem(g, None, g) for g in plan.group_by), qp.SelectItem(None, "count", _ROWS)), filters=plan.filters, group_by=plan.group_by, order_by=(), limit=qp.MAX_LIMIT)
+    sizes = _run(count, table)[0][_ROWS]
+    single = int((sizes == 1).sum())
+    if single > MOST_SINGLE and single * 2 > len(sizes):
+        raise Refused(ROWS_IN_ALL_BUT_NAME)
 
 
 # ── small groups ─────────────────────────────────────────────────────────────
@@ -208,6 +227,8 @@ def summarise(plan, table: pd.DataFrame, private, guarded: bool) -> Summary:
     if guarded and made.group_by:
         frame, checked, sql, notes = _guarded_groups(made, table)
     else:
+        if made.group_by:
+            _refuse_lists(made, table)
         frame, checked, sql = _run(replace(made, limit=min(made.limit, qp.DEFAULT_LIMIT)), table)
         if guarded:
             for item in made.select:
@@ -216,5 +237,6 @@ def summarise(plan, table: pd.DataFrame, private, guarded: bool) -> Summary:
     from analysis.analysis_service import _dataframe_to_records          # the figures are written as on the page
     groups, figures = [i.out for i in made.select if i.agg is None], [i.out for i in made.select if i.agg is not None]
     records, total, _ = _dataframe_to_records(frame[groups + figures], leaving.MOST_ROWS + 1)
-    rows = [[leaving.group_name(r[g]) for g in groups] + [r[f] for f in figures] for r in records]
+    of_one_row = {i.out for i in made.select if i.agg in ("min", "max", "median")}          # such a figure is the value of a cell
+    rows = [[leaving.group_name(r[g]) for g in groups] + [leaving.group_name(r[f]) if f in of_one_row else r[f] for f in figures] for r in records]
     return Summary(groups, figures, rows, total, checked, made, sql, notes)

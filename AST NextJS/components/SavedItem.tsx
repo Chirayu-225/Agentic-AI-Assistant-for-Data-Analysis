@@ -136,6 +136,22 @@ export function SavedAnswer({
       </div>
     );
   }
+  if (item.kind === "outside_calculation") {
+    const { program, notes = [], ...result } = response as unknown as AnalyzeResponse & { program?: string; notes?: string[] };
+    return (
+      <div className="flex flex-col gap-4">
+        <div className="border border-border rounded-lg bg-panel p-5 text-text text-base">
+          <p>Asked by an AI program outside of this app: {program || "without a name"}. It got the figures below.</p>
+          {notes.map((n) => (
+            <p key={n} className="text-muted mt-2">
+              {n}
+            </p>
+          ))}
+        </div>
+        <ResultDisplay result={result} />
+      </div>
+    );
+  }
   return <ResultDisplay result={response as unknown as AnalyzeResponse} />;
 }
 
@@ -179,7 +195,7 @@ export default function SavedItem({ type, id }: { type: "answer" | "result"; id:
     if (item.kind === "join") {
       open({ to: "join", files: sources.map((s) => ({ url: s.url, filename: s.name, alias: s.alias })), question: data?.question ?? "" });
     } else {
-      const question = item.kind === "auto_analyze" ? undefined : data?.question;
+      const question = item.kind === "auto_analyze" || item.kind === "outside_calculation" ? undefined : data?.question;
       open({ to: "analysis", file: { url: sources[0].url, filename: sources[0].name }, question });
     }
     router.push(inWorkspace(workspace.id, "/"));
@@ -214,7 +230,13 @@ export default function SavedItem({ type, id }: { type: "answer" | "result"; id:
           <DocumentChanged document={data.document} onAgain={askAgain} />
           <VersionChanged
             sources={sources}
-            again={item.kind === "auto_analyze" ? "Open the dataset to run Auto-Analyze again" : "Ask again on the current version"}
+            again={
+              item.kind === "auto_analyze"
+                ? "Open the dataset to run Auto-Analyze again"
+                : item.kind === "outside_calculation"
+                  ? "Open the dataset"
+                  : "Ask again on the current version"
+            }
             onAgain={askAgain}
           />
           <SavedAnswer

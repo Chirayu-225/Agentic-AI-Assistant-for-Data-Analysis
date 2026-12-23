@@ -22,7 +22,7 @@ from mcp import types
 from mcp.server.lowlevel import Server
 from mcp.server.stdio import stdio_server
 
-from tools import INSTRUCTIONS, NAME, TOOLS
+from tools import ADDS, INSTRUCTIONS, NAME, TOOLS
 
 HERE = "127.0.0.1"
 WAIT_S = 60
@@ -85,8 +85,8 @@ def ask(path: str, fields: dict) -> dict:
 
 
 async def list_tools(_context, _params) -> types.ListToolsResult:
-    reads = types.ToolAnnotations(read_only_hint=True, destructive_hint=False, open_world_hint=False)
-    return types.ListToolsResult(tools=[types.Tool(name=name, title=title, description=text, input_schema=fields, annotations=reads)
+    reads = {name: types.ToolAnnotations(read_only_hint=name not in ADDS, destructive_hint=False, open_world_hint=False) for name in TOOLS}
+    return types.ListToolsResult(tools=[types.Tool(name=name, title=title, description=text, input_schema=fields, annotations=reads[name])
                                         for name, (title, _, text, fields) in TOOLS.items()])
 
 

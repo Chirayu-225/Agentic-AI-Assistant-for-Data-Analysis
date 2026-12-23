@@ -74,7 +74,7 @@ async def main():
         bridge.WAIT_S = 1.5
         names = ("ok", "401", "403", "429", "422", "500", "503", "refused", "html", "huge", "slow", "moved", "list", "cut")
         calls = {n: ("list_data", {"search": n}) for n in names} | {"unknown": ("delete_everything", {}), "links": ("list_answers", {}), "answer": ("get_answer", {"type": "answer", "id": "1"}),
-                                                                 "describe": ("describe_dataset", {"dataset_id": "1"})}
+                                                                 "describe": ("describe_dataset", {"dataset_id": "1"}), "calculate": ("calculate", {"dataset_id": "1", "plan": {}})}
         sys.addaudithook(watch)
         out["memory"] = await in_memory("auto", calls)
         out["old"] = await in_memory("legacy", {"ok": calls["ok"]})

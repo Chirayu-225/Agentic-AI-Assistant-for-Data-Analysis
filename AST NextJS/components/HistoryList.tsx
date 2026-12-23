@@ -75,6 +75,8 @@ export function NothingSaved({ tab, search }: { tab: HistoryTab; search: string 
       ? "You have no saved answers about documents yet. Ask a question on the Documents tab and the answer will be listed here."
       : tab === "joins"
         ? "You have no saved join results yet. Join two datasets on the analysis page and the result will be listed here."
+        : tab === "outside"
+          ? "There are no calculations by AI programs outside of this app yet. When such a program asks for a figure, the calculation will be listed here."
         : tab === "auto_analyze"
           ? "You have no saved reports yet. Run Auto-Analyze on a dataset and the report will be listed here."
           : "Nothing is saved yet. Ask a question about a dataset and the answer will be listed here.";

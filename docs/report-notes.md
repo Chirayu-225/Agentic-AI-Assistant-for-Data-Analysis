@@ -213,9 +213,16 @@ Short sections for the project report, one for each feature. "Tested" means an a
 ## The bridge to an outside AI program
 
 **What it does.** Claude Desktop, Claude Code and similar programs can use the app's tools through the Model Context Protocol (MCP).
-**How it works.** The AI program starts a small Python program and talks to it over standard input and output. The small program turns each tool call into one request to the app on 127.0.0.1. It has its own environment, imports nothing from the app and holds only the access token and four fixed descriptions. All checks are in the app, so changing the small program gains nothing.
+**How it works.** The AI program starts a small Python program and talks to it over standard input and output. The small program turns each tool call into one request to the app on 127.0.0.1. It has its own environment, imports nothing from the app and holds only the access token and the fixed descriptions of the tools. All checks are in the app, so changing the small program gains nothing.
 **How it was tested.** `test_bridge.py` uses the test client of the official package, with the newest protocol and an older one, and an old client written by hand. It tries 14 kinds of failure, a proxy, a redirect, and a print in the wrong place. It checks that only 127.0.0.1 is contacted.
 **Limits.** It was tested with the package's client, not with Claude Desktop or Claude Code themselves. That is in the manual checklist.
+
+## Calculations for an outside AI program
+
+**What it does.** The outside program can ask for a count, a sum, an average and similar figures, also for each group. Each calculation is saved in History under *AI programs*, so a person can compare what the AI says with what was computed.
+**How it works.** The program sends a plan in the same closed language that the app's own answers use, never SQL or code. The app checks the plan, computes it twice in two independent ways, saves the result and only then gives it. If the two disagree, nothing is given. Rows are never listed. In a file about people a figure stands for at least five rows. One calculation runs at a time for each person, for at most 30 seconds.
+**How it was tested.** `test_outside_calculate.py` runs the plans of the evaluation questions and compares the figures with the page. It tries lists of rows, private columns, nonsense, huge plans, a disagreement, a slow calculation, a full disk, a role and a switch changed in the middle, and a file deleted just before saving.
+**Limits.** By comparing many large groups carefully, somebody could still work out a value of one person. A calculation that is too slow gives no answer but runs on until it ends.
 
 ## Clean-up of old data
 

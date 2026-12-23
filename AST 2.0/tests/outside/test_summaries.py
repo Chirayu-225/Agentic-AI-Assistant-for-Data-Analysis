@@ -155,8 +155,35 @@ def groups():
     plan_verify.reference_execute = real
 
 
+def lists():
+    print("\n== a summary that is a list of rows in all but name ==")
+    from outside import summaries as sm
+    n = 120
+    t = pd.DataFrame({"shop no": [f"S{i % 4}" for i in range(n)], "remark": [f"note {i}" for i in range(n)], "day": pd.date_range("2024-01-01", periods=n), "order": range(n),
+                      "amount": range(n), "note": [f"note {i % 60}" for i in range(n)], "tel": [9876543210 + i for i in range(n)]})
+
+    def ask(by, agg="sum", column="amount", frame=t, **more):
+        try:
+            return sm.summarise({"select": [*({"column": b} for b in by), {"agg": agg, "column": column}], "group_by": by, **more}, frame, [], False)
+        except sm.Refused as e:
+            return str(e)
+    check("one line for each remark is refused", ask(["remark"]) == sm.ROWS_IN_ALL_BUT_NAME, ask(["remark"]))
+    check("... also beside another column, and with a limit", ask(["shop no", "remark"]) == ask(["remark"], limit=5) == sm.ROWS_IN_ALL_BUT_NAME)
+    check("... also when a condition makes each group a single row", ask(["note"], filters=[{"column": "order", "op": "<", "value": 60}]) == sm.ROWS_IN_ALL_BUT_NAME)
+    check("a line for each day, each number, each shop, and for texts that come more than once is a summary", all(not isinstance(ask([b]), str) for b in ("day", "order", "shop no", "note")))
+    check("... and so is a small table", not isinstance(ask(["remark"], frame=t.head(20)), str))
+    top = ask([], "max", "tel")
+    from outside import clean_text
+    out = clean_text.clean(top.rows[0][0])[0]
+    check("a largest value that looks like a phone number leaves as text, so it is masked; a sum is a number", isinstance(top.rows[0][0], str) and "98765" not in out and ask([], "sum", "tel").rows == [[sum(range(120)) + 120 * 9876543210]], top.rows)
+    first = ask(["shop no"])
+    again = sm.summarise(first.plan.to_dict(), t, [], False)
+    check("the plan in a result can be asked again, also with a space in a name", again.rows == first.rows and first.groups == ["shop no"])
+
+
 def main():
     private()
+    lists()
     rules()
     groups()
     print(f"\n{'PASSED' if not FAIL else 'FAILED: ' + '; '.join(FAIL)}")

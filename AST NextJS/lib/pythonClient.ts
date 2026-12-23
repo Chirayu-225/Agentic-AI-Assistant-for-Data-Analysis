@@ -1110,7 +1110,7 @@ export interface SavedItemRow {
   id: string;
   addedBy?: string; // in a team: who asked
   type: "answer" | "result"; // which address opens it: /history or /results
-  kind: "question" | "follow_up" | "auto_analyze" | "join" | "document_question" | "document_insights";
+  kind: "question" | "follow_up" | "auto_analyze" | "join" | "document_question" | "document_insights" | "outside_calculation";
   title: string;
   status: "cross_checked" | "not_checked" | "not_answered" | "beta" | "findings";
   findings?: number; // with status "findings": how many there are, and how many were verified

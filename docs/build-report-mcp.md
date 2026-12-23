@@ -73,3 +73,18 @@ One section for each step X1 to X6 of [the design](design/mcp-a2a.md). Every che
   - Results are text only. The package could send them a second time in another form, which would double what the AI reads.
 - **Found while building:** a stray print could reach standard output when the bridge ended, because Python kept it in a buffer. The test shows it, and it is fixed.
 - **Risks:** not tried with Claude Desktop or Claude Code, because their settings are yours. The steps are in the manual checklist. `claude mcp add` puts the token into the history of PowerShell, and the page says so.
+
+## X5: calculating
+
+- **Checks:** 179 modules: 178 passed in the full run. `test_history` failed on a comparison of two times while the computer was busy, and passed 3 of 3 times alone. Its check no longer uses a clock: saving is now held up on purpose, and the answer has to arrive before it ends. Eval gate 56/56 with 0 verified-wrong, type check and build pass.
+- **Safeguards broken:** 23 of 23 caught, and one more for the changed check in `test_history`; the unbroken controls passed.
+- **Migration:** `0023_outside_calculations.sql`: a new kind of saved result, with the access token it came through.
+- **Same figures as the page:** the four evaluation files give 36 plans. 33 gave exactly the page's figures. The other 3 list rows, so they are refused.
+- **Changes from the design:**
+  - A calculation has its own tab in History, *AI programs*. The page says which program asked.
+  - A title says what was calculated, but no value of a condition, because it could name a person.
+  - Grouped by a text that is different in almost every row, a summary would list the rows. That is refused when more than 50 groups, and more than half of them, are a single row.
+  - The smallest, largest and middle value are values of one cell, so personal data in them is masked.
+  - The switch of the owner is asked again just before saving.
+  - The bridge does not mark this tool as reading only, because it adds an entry to History. An AI program may therefore ask for permission more often.
+- **Risks:** a calculation that takes longer than 30 seconds is not stopped, only its answer. It keeps the person's turn until it ends.

@@ -137,8 +137,8 @@ def main():
         fake.server_close()
     new, c = out["memory"], out["memory"]["calls"]
     check("a client of the newest and one of the older protocol see the same tools", new["tools"] == out["old"]["tools"] and new["protocol"] > out["old"]["protocol"], (new["protocol"], out["old"]["protocol"]))
-    check("... which are the approved ones, all marked as reading only", {k: [v["title"], v["description"], v["fields"]] for k, v in new["tools"].items()} == {k: [v[0], v[2], v[3]] for k, v in approved["tools"].items()}
-          and all(v["reads"] for v in new["tools"].values()) and new["instructions"] == approved["instructions"])
+    check("... which are the approved ones, marked as reading only when they are", {k: [v["title"], v["description"], v["fields"]] for k, v in new["tools"].items()} == {k: [v[0], v[2], v[3]] for k, v in approved["tools"].items()}
+          and {k for k, v in new["tools"].items() if not v["reads"]} == {"calculate"} and new["instructions"] == approved["instructions"])
     said = json.loads(text(c["ok"]))
     check("a result arrives whole, with the link to the page", said == {"page": "http://localhost:3000/w/1/datasets", "datasets": [{"name": "Grüße.csv", "page": "/evil"}]} and not c["ok"]["error"], c["ok"])
     said = json.loads(text(c["links"]))
@@ -173,7 +173,7 @@ def main():
         url = asha.post("/upload", content=b"region,amount\nNorth,5\nSouth,7\n", headers={**H, "x-filename": "sales.csv"}).json()["url"]
         asha.post("/privacy/preview", headers=H, json={"fileUrl": url, "filename": "sales.csv"})
         asha.post("/privacy/outside", headers=H, json={"outside": "figures"})
-        token = asha.post("/outside-tokens", headers=H, json={"name": "Test", "rights": ["read"], "days": 7}).json()["token"]
+        token = asha.post("/outside-tokens", headers=H, json={"name": "Test", "rights": ["read", "compute"], "days": 7}).json()["token"]
         from storage import datasets
         which = str(datasets.list_all(asha.user_id)[0][0].id)
         server = uvicorn.Server(uvicorn.Config(api.app, host="127.0.0.1", port=PORT, log_level="critical", lifespan="off"))
@@ -182,7 +182,8 @@ def main():
         until = time.monotonic() + 30
         while not server.started and t.is_alive() and time.monotonic() < until:
             time.sleep(0.05)
-        calls = {"list": ("list_data", {}), "describe": ("describe_dataset", {"dataset_id": which}), "answers": ("list_answers", {}), "answer": ("get_answer", {"type": "answer", "id": which}), "extra": ("list_data", {"workspace": "x"})}
+        calls = {"list": ("list_data", {}), "describe": ("describe_dataset", {"dataset_id": which}), "answers": ("list_answers", {}), "answer": ("get_answer", {"type": "answer", "id": which}), "extra": ("list_data", {"workspace": "x"}),
+                 "calculate": ("calculate", {"dataset_id": which, "plan": {"select": [{"agg": "sum", "column": "amount", "as": "total"}]}})}
         try:
             out = play("real", AST_OUTSIDE_TOKEN=token, AST_CALLS=json.dumps(calls))
             ended = play("real", AST_CALLS=json.dumps({"x": calls["list"]}))
@@ -190,7 +191,9 @@ def main():
             server.should_exit = True
             t.join(20)
     c = out["memory"]["calls"]
-    check("the list, the columns and the answers come through", "sales.csv" in text(c["list"]) and [x["name"] for x in json.loads(text(c["describe"]))["columns"]] == ["region", "amount"] and json.loads(text(c["answers"]))["total"] == 0 and "sales.csv" in text(out["pipes"]["call"]), c)
+    check("the list, the columns and the answers come through", "sales.csv" in text(c["list"]) and [x["name"] for x in json.loads(text(c["describe"]))["columns"]] == ["region", "amount"] and json.loads(text(c["answers"]))["total"] in (0, 1) and "sales.csv" in text(out["pipes"]["call"]), c)
+    said = json.loads(text(c["calculate"]))
+    check("a calculation comes through, with a link that opens it", said["rows"] == [[12]] and said["page"].startswith("http://localhost:3000/history/result/"), said)
     check("a wrong id and a wrong field are refused", "no such saved answer" in text(c["answer"]) and "did not accept" in text(c["extra"]), c)
     from auth import outside_tokens
     check("a wrong token gets the app's sentence", ended["memory"]["calls"]["x"] == {"error": True, "text": outside_tokens.NOT_ACCEPTED, "parts": 1}, ended["memory"]["calls"])

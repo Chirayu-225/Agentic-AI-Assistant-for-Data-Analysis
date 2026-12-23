@@ -21,6 +21,7 @@ import json
 import os
 import subprocess
 import sys
+import threading
 import time
 import uuid
 
@@ -82,7 +83,7 @@ def send(who, path, body=None, method=None):
 
 def everything(who) -> dict:
     """The whole history as the pages get it: every list, and every item opened."""
-    lists = {f"{route} {tab}": send(who, f"{route}?kind={tab}").json() for route in ("/history", "/results") for tab in ("all", "questions", "auto_analyze", "joins", "documents")}
+    lists = {f"{route} {tab}": send(who, f"{route}?kind={tab}").json() for route in ("/history", "/results") for tab in ("all", "questions", "auto_analyze", "joins", "documents", "outside")}
     opened = {i["id"]: send(who, f"/{'history' if i['type'] == 'answer' else 'results'}/{i['id']}").json() for i in lists["/history all"]["items"]}
     files = {i["id"]: send(who, "/multi-table/result", {"resultId": i["id"], "kind": "csv"}).text for i in lists["/results joins"]["items"]}
     return {"lists": lists, "opened": opened, "downloads": files}
@@ -165,7 +166,7 @@ def main():
     items = lambda who=asha, q="": send(who, "/history" + q).json()
     titles = lambda q: [i["title"] for i in items(q=q)["items"]]
     check("everything, the newest first", titles("") == ["sales with their country", "Why north?", "Auto-Analyze, 2 findings", "the peak, as code", question], titles(""))
-    for tab, want in {"questions": 3, "auto_analyze": 1, "joins": 1, "documents": 0, "nonsense": 5}.items():
+    for tab, want in {"questions": 3, "auto_analyze": 1, "joins": 1, "documents": 0, "outside": 0, "nonsense": 5}.items():
         check(f"the tab {tab}: {want}", items(q=f"?kind={tab}")["total"] == want)
     check("search looks in questions and in dataset names, whatever the case", titles("?search=NORTH") == ["Why north?"] and titles("?search=people.CSV") == ["sales with their country"] and titles("?search=%25") == [])
     check("only results on the other list", [i["kind"] for i in send(asha, "/results").json()["items"]] == ["join", "auto_analyze"])
@@ -257,15 +258,13 @@ def main():
         check("... said once in the log, without the question", log.getvalue().count("was not saved") == 1 and "peak" not in log.getvalue(), log.getvalue())
         check("... and nothing is in the history", items()["total"] == count)
     api.SAVE_WAIT_S = 0.3
-    saved.save_answer = lambda *a, **k: time.sleep(2)
-    began = time.time()
+    go_on, ended = threading.Event(), []
+    saved.save_answer = lambda *a, **k: (go_on.wait(20), ended.append(1))          # saving is stuck until the answer is here
     got = send(asha, "/analyze", {**file, "query": "the peak, as code"}).json()
-    took = time.time() - began
+    before_it_ended = not ended
+    go_on.set()
     api.SAVE_WAIT_S = 30
-    saved.save_answer = lambda *a, **k: uuid.uuid4()
-    began = time.time()
-    send(asha, "/analyze", {**file, "query": "the peak, as code"})
-    check("slow saving does not hold the answer up", got["resultData"] == 300 and got["saved"] == {"note": api.NOT_SAVED_YET} and took < (time.time() - began) + 1.5, (took, got.get("saved")))
+    check("slow saving does not hold the answer up", got["resultData"] == 300 and got["saved"] == {"note": api.NOT_SAVED_YET} and before_it_ended, got.get("saved"))
     saved.save_answer, saved.save_result, api.SAVE_WAIT_S = real
 
     print("\n== secrets ==")

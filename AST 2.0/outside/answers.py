@@ -17,7 +17,7 @@ from storage import documents, policy, saved
 NO_ANSWER = "There is no such saved answer in this workspace."
 IN_THE_APP = Own("Open the app to see this answer.")
 _KIND = {"question": "question", "follow_up": "follow-up question", "document_question": "question about a document", "document_insights": "key insights of a document",
-         saved.REPORT: "Auto-Analyze report", saved.JOIN: "question across several datasets"}
+         saved.REPORT: "Auto-Analyze report", saved.JOIN: "question across several datasets", saved.OUTSIDE: "calculation for an AI program"}
 _CHECK = {"cross_checked": "calculated twice with the same result", "not_checked": "not calculated twice", "beta": "beta: not checked", "not_answered": "was not answered"}
 _QUOTED = re.compile(r'"(?:[^"]|"")*"' + "|'(?:[^']|'')*'")
 _SUMMARY = re.compile(r"\b(count|sum|avg|median|min|max)\s*\(", re.I)
@@ -90,7 +90,7 @@ def _of_a_table(space, s: saved.Saved) -> tuple[dict, tuple]:
     with opened(space, str(s.used[0].dataset_id)) as t:
         if t.guarded:
             return {"note": IN_THE_APP}, ()
-        if s.kind == "question":
+        if s.kind in ("question", saved.OUTSIDE):
             figures = _figures(s.body)
             return {"title": s.title, **(figures or {"note": IN_THE_APP})}, (FIGURES,)
         if s.kind == saved.REPORT:
