@@ -24,6 +24,7 @@ Layers, lowest first (a package may use the ones above it in this list, never be
   rag                            document questions; uses ingestion, llm, security, storage (each user's folder)
   erasure                        deletes one item or a whole account, so it reaches into every place that keeps something of a user
   jobs                           what a worker process does: indexing, Auto-Analyze and the cleaning agent. Follows the signals of a deletion, so it uses erasure
+  outside                        what an AI program outside of the app may ask for, and what may leave. Has rules of its own on top of all others
   evaluation                     measures the others; nothing imports it
   api.py                         the HTTP layer; nothing imports it
 """
@@ -35,7 +36,7 @@ import sys
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 PACKAGES = ["analysis", "audit", "auth", "data_cleaning", "erasure", "evaluation", "execution",
-            "ingestion", "jobs", "llm", "rag", "security", "storage"]
+            "ingestion", "jobs", "llm", "outside", "rag", "security", "storage"]
 
 ALLOWED = {
     "audit": {"storage"},
@@ -50,6 +51,7 @@ ALLOWED = {
     "rag": {"ingestion", "llm", "security", "storage"},
     "erasure": {"analysis", "audit", "auth", "llm", "rag", "security", "storage"},
     "jobs": {"analysis", "audit", "auth", "data_cleaning", "erasure", "ingestion", "llm", "rag", "security", "storage"},
+    "outside": {"analysis", "llm", "security", "storage"},
     "evaluation": {"analysis", "data_cleaning", "execution", "ingestion", "rag"},
     "api": {"analysis", "audit", "auth", "data_cleaning", "erasure", "execution", "ingestion", "jobs", "llm", "rag",
             "security", "storage"},

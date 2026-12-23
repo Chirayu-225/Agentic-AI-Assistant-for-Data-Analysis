@@ -189,6 +189,13 @@ Short sections for the project report, one for each feature. "Tested" means an a
 **How it was tested.** `test_limit_and_pause.py` pauses an account while a job of it runs: the job makes no more AI call and saves nothing. Others in the same team go on working. After resuming, the same session works again. Two administrators who pause each other at the same moment: one always stays.
 **Limits.** An AI call that is already on its way is not cut off. Cancelled jobs must be started again by hand.
 
+## What an outside AI program may get
+
+**What it does.** An AI program outside of this app can later ask it for figures. This part decides what may leave. It starts switched off for every workspace.
+**How it works.** An owner chooses between nothing, figures, and figures with text of documents. The privacy level still counts above that. Every result must say what it contains, otherwise it is refused. Personal data, secrets, web addresses and invisible letters are taken out of names and texts. Only summaries can be calculated. In a file with private columns, a figure must stand for at least 5 rows, and small groups are shown together.
+**How it was tested.** `test_leaving.py` tries a marker of each kind at each level and switch position. `test_summaries.py` tries groups of 4 and of 5, filters that leave few rows or leave few out, and private columns in every place of a calculation.
+**Limits.** Somebody who compares many large groups with each other could still work something out. Names of people inside ordinary text cells are not recognised.
+
 ## Clean-up of old data
 
 **What it does.** A command lists data left from before accounts and removes it only when asked.

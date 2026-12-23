@@ -23,7 +23,7 @@ import tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 WEB = os.path.normpath(os.path.join(ROOT, "..", "AST NextJS"))
-PACKAGES = ["analysis", "auth", "data_cleaning", "execution", "ingestion", "jobs", "llm", "rag", "security", "storage"]
+PACKAGES = ["analysis", "auth", "data_cleaning", "execution", "ingestion", "jobs", "llm", "outside", "rag", "security", "storage"]
 
 RULES = [
     ("UPPER_SNAKE_CASE name", re.compile(r"\b[A-Z][A-Z0-9]*_[A-Z0-9_]*[A-Z0-9]\b")),
@@ -65,7 +65,7 @@ CONSTANTS = re.compile(r"(ERROR|MESSAGE|NOTE|PHRASE|LABELS|WORDS|WARNING|NOT_FOU
 FUNCTIONS = re.compile(r"(message|note|warning|meaning|words|phrase|sentence|plain_)", re.I)
 # Exceptions whose own text is shown to the user. (PlanError and the like go back to the model, not to the screen.)
 SHOWN = {"ConnectorError", "UploadTooLarge", "HTTPException", "UserFacingError", "DeadlineExceeded", "ProviderUnavailable",
-         "DailyLimitReached", "ProviderRateLimited", "ProvidersFailed", "SignInRefused"}
+         "DailyLimitReached", "NotGiven", "Refused", "ProviderRateLimited", "ProvidersFailed", "SignInRefused"}
 SHOWN_VALUE_ERRORS = ("rag", "storage" + os.sep + "local_store.py")
 
 

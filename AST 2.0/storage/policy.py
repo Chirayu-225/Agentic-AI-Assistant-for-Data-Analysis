@@ -23,11 +23,12 @@ class WorkspacePolicy:
     backup: str
     high_risk: str
     viewers_download: bool
+    outside: str = "off"            # what AI programs outside of the app may get (outside/leaving.py). Changed by write_outside() only
 
 
 def read(space: Space) -> WorkspacePolicy:
     with database.transaction(space) as conn:
-        row = conn.execute("SELECT level, backup, high_risk, viewers_download FROM ast_policy()").fetchone()
+        row = conn.execute("SELECT level, backup, high_risk, viewers_download, outside_ai FROM ast_policy()").fetchone()
     if row is None:
         raise Unreadable("this person is not in this workspace any more")
     return WorkspacePolicy(*row)
@@ -41,6 +42,14 @@ def write(space: Space, new: WorkspacePolicy) -> None:
     """For an owner. It counts from the next text for the AI on."""
     with database.transaction(space) as conn:
         how = conn.execute("SELECT ast_set_policy(%s, %s, %s, %s)", (new.level, new.backup, new.high_risk, new.viewers_download)).fetchone()[0]
+    if how != "done":
+        raise NotAllowed("Only an owner of this workspace can change this.")
+
+
+def write_outside(space: Space, outside: str) -> None:
+    """For an owner. Allowing more ends every yes to a file whose report says high."""
+    with database.transaction(space) as conn:
+        how = conn.execute("SELECT ast_set_outside(%s)", (outside,)).fetchone()[0]
     if how != "done":
         raise NotAllowed("Only an owner of this workspace can change this.")
 
