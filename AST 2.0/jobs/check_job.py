@@ -7,6 +7,7 @@ while this check was running, and no other job was added for it.
 """
 from __future__ import annotations
 
+from jobs import brief_job
 from jobs.lease import Lease, Lost
 from monitoring import watch
 from storage import checks, database, in_use, job_queue, owner as acting
@@ -29,9 +30,14 @@ def run(job: Job, lease: Lease) -> bool:
                     raise Lost()
                 if checks.seen(conn, space, feed_id) == before:
                     job_queue.end(conn, job, "done")
-                    return True
-    with database.transaction(space) as conn:
-        return not job_queue.end(conn, job, "failed")
+                    waited = brief_job.follow(conn, space)
+                    break
+        else:
+            with database.transaction(space) as conn:
+                return not job_queue.end(conn, job, "failed")
+    if waited:
+        job_queue.wake_workers()
+    return True
 
 
 def failed(job: Job, _error: BaseException) -> None:

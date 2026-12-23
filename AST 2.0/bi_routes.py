@@ -4,7 +4,7 @@ with add(), and hands in what every route there uses: who may look (Reads), who 
 
 No `from __future__ import annotations` here: FastAPI has to see Reads and Changes themselves, not their names.
 """
-from datetime import date, time
+from datetime import date, datetime, time, timedelta, timezone
 from types import SimpleNamespace
 from typing import Annotated, Literal, Optional
 
@@ -12,24 +12,27 @@ from pydantic import BaseModel, Field
 
 from agents import metric_specialist
 from audit import audit_log
+from briefs import facts as brief_facts, text as brief_text
 from erasure import goes_with
+from jobs import brief_job
 from jobs import dataset as dataset_work
 from jobs import privacy
 from llm.resilience import UserFacingError
 from metrics import catalogue, definition, periods, source, values
 from monitoring import arrivals, rules, sheet, why, words
 from auth import workspaces
-from storage import checks, dashboards, datasets, feeds, job_queue, kpi_rows, metric_rows, saved, schedules
+from storage import brief_rows, checks, dashboards, datasets, feeds, job_queue, kpi_rows, metric_rows, policy, saved, schedules
 
 NO_SUCH_FEED = {"success": False, "error": "This regular table is not available. Reload the page to see your list."}
 NO_SUCH_METRIC = {"success": False, "error": "This metric is not available. Reload the page to see your list."}
+NO_SUCH_BRIEF = {"success": False, "error": "This brief is not available. Reload the page."}
 NO_SUCH_DASHBOARD = {"success": False, "error": "This dashboard is not available. Reload the page."}
 NO_SUCH_SCHEDULE = {"success": False, "error": "This is not available. Reload the page."}
 NO_SUCH_KPI = {"success": False, "error": "This figure is not watched any more. Reload the page to see your list."}
 NO_SUCH_ALERT = {"success": False, "error": "This alert is not available. Reload the page to see your list."}
 NO_SUCH_FILE = {"success": False, "error": "This dataset is not available. Reload the page to see your list."}
-IN_PATH = "feeds|metrics|kpis|alerts|schedules|dashboards"                       # the first parts of these addresses, for the log, which leaves the ids out
-SAID = (why.Refused, sheet.Refused, job_queue.TooMany, UserFacingError, rules.Refused, metric_specialist.Refused, feeds.Refused, arrivals.Refused, catalogue.Refused, source.NotReadable, definition.Unusable)        # their text is written for the user
+IN_PATH = "feeds|metrics|kpis|alerts|schedules|dashboards|briefs"                       # the first parts of these addresses, for the log, which leaves the ids out
+SAID = (brief_facts.Refused, brief_text.Refused, why.Refused, sheet.Refused, job_queue.TooMany, UserFacingError, rules.Refused, metric_specialist.Refused, feeds.Refused, arrivals.Refused, catalogue.Refused, source.NotReadable, definition.Unusable)        # their text is written for the user
 
 Id = Annotated[str, Field(max_length=64)]
 
@@ -116,6 +119,27 @@ class DailySheet(BaseModel):
     enabled: bool = True
 
 
+class BriefSchedule(BaseModel):
+    weekday: Annotated[int, Field(ge=1, le=7)] = 1
+    time: Annotated[str, Field(pattern=r"^([01]\d|2[0-3]):[0-5]\d$")] = "08:00"
+    timeZone: Annotated[str, Field(max_length=60)] = schedules.ZONE
+    enabled: bool = True
+
+
+class NewBrief(BaseModel):
+    without: bool = False                                               # leave out the tables whose data does not hold the whole week
+
+
+class BriefText(BaseModel):
+    seen: Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]              # the version the page showed
+    lines: Annotated[list[Annotated[str, Field(max_length=5000)]], Field(max_length=200)]
+
+
+class BriefDecision(BaseModel):
+    seen: Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
+    approve: bool
+
+
 class DashboardName(BaseModel):
     name: Annotated[str, Field(max_length=200)]
 
@@ -179,6 +203,23 @@ def _schedule(s: schedules.Schedule, names: dict) -> dict:
             "stopped": "It switched itself off, because the person who had switched it on is not an owner any more. An owner can switch it on again." if s.stopped else "",
             "hasLink": s.has_link, "lastTry": s.last_try.isoformat(timespec="seconds") if s.last_try else None, "lastState": s.last_state, "lastSaid": s.last_said}
 
+
+def _brief_row(b: brief_rows.Brief, names: dict) -> dict:
+    return {"id": str(b.id), "week": b.week.isoformat(), "name": periods.name(b.week, periods.WEEK), "revision": b.revision, "state": b.state, "madeAt": b.created_at.isoformat(timespec="seconds"),
+            "decidedAt": b.decided_at.isoformat(timespec="seconds") if b.decided_at else None, "decidedBy": names.get(str(b.decided_by), workspaces.FORMER) if b.decided_at and names else None}
+
+
+def _brief(b: brief_rows.Brief, names: dict) -> dict:
+    who = lambda no: names.get(str(b.writers.get(no)), workspaces.FORMER) if names else "you"
+    lines = [{"text": x["text"], "typedBy": who(x["by"]) if x.get("typed") else None, "changedBy": who(x["by"]) if "by" in x and not x.get("typed") else None} for x in b.lines]
+    return {**_brief_row(b, names), "seen": b.sha256, "facts": b.facts, "lines": lines, "current": b.current, "endsAt": (b.created_at + timedelta(days=brief_rows.DAYS)).isoformat(timespec="seconds")}
+
+
+DECIDED = {"none": NO_SUCH_BRIEF, "not allowed": NO_SUCH_BRIEF,
+           "changed": {"success": False, "error": "Somebody changed the text since you opened it. Read it again, then decide."},
+           "decided": {"success": False, "error": "This brief was decided already. Reload the page."},
+           "expired": {"success": False, "error": "This draft is older than 14 days, so it has ended. Make a new one."},
+           "data": {"success": False, "error": "The data changed since this draft was made, so it was not approved. A new draft is being made: read that one."}}
 
 NO_VALUES = "It is not computed yet for the current data."
 
@@ -665,3 +706,109 @@ def add(app, tools: SimpleNamespace) -> None:
             feed, wanted = catalogue.from_answer(space, found.used[0].dataset_id, found.body.get("plan"))
             return {"success": True, "feedId": str(feed.id), "written": {"name": found.title[:80], "definition": wanted.to_dict(), "sentence": definition.sentence(wanted), "note": ""}}
         return answer(work)
+
+    # ── weekly briefs ────────────────────────────────────────────────────────
+    def names_of(space) -> dict:
+        return workspaces.names(space) if space.team else {}
+
+    @app.get("/briefs")
+    def list_briefs(space: Reads):
+        def work():
+            names, plan = names_of(space), schedules.of(space, schedules.BRIEF)
+            found, week = brief_rows.list_all(space), brief_rows.week_of(datetime.now(timezone.utc), plan.time_zone if plan else schedules.ZONE)
+            missing = brief_facts.missing(space, week) if space.may_change and not any(b.week == week for b in found) else []
+            return {"success": True, "briefs": [_brief_row(b, names) for b in found], "schedule": _schedule(plan, names) if plan else None, "making": brief_rows.making(space),
+                    "week": {"start": week.isoformat(), "name": periods.name(week, periods.WEEK), "missing": missing, "watched": bool(kpi_rows.list_all(space))},
+                    "mayDownload": space.may_change or policy.read(space).viewers_download}
+        return answer(work)
+
+    @app.post("/briefs")
+    def make_brief(req: NewBrief, space: Changes):
+        """A draft for the last week that is over. A worker makes it."""
+        limit("medium", f"{space.person}:briefs")
+
+        def work():
+            plan = schedules.of(space, schedules.BRIEF)
+            week = brief_rows.week_of(datetime.now(timezone.utc), plan.time_zone if plan else schedules.ZONE)
+            begin(space, week, False, req.without)
+            return {"success": True}
+        return answer(work)
+
+    def begin(space, week, again: bool, without: bool) -> None:
+        if not kpi_rows.list_all(space):
+            raise brief_facts.Refused(brief_facts.NOTHING_WATCHED)
+        late = brief_facts.missing(space, week)
+        if late and not without:
+            raise brief_facts.Refused(f"The data for this week is not complete yet: {', '.join(m['feed'] for m in late)}.")
+        if len(late) == len({k.feed_id for k in kpi_rows.list_all(space)}):
+            raise brief_facts.Refused(brief_facts.NO_DATA)
+        brief_job.ask(space, week, again, without)
+
+    @app.post("/briefs/schedule")
+    def brief_schedule(req: BriefSchedule, space: Changes):
+        def work():
+            made = schedules.put(space, schedules.BRIEF, None, req.weekday, time.fromisoformat(req.time), req.timeZone, req.enabled)
+            audit_log.record("brief_schedule", kind="on" if made.enabled else "off")
+            return {"success": True, "schedule": _schedule(made, names_of(space))}
+        return answer(work)
+
+    @app.get("/briefs/{brief_id}")
+    def one_brief(brief_id: str, space: Reads):
+        def work():
+            found = brief_rows.get(space, brief_id)
+            return {"success": True, "brief": _brief(found, names_of(space))} if found else NO_SUCH_BRIEF
+        return answer(work)
+
+    @app.patch("/briefs/{brief_id}")
+    def change_brief(brief_id: str, req: BriefText, space: Changes):
+        def work():
+            found = brief_rows.get(space, brief_id)
+            if found is None:
+                return NO_SUCH_BRIEF
+            if found.state != brief_rows.DRAFT:
+                return DECIDED["decided"]
+            if found.sha256 != req.seen:
+                return DECIDED["changed"]
+            lines = brief_text.changed(found.lines, found.facts, req.lines, brief_rows.writer_no(space, found.id))
+            if not brief_rows.write(space, found.id, req.seen, lines):
+                return DECIDED["changed"]
+            audit_log.record("brief_changed")
+            return {"success": True, "brief": _brief(brief_rows.get(space, brief_id), names_of(space))}
+        return answer(work)
+
+    @app.post("/briefs/{brief_id}/decide")
+    def decide_brief(brief_id: str, req: BriefDecision, space: Changes):
+        """The only place where a brief is approved: a request of a signed-in person, for the text and the facts that were shown."""
+        def work():
+            wanted = feeds.as_id(brief_id)
+            how = brief_rows.decide(space, wanted, req.seen, req.approve) if wanted else "none"
+            if how == "data":
+                begin(space, brief_rows.get(space, wanted).week, True, True)
+            if how != "done":
+                return DECIDED[how]
+            audit_log.record("brief_decided", kind="approved" if req.approve else "rejected")
+            return {"success": True, "brief": _brief(brief_rows.get(space, wanted), names_of(space))}
+        return answer(work)
+
+    @app.post("/briefs/{brief_id}/again")
+    def brief_again(brief_id: str, req: NewBrief, space: Changes):
+        """A new draft for the week of this one. An approved brief stays until the new one is approved."""
+        limit("medium", f"{space.person}:briefs")
+
+        def work():
+            found = brief_rows.get(space, brief_id)
+            if found is None:
+                return NO_SUCH_BRIEF
+            begin(space, found.week, True, req.without)
+            return {"success": True}
+        return answer(work)
+
+    @app.get("/briefs/{brief_id}/deletion")
+    def brief_deletion(brief_id: str, space: Changes):
+        return answer(lambda: tools.goes_with(goes_with.brief(space, brief_id), NO_SUCH_BRIEF))
+
+    @app.delete("/briefs/{brief_id}")
+    def delete_brief(brief_id: str, space: Changes):
+        def work():
+            return goes_with.brief(space, brief_id) is not None and brief_rows.erase(space, feeds.as_id(brief_id))
+        return deleted(space, "brief_deleted", NO_SUCH_BRIEF, work)

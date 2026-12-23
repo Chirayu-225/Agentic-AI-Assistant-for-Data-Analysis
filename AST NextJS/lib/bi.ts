@@ -23,6 +23,7 @@ export const BI = {
   alerts: { what: "alert", list: ["GET"], actions: [], item: ["GET", "PATCH"], steps: {} },
   schedules: { what: "schedule", list: ["GET"], actions: [], item: ["GET"], steps: {} },
   dashboards: { what: "dashboard", list: ["GET", "POST"], actions: [], item: ["GET", "PATCH"], steps: { pin: "POST", unpin: "POST" } },
+  briefs: { what: "brief", list: ["GET", "POST"], actions: ["schedule"], item: ["GET", "PATCH"], steps: { decide: "POST", again: "POST" } },
 } satisfies Record<string, Offered>;
 
 export type BiKind = keyof typeof BI;
@@ -238,4 +239,54 @@ export interface Dashboard {
   name: string;
   checking: boolean;
   tiles: Tile[];
+}
+
+export type BriefState = "draft" | "approved" | "rejected" | "expired" | "replaced";
+export interface BriefRow {
+  id: string;
+  week: string; // its Monday
+  name: string; // week of 14 Dec 2026
+  revision: number;
+  state: BriefState;
+  madeAt: string;
+  decidedAt: string | null;
+  decidedBy: string | null;
+}
+
+export interface BriefFigure {
+  metric: string;
+  name: string;
+  feed: string;
+  unit: string;
+  better: string;
+  value: number | null;
+  before: number | null;
+  percent: number | null;
+  target: number | null;
+  problem: string;
+  expected: { value: number; low: number; high: number; name: string } | null;
+  noForecast: string;
+}
+
+export interface Brief extends BriefRow {
+  seen: string; // the fingerprint of what is shown: approving names it
+  current: boolean; // of a draft: the data is still the same
+  endsAt: string;
+  lines: { text: string; typedBy: string | null; changedBy: string | null }[];
+  facts: {
+    name: string;
+    figures: BriefFigure[];
+    alerts: { sentence: string }[];
+    moreAlerts: number;
+    remarks: { metric: string; text: string }[];
+    leftOut: { feed: string; completeTo: string | null }[];
+  };
+}
+
+export interface BriefList {
+  briefs: BriefRow[];
+  schedule: Schedule | null;
+  making: boolean;
+  week: { start: string; name: string; missing: { feed: string; completeTo: string | null }[]; watched: boolean };
+  mayDownload: boolean;
 }

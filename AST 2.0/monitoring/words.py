@@ -90,3 +90,12 @@ def split(column: str, found, unit: str) -> str:
 def expected(name: str, step: dict, said, unit: str, start: date, period: str) -> str:
     return (f"{name} may be about {figure(step['value'], unit)} {when(start, period)}, and probably between {figure(step['low'], unit)} and {figure(step['high'], unit)}. "
             f"Method: {said.words}. In earlier {period}s it was off by {figure(said.typical_error, unit)} on average.")
+
+
+def against(value, target, unit: str) -> str:
+    """The words of a value beside its target. Whether that is good is not said."""
+    if value is None or target is None:
+        return ""
+    if value == target:
+        return f"That is the target of {figure(target, unit)}."
+    return f"That is {figure(abs(value - target), unit)} {'above' if value > target else 'below'} the target of {figure(target, unit)}."

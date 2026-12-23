@@ -21,6 +21,12 @@ const why = (o) => ({ sentence: "Net fell by 27.5%.", unit: "₹", before: side(
   splits: [{ column: "region", addsUp: true, sentence: "By region, the largest part is South.", others: { count: 12, part: 5 }, groups: [{ name: "South", before: 200, after: 90, part: -110, itself: null, size: null, state: "both" }, { name: "East", before: 0, after: 25, part: 25, itself: null, size: null, state: "new" }] },
     { column: "shop", withheld: "The groups do not add up." }], ...o });
 const plan = (o) => ({ id: "s", kind: "fetch", feedId: "f", weekday: null, time: "06:00", timeZone: "UTC", enabled: true, nextDue: null, runAs: "asha@example.com", stopped: "", hasLink: true, lastTry: "2026-12-14T06:00:00Z", lastState: "same", lastSaid: "", ...o });
+const brief = (o) => ({ id: "b", week: "2026-12-14", name: "week of 14 Dec 2026", revision: 2, state: "draft", madeAt: "2026-12-21T00:00:00Z", decidedAt: null, decidedBy: null, seen: "s", current: true, endsAt: "2027-01-04T00:00:00Z",
+  lines: [{ text: "Net fell by 27.5% <b>.", typedBy: null, changedBy: null }, { text: "We expect ₹−350.", typedBy: "ben@example.com", changedBy: null }, { text: "A holiday.", typedBy: null, changedBy: "ben@example.com" }],
+  facts: { name: "w", figures: [{ metric: "m", name: "Net <i>", feed: "Sales", unit: "₹", better: "higher", value: 290, before: 400, percent: -27.5, target: 320, problem: "", expected: { value: 300, low: 250, high: 350, name: "n" }, noForecast: "" },
+    { metric: "n", name: "Bad", feed: "Sales", unit: "", better: "neither", value: null, before: null, percent: null, target: null, problem: "Two ways differ.", expected: null, noForecast: "" }],
+    alerts: [{ sentence: "Net was low." }], moreAlerts: 2, remarks: [{ metric: "Net", text: "Few rows." }], leftOut: [{ feed: "Stock", completeTo: "2026-12-06" }] }, ...o });
+const weekly = { briefs: [], schedule: { enabled: true }, making: false, mayDownload: true, week: { start: "2026-12-14", name: "week of 14 Dec 2026", watched: true, missing: [{ feed: "Orders", completeTo: "2026-12-19" }, { feed: "Stock", completeTo: null }] } };
 const kpi = (o) => ({ id: "k", metric: metric({}), period: "week", target: 300, rules: [{ kind: "unusual", settings: {}, enabled: true, why: "There are fewer than 12." }, { kind: "limit", settings: {}, enabled: false, why: "hidden" }], last: series({}), ...o });
 const v = (name, value) => ({ start: "2026-12-01", name, value, rows: 3 });
 const series = (o) => ({ period: "week", completeTo: "2026-12-13", withoutDate: 0, openRows: 0, problem: "", values: [v("week of 30 Nov 2026", 400), v("week of 7 Dec 2026", 290)], ...o });
@@ -48,6 +54,10 @@ process.stdout.write(JSON.stringify({
   tile: [{}, { why: "It is not computed yet for the current data.", series: null }, { forecast: { why: "At least 23." } }].map((o) => out(h(load("components/DashboardTile").MetricTile, { tile: { id: "t", what: "metric", itemId: "m", title: "Net", metric: metric({}), series: series({}), why: "", ...o } }))),
   frame: [true, false].map((mayChange) => out(h(load("components/DashboardTile").default, { tile: { id: "t", what: "metric", itemId: "m", title: "Net <b>x</b>", why: "w", series: null }, first: true, last: false, busy: false, onMove() {}, onRemove() {} }))),
   picture: out(h(load("components/DashboardTile").PictureNote, { data: { success: true, item: { id: "a", kind: "question", title: "q", savedAt: "2026-12-14T00:00:00Z" }, sources: [{ id: "d", name: "one.csv", versionNo: 1, currentVersionNo: 2, changed: true }] } })),
+  brief: out(h(load("components/BriefPage").BriefText, { lines: brief({}).lines })), briefFacts: out(h(load("components/BriefPage").BriefFacts, { facts: brief({}).facts })),
+  briefRows: out(h(load("components/BriefsHome").BriefRows, { briefs: ["draft", "approved", "rejected", "expired", "replaced"].map((state) => brief({ id: state, state })) })),
+  week: [[{}, true], [{ making: true }, true], [{ week: { ...weekly.week, missing: [] } }, true], [{ week: { ...weekly.week, watched: false } }, true], [{}, false], [{ briefs: [brief({})] }, true], [{ schedule: null }, true]].map(([o, may]) => out(h(load("components/BriefsHome").WeekNote, { list: { ...weekly, ...o }, mayChange: may }))),
+  pdf: load("lib/briefPdf").briefParts(brief({ state: "approved", decidedAt: "2026-12-14T00:00:00Z", decidedBy: "dan@example.com" })).map((p) => load("lib/briefPdf").forPdf(p.text)), signs: ["−₹110", "नमस्ते 5", "é “x” – 3 €", "a\u0007b"].map(load("lib/briefPdf").forPdf),
   daily: [[null, true], [null, false], [plan({}), false], [plan({ enabled: false, stopped: "It switched itself off." }), true], [plan({ lastState: "failed", lastSaid: "Google asked for <b>a sign-in</b>." }), true]].map(([schedule, mayChange]) => out(h(load("components/DailySheet").default, { feedId: "f", schedule, mayChange, onChanged() {} }))),
   figures: [[0, "₹"], [null, "₹"], [-1234.567, "₹"], [0.0123, ""], [12.5, "%"], [3, "kg"]].map((a) => fig.figure(...a)),
   changes: [[100, 112.5], [0, 5], [-10, 5], [100, 100], [null, 5], [200, 100]].map((a) => fig.change(...a, "₹")),
@@ -115,6 +125,15 @@ def main():
     check("... without a figure the reason stands alone, and without a forecast its reason", "not computed yet" in b and "₹" not in b and "No forecast. At least 23." in c, (b, c))
     check("the name of a tile is text, and the first one cannot move forward", "Net <b>x</b>" in views.words(o["frame"][0]) and "Net <b>" not in o["frame"][0] and "disabled" in o["frame"][0] and "Take off" in o["frame"][0])
     check("a pinned answer says its day and version, that it does not change, and that the file did", all(x in w["picture"] for x in ("Saved 14 Dec 2026, version 1", "does not change with newer data", "one.csv is on version 2 now")), w["picture"])
+    print("\n== weekly brief ==")
+    check("a typed figure and other words of a person are marked, computed lines are not", "typed by ben@example.com, not computed" in w["brief"] and "A holiday. ✎ written by ben" in w["brief"] and w["brief"].count("✎") == 2 and "<b>" not in o["brief"], w["brief"])
+    check("the figures: value, before, change, target and what is expected; a problem in its place", all(x in w["briefFacts"] for x in ("₹290", "₹400", "−27.5%", "₹320 ✕ not met", "₹300 (₹250 to ₹350)", "Two ways differ.", "not available", "And 2 more", "Stock is left out", "6 Dec 2026")) and "<i>" not in o["briefFacts"], w["briefFacts"])
+    check("every state has words and a sign of its own", all(x in w["briefRows"] for x in ("◷ Draft", "✓ Approved", "✕ Rejected", "◌ Ended", "↻ Replaced")))
+    a, b, c, d, e, f, g = (views.words(x) for x in o["week"])
+    check("what stands between the week and its brief", "Orders ends on 19 Dec 2026, Stock has no file" in a and "newer data arrives" in a and "being made" in b and "no brief for the week of" in c and "Watch a figure first" in d and e == f == "" and "newer data arrives" not in g, (a, b, c, d, e, f, g))
+    said = " ".join(p[0] for p in o["pdf"])
+    check("the PDF says the same: approval, figures, typed marks, what is left out", all(x in said for x in ("Approved by dan@example.com", "Net fell by 27.5%", "[typed by ben@example.com, not computed]", "Rs 290, -27.5% against Rs 400", "target Rs 320", "Stock is left out")), said)
+    check("... and a minus or a currency never disappears; what cannot be shown is a question mark, and is told", o["signs"][0] == ["-Rs 110", False] and o["signs"][1][1] is True and o["signs"][1][0].endswith(" 5") and "?" in o["signs"][1][0] and o["signs"][2] == ['é "x" - 3 EUR ', False] and o["signs"][3] == ["a?b", True], o["signs"])
     print("\n== figures ==")
     check("how they are written", o["figures"] == ["₹0", "not available", "−₹1,234.57", "0.0123", "12.5%", "3 kg"], o["figures"])
     check("a change from 0 or from below 0 is a difference, not a percentage", o["changes"] == ["+12.5%", "+₹5", "+₹15", "no change", "", "−50%"], o["changes"])

@@ -12,7 +12,7 @@ from datetime import datetime
 
 from auth import accounts, workspaces
 from erasure import erase
-from storage import added_by, dashboards, database, datasets, documents, feeds, kpi_rows, metric_rows, saved, schedules
+from storage import added_by, brief_rows, dashboards, database, datasets, documents, feeds, kpi_rows, metric_rows, saved, schedules
 from storage.space import Space, personal
 
 
@@ -67,7 +67,7 @@ def dataset(owner, dataset_id: str) -> dict | None:
         return None
     erase.refuse_if_not_allowed(owner, "dataset", found.id)
     used, made = _used(owner, [found.id])
-    return {"name": found.name, "goes": [_and([_n(found.version_count, "version"), *_made_from(used)]), *_alerts(owner, "dataset", found.id), *_tiles(owner, "dataset", found.id), *_current_file(owner, [found.id])],
+    return {"name": found.name, "goes": [_and([_n(found.version_count, "version"), *_made_from(used)]), *_alerts(owner, "dataset", found.id), *_tiles(owner, "dataset", found.id), *_briefs(owner, [found.id]), *_current_file(owner, [found.id])],
             "stays": _new_datasets(made) + _shared(owner, {found.file_sha256}, {found.id})}
 
 
@@ -79,6 +79,20 @@ def _alerts(owner, what: str, item_id) -> list[str]:
 def _tiles(owner, what: str, item_id) -> list[str]:
     count = dashboards.tiles_of(owner, what, item_id)
     return [_n(count, "tile") + " on a dashboard"] if count else []
+
+
+def _briefs(owner, dataset_ids: list) -> list[str]:
+    count = brief_rows.count_with(owner, dataset_ids) if dataset_ids else 0
+    return [_n(count, "weekly brief") + f" with figures of {'it' if len(dataset_ids) == 1 else 'them'}"] if count else []
+
+
+def brief(owner, brief_id: str) -> dict | None:
+    found = brief_rows.get(owner, brief_id)
+    if found is None:
+        return None
+    if owner.role != "owner":
+        raise erase.NotYours()
+    return {"name": f"The brief for the week of {found.facts['name'].removeprefix('week of ')}", "goes": ["this revision of the brief, with its text and figures"], "stays": ["The metrics, their files and every other brief."]}
 
 
 def dashboard(owner, dashboard_id: str) -> dict | None:
@@ -141,6 +155,7 @@ def document(owner, document_id: str) -> dict | None:
     pinned = sum(dashboards.tiles_of(owner, "document", i) for i in ids) + sum(dashboards.tiles_of(owner, "dataset", t.id) for t in plan.tables)
     if pinned:
         goes.append(_n(pinned, "tile") + " on a dashboard")
+    goes += _briefs(owner, [t.id for t in plan.tables])
     if plan.older:
         goes.append(f"{_n(len(plan.older), 'older document')} with the same name, added on {_and([_day(d.created_at) for d in plan.older[:3]])}"
                     f"{' and before' if len(plan.older) > 3 else ''}")
@@ -196,7 +211,7 @@ def _counts(owner: Space) -> dict[str, int]:
 
 def _regular(space) -> list[str]:
     """What only some workspaces have, so it is named only when it is there."""
-    counts = (len(feeds.list_all(space)), "regular table"), (len(metric_rows.list_all(space)), "metric"), (len(dashboards.list_all(space)), "dashboard")
+    counts = (len(feeds.list_all(space)), "regular table"), (len(metric_rows.list_all(space)), "metric"), (len(dashboards.list_all(space)), "dashboard"), (len(brief_rows.list_all(space)), "weekly brief")
     return [_n(count, what) for count, what in counts if count]
 
 

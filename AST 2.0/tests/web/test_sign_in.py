@@ -82,7 +82,7 @@ def main():
 
         print("== before signing in ==")
         guest = site.browser()
-        for path in ("/", "/datasets", "/metrics", "/monitor", "/dashboards", "/history", "/account", "/activity"):
+        for path in ("/", "/datasets", "/metrics", "/monitor", "/dashboards", "/briefs", "/history", "/account", "/activity"):
             r = guest.get(path)
             check(f"{path} leads to the sign-in page", r.status_code == 307 and urlsplit(r.headers["location"]).path == "/signin"
                   and parse_qs(urlsplit(r.headers["location"]).query)["callbackUrl"] == [path], r.headers)

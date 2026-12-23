@@ -99,8 +99,18 @@ One section for each step of section 13 in [the design](design/phase-2.md), in t
 
 ## D1: dashboards
 
+- **Commit:** `af89a68`
 - **Checks:** suite 185 of 185; the eval gate (56 of 56 correct), the type check and the build passed.
 - **Safeguards broken:** 3, all caught.
 - **Migration:** `0036_dashboards.sql`
 - **Changes from the design:** whole Auto-Analyze reports cannot be pinned. An editor deletes a page only when they made it and everything on it. The order and the limit of an answer do not become part of a metric.
 - **Risks:** a tile with a saved answer shows the answer as it was, with a note when the data has changed.
+
+## W2: weekly brief
+
+- **Checks:** suite 185 of 186 in the full run; the eval gate (56 of 56 correct), the type check and the build passed. `test_dataset_jobs` passed after the correction below.
+- **Safeguards broken:** 9, all caught. One was caught only after a test was made stricter.
+- **Migration:** `0037_briefs.sql`
+- **Changes from the design:** *Make it without* a late table is an addition. There is one line for each metric. The groups are looked at for the three largest changes. Viewers see neither drafts nor their figures. A changed definition or target also counts as newer data.
+- **Corrected in a test:** `test_dataset_jobs` compared two audit trails of data cleaning with the second in which each was put together. It now leaves that time out, and still compares all the rest.
+- **Risks:** a person can approve without reading, and a downloaded PDF cannot be taken back.

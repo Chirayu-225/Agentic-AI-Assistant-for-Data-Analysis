@@ -17,7 +17,7 @@ from tests.support import postgres as pg
 
 FAIL = []
 OWNED = ["datasets", "dataset_versions", "documents", "history", "results", "result_sources", "usage_daily", "jobs", "job_results", "feeds", "feed_files", "metrics", "metric_versions",
-         "metric_runs", "metric_values", "kpis", "alert_rules", "alerts", "schedules", "dashboards", "dashboard_tiles"]
+         "metric_runs", "metric_values", "kpis", "alert_rules", "alerts", "schedules", "dashboards", "dashboard_tiles", "briefs", "brief_sources", "brief_writers"]
 SHA = "a" * 64
 
 
@@ -40,7 +40,7 @@ def refused(fn):
 def fill(u):
     """One of everything for a user; returns the ids."""
     from storage import database
-    i = {k: uuid.uuid4() for k in ("dataset", "version", "version2", "document", "question", "result", "derived", "feed", "metric", "definition", "kpi", "rule", "board", "tile")}
+    i = {k: uuid.uuid4() for k in ("dataset", "version", "version2", "document", "question", "result", "derived", "feed", "metric", "definition", "kpi", "rule", "board", "tile", "brief")}
     with database.transaction(u) as c:
         c.execute("INSERT INTO datasets (id, workspace_id, name, file_sha256, bytes, source) VALUES (%s,%s,'orders.csv',%s,10,'upload')",
                   (i["dataset"], u, SHA))
@@ -73,6 +73,9 @@ def fill(u):
         c.execute("INSERT INTO dashboards (id, workspace_id, name) VALUES (%s,%s,'Monday')", (i["board"], u))
         c.execute("INSERT INTO dashboard_tiles (id, workspace_id, dashboard_id, metric_id, period, position) VALUES (%s,%s,%s,%s,'week',0)", (i["tile"], u, i["board"], i["metric"]))
         c.execute("INSERT INTO dashboard_tiles (workspace_id, dashboard_id, answer_id, position) VALUES (%s,%s,%s,1)", (u, i["board"], i["question"]))
+        i["brief"] = c.execute("SELECT ast_add_brief('2026-12-14', '{}', '[]', '{}', json_build_array(json_build_object('feed_id', %s::text, 'dataset_id', %s::text, 'version_id', %s::text, 'complete_to', '2026-12-20')), false)",
+                               (str(i["feed"]), str(i["dataset"]), str(i["version2"]))).fetchone()[0]
+        c.execute("INSERT INTO brief_writers (brief_id, no, workspace_id) VALUES (%s,1,%s)", (i["brief"], u))
         c.execute("INSERT INTO usage_daily (user_id, day, calls) VALUES (%s, current_date, 3)", (u,))
         c.execute("INSERT INTO jobs (workspace_id, kind, document_id) VALUES (%s, 'index_document', %s)", (u, i["document"]))
         for thing, answer in (("dataset", "'x', NULL"), ("derived", f"NULL, '{i['result']}'")):         # an answer, and a saved report
@@ -206,7 +209,7 @@ def rights(db, a):
             ("metrics", "name"), ("metrics", "description"),
             # 0033: watched figures, rules and alerts
             ("kpis", "target"), ("kpis", "changed_at"), ("alert_rules", "settings"), ("alert_rules", "enabled"), *(("alerts", x) for x in ("facts", "state", "note", "handled_by", "handled_at")),
-            ("dashboards", "name"), ("dashboard_tiles", "forecast"), ("dashboard_tiles", "position"),
+            ("dashboards", "name"), ("dashboard_tiles", "forecast"), ("dashboard_tiles", "position"), ("briefs", "lines"),
             # 0034: work that comes back by itself. Never for whom, and never when it is due: the database sets both
             *(("schedules", x) for x in ("weekday", "at_time", "time_zone", "enabled", "link", "last_try", "last_state", "last_said")),
             *(("jobs", x) for x in ("status", "not_before", "lease_until", "ended_at", "stage", "stage_done", "stage_total"))},
@@ -277,7 +280,7 @@ def erasing(db, a, b, mine, theirs, want, actors):
         with database.transaction(u) as c:
             return c.execute(f"SELECT {call}", params).fetchone()[0]
     calls = {"ast_erase_dataset(%s)": "dataset", "ast_erase_document(%s)": "document", "ast_erase_history(%s)": "question",
-             "ast_erase_result(%s)": "result", "ast_erase_feed(%s)": "feed", "ast_erase_metric(%s)": "metric", "ast_erase_kpi(%s)": "kpi", "ast_erase_dashboard(%s)": "board", "ast_unpin(%s)": "tile"}
+             "ast_erase_result(%s)": "result", "ast_erase_feed(%s)": "feed", "ast_erase_metric(%s)": "metric", "ast_erase_kpi(%s)": "kpi", "ast_erase_dashboard(%s)": "board", "ast_unpin(%s)": "tile", "ast_erase_brief(%s)": "brief"}
     check("another user's item: nothing happens, the same answer as for an unknown one",
           not any(erase(a, f, theirs[k]) or erase(a, f, uuid.uuid4()) for f, k in calls.items()) and counts(b) == want, counts(b))
     check("with no user set: nothing happens", not any(erase(None, f, mine[k]) for f, k in calls.items()) and not erase(None, "ast_erase_user()"))
@@ -285,7 +288,7 @@ def erasing(db, a, b, mine, theirs, want, actors):
     got = counts(a)
     check("... while the document and the dataset made from the join stay", got == {
         "datasets": 1, "dataset_versions": 0, "documents": 1, "history": 1, "results": 0, "result_sources": 0, "usage_daily": 1, "jobs": 2, "job_results": 0,
-        "feeds": 1, "feed_files": 1, "metrics": 1, "metric_versions": 1, "metric_runs": 0, "metric_values": 0, "kpis": 1, "alert_rules": 1, "alerts": 0, "schedules": 1, "dashboards": 1, "dashboard_tiles": 1}, got)
+        "feeds": 1, "feed_files": 1, "metrics": 1, "metric_versions": 1, "metric_runs": 0, "metric_values": 0, "kpis": 1, "alert_rules": 1, "alerts": 0, "schedules": 1, "dashboards": 1, "dashboard_tiles": 1, "briefs": 0, "brief_sources": 0, "brief_writers": 0}, got)
     with database.transaction() as c:
         paths = {r[0] for r in c.execute("SELECT path FROM erasures")}
     check("... and its files are noted for removal", paths == {
@@ -323,7 +326,7 @@ def main():
             for u, mail in ((a, "a@example.com"), (b, "b@example.com")):
                 c.execute("INSERT INTO users (id, email) VALUES (%s, %s)", (u, mail))
         mine, theirs = fill(a), fill(b)
-        want = {"datasets": 2, "dataset_versions": 2, "documents": 1, "history": 2, "results": 1, "result_sources": 1, "usage_daily": 1, "jobs": 3, "job_results": 2, "feeds": 1, "feed_files": 2, "metrics": 1, "metric_versions": 1, "metric_runs": 1, "metric_values": 1, "kpis": 1, "alert_rules": 1, "alerts": 1, "schedules": 1, "dashboards": 1, "dashboard_tiles": 2}
+        want = {"datasets": 2, "dataset_versions": 2, "documents": 1, "history": 2, "results": 1, "result_sources": 1, "usage_daily": 1, "jobs": 3, "job_results": 2, "feeds": 1, "feed_files": 2, "metrics": 1, "metric_versions": 1, "metric_runs": 1, "metric_values": 1, "kpis": 1, "alert_rules": 1, "alerts": 1, "schedules": 1, "dashboards": 1, "dashboard_tiles": 2, "briefs": 1, "brief_sources": 1, "brief_writers": 1}
         row_rules(a, b, mine, theirs, want)
         rights(db, a)
         actors = never_changed(db, a, b, mine, theirs)
