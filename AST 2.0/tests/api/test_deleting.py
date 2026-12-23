@@ -286,7 +286,7 @@ def _of(db, table: str, user_id: str, word: str) -> bool:
     shared = name not in ("usage_daily", "identities", "sessions", "request_counts")
     own = {"audit_entries": "actor = (SELECT audit_actor FROM users WHERE id = %s)", "users": "id = %s", "workspaces": "id = %s"}.get(
         name, "workspace_id = %s" if shared else "user_id = %s")
-    if name in ("erasures", "schema_migrations", "usage_all"):
+    if name in ("erasures", "schema_migrations", "usage_all", "usage_models"):
         return True
     with db.connect("ast_owner") as c:
         return any(word.encode() in (_opened(bytes(v)) if isinstance(v, (bytes, memoryview)) else json.dumps(v, default=str, ensure_ascii=False).encode())

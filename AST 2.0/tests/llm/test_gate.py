@@ -29,6 +29,9 @@ def main():
 
     class Counter:
         take = staticmethod(lambda day, cap, before: counted.append(1) or (lambda: counted.append(-1)))
+        take_model = staticmethod(lambda day, model, cap, before: True)
+        give_back_model = staticmethod(lambda day, model: None)
+        models = staticmethod(lambda day: {})
         note_backup = staticmethod(lambda day, answered: None)
         read = staticmethod(lambda day: {})
 

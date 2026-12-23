@@ -57,6 +57,15 @@ class _Calls:
             raise llm_provider.DailyLimitReached(refusal)
         return lambda: usage.give_back(person, day)
 
+    @staticmethod
+    def take_model(day: str, model: str, cap: int, before) -> bool:
+        try:
+            return usage.take_model(day, model, cap, before)
+        except database.DatabaseUnavailable as e:
+            raise llm_provider.CannotCount(str(e)) from None
+
+    give_back_model = staticmethod(usage.give_back_model)
+    models = staticmethod(usage.models_today)
     note_backup = staticmethod(usage.note_backup)
     read = staticmethod(usage.all_today)
 

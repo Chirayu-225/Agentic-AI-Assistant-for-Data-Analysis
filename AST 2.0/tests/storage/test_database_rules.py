@@ -137,7 +137,7 @@ def rights(db, a):
             return c.execute("SELECT has_table_privilege('ast_app', %s, %s)", (table, what)).fetchone()[0]
         tables = [r[0] for r in c.execute("SELECT tablename FROM pg_tables WHERE schemaname = 'public' ORDER BY 1")]
         check("no table of the design is missing", set(tables) == {*OWNED, "users", "identities", "sessions", "audit_entries", "erasures",
-                                                                  "schema_migrations", "usage_all", "request_counts",
+                                                                  "schema_migrations", "usage_all", "usage_models", "request_counts",
                                                                   "workspaces", "workspace_members", "workspace_invitations", "workspace_policy",
                                                                   "dataset_column_rules", "ai_confirmations", "processes", "service_daily"}, tables)
         check("... and the app only reads workspaces, members and privacy settings, and has no right on invitations", [t for t in tables if t.startswith("workspace") and right(t, "SELECT")] == ["workspace_members", "workspace_policy", "workspaces"]
@@ -160,7 +160,7 @@ def rights(db, a):
             # 0005: an indexing job's start and end, and what the finished index holds
             ("documents", "index_id"), ("documents", "started_at"), ("documents", "indexed_at"), ("documents", "word_count"), ("documents", "char_count"), ("documents", "error"),
             # 0008: the calls of all users together
-            ("usage_all", "calls"), ("usage_all", "fallback_calls"), ("usage_all", "fallback_failures"),
+            ("usage_all", "calls"), ("usage_all", "fallback_calls"), ("usage_all", "fallback_failures"), ("usage_models", "calls"),
             # 0010: how far a job is and how it ended, never whose it is or which attempt
             *(("jobs", x) for x in ("status", "not_before", "lease_until", "ended_at", "stage", "stage_done", "stage_total"))},
               sorted(updatable))
@@ -174,7 +174,7 @@ def rights(db, a):
         check("no function is open to everyone", not loose, loose)
         unruled = [r[0] for r in c.execute("SELECT relname FROM pg_class WHERE relkind = 'r' AND relnamespace = 'public'::regnamespace "
                                            "AND NOT relrowsecurity ORDER BY 1")]
-        check("every table with a user's data has row rules", unruled == ["erasures", "identities", "schema_migrations", "sessions", "usage_all", "users"], unruled)
+        check("every table with a user's data has row rules", unruled == ["erasures", "identities", "schema_migrations", "sessions", "usage_all", "usage_models", "users"], unruled)
 
     def app(sql):
         def go():

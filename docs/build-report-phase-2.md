@@ -16,8 +16,17 @@ One section for each step of section 13 in [the design](design/phase-2.md), in t
 
 ## P3: usual range and forecast
 
+- **Commit:** `beb8e17`
 - **Checks:** suite 173 of 174 in the full run; the eval gate (47 of 47 correct), the type check and the build passed. `test_sign_in` had found its port still in use by the test before it, and passed when it was run again.
 - **Safeguards broken:** 7, all caught.
 - **Migration:** none.
 - **Changes from the design:** none.
 - **Risks:** many real series are too short or too uneven, and then there is no forecast.
+
+## P1: calls counted for each model
+
+- **Checks:** suite 174 of 175 in the full run; the eval gate (47 of 47 correct), the type check and the build passed. `test_long_jobs` passed after the correction named under P2.
+- **Safeguards broken:** 9, all caught.
+- **Migration:** `0030_calls_of_each_model.sql`
+- **Changes from the design:** none. 90 calls a day for each of the two main models (`LLM_MODEL_DAILY_LIMIT`), until the real limits are known.
+- **Risks:** the real limits of the Groq account were not looked up.
