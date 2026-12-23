@@ -21,6 +21,7 @@ from datetime import date, datetime, timezone
 from typing import Callable, Optional
 
 from storage import database
+from storage.space import only_person
 
 DEFAULT = 100
 
@@ -50,21 +51,21 @@ def limit_reached(limit: int) -> str:
     return f"You have used today's {limit} AI calls. They reset at 00:00 UTC (05:30 IST)."
 
 
-def take(user_id, day, cap: int = 0, before: Callable[[], dict] = dict) -> Optional[str]:
+def take(person, day, cap: int = 0, before: Callable[[], dict] = dict) -> Optional[str]:
     """Counts one call, for the user and for everybody. A sentence instead when the user has none left; then nothing was counted.
     `cap` 0: no cap for everybody. `before()` is what was counted today outside the database, asked for once a day."""
     default = default_limit()
-    with database.transaction(user_id) as conn:
+    with database.transaction(person) as conn:
         counted = conn.execute("""
             INSERT INTO usage_daily AS used (user_id, day, calls)
             SELECT id, %(day)s, 1 FROM users WHERE id = %(user)s AND coalesce(daily_call_limit, %(default)s::int, 1) > 0
             ON CONFLICT (user_id, day) DO UPDATE SET calls = used.calls + 1
                 WHERE used.calls < coalesce((SELECT daily_call_limit FROM users WHERE id = %(user)s), %(default)s::int, 2147483647)
-            RETURNING calls""", {"user": user_id, "day": day, "default": default}).fetchone()
+            RETURNING calls""", {"user": str(only_person(person)), "day": day, "default": default}).fetchone()
         if counted:
             _take_for_all(conn, day, cap, before)       # raises AllUsed, which also takes the user's own count back
             return None
-        row = conn.execute("SELECT coalesce(daily_call_limit, %s::int) FROM users WHERE id = %s", (default, user_id)).fetchone()
+        row = conn.execute("SELECT coalesce(daily_call_limit, %s::int) FROM users WHERE id = %s", (default, str(person))).fetchone()
     return limit_reached(row[0] if row and row[0] is not None else 0)
 
 
@@ -82,10 +83,10 @@ def _take_for_all(conn, day, cap: int, before) -> None:
     raise AllUsed
 
 
-def give_back(user_id, day) -> None:
+def give_back(person, day) -> None:
     """For the day the call was counted on, which may be yesterday by now."""
-    with database.transaction(user_id) as conn:
-        conn.execute("UPDATE usage_daily SET calls = calls - 1 WHERE user_id = %s AND day = %s AND calls > 0", (user_id, day))
+    with database.transaction(person) as conn:
+        conn.execute("UPDATE usage_daily SET calls = calls - 1 WHERE user_id = %s AND day = %s AND calls > 0", (str(only_person(person)), day))
         conn.execute("UPDATE usage_all SET calls = calls - 1 WHERE day = %s AND calls > 0", (day,))
 
 

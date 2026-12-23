@@ -29,6 +29,7 @@ from datetime import datetime
 from typing import Optional
 
 from storage import database, work_locks
+from storage.space import Person, Space
 
 LEASE_S = 45
 RENEW_S = 10
@@ -63,7 +64,7 @@ class TooMany(RuntimeError):
 @dataclass(frozen=True)
 class Job:
     id: uuid.UUID
-    owner: str
+    owner: Space                    # the workspace, and the person who started it: the job is done for that person
     kind: str
     document_id: Optional[uuid.UUID]
     attempt: int
@@ -118,15 +119,16 @@ def _plain(settings: Optional[dict]) -> str:
 
 # ── into the queue ───────────────────────────────────────────────────────────
 
-def _lock(conn, owner: str) -> None:
-    """So that two that are added at once are both counted, and the same one is not added twice."""
-    conn.execute("SELECT pg_advisory_xact_lock(%s)", (work_locks.number("adding a job", owner),))
+def _lock(conn, owner: Space) -> None:
+    """So that two that are added at once are both counted, and the same one is not added twice. The workspace first, always."""
+    for key in dict.fromkeys((str(owner), str(owner.person))):
+        conn.execute("SELECT pg_advisory_xact_lock(%s)", (work_locks.number("adding a job", key),))
 
 
 def add(conn, owner, kind: str, document_id: Optional[uuid.UUID] = None, dataset_id: Optional[uuid.UUID] = None, settings: Optional[dict] = None,
         here: bool = False) -> Job:
     """`here`: the caller does the job itself, now, so it does not wait for a worker."""
-    owner, about = str(owner), KINDS[kind]
+    about = KINDS[kind]
     values = (owner, kind, document_id, dataset_id, about.lane, about.retries, _plain(settings))
     columns = "workspace_id, kind, document_id, dataset_id, lane, retries, settings"
     if here:
@@ -134,7 +136,7 @@ def add(conn, owner, kind: str, document_id: Optional[uuid.UUID] = None, dataset
                            "clock_timestamp(), clock_timestamp() + make_interval(secs => %s)) RETURNING id, attempt", (*values, LEASE_S)).fetchone()
     else:
         _lock(conn, owner)
-        if conn.execute("SELECT count(*) FROM jobs WHERE workspace_id = %s AND lane = %s AND status = 'waiting'", (owner, about.lane)).fetchone()[0] >= MAX_WAITING:
+        if conn.execute("SELECT ast_my_waiting_jobs(%s)", (about.lane,)).fetchone()[0] >= MAX_WAITING:       # of this person, in every workspace
             raise TooMany(about.too_many)
         row = conn.execute(f"INSERT INTO jobs ({columns}) VALUES (%s, %s, %s, %s, %s, %s, %s) RETURNING id, attempt", values).fetchone()
     return Job(row[0], owner, kind, document_id, row[1], dataset_id, settings or {})
@@ -142,7 +144,6 @@ def add(conn, owner, kind: str, document_id: Optional[uuid.UUID] = None, dataset
 
 def start(owner, kind: str, dataset_id: Optional[uuid.UUID] = None, settings: Optional[dict] = None) -> tuple[uuid.UUID, bool]:
     """One that waits or runs already is not started twice: its id is returned, and False."""
-    owner = str(owner)
     with database.transaction(owner) as conn:
         _lock(conn, owner)
         # One whose worker is gone and that is not started again: over, although no worker has looked after it yet.
@@ -171,9 +172,9 @@ def wake_workers() -> None:
 
 def take(lane: str = SHORT) -> Optional[Job]:
     with database.transaction() as conn:
-        row = conn.execute("SELECT job, owner, job_kind, document, number, dataset, job_settings FROM ast_take_job(%s, %s, %s)",
+        row = conn.execute("SELECT job, workspace, person, member_role, job_kind, document, number, dataset, job_settings FROM ast_take_job(%s, %s, %s)",
                            (LEASE_S, lane, list(KINDS))).fetchone()
-    return Job(row[0], str(row[1]), *row[2:]) if row else None
+    return Job(row[0], Space(row[1], Person(row[2]), row[3]), *row[4:]) if row else None
 
 
 _OURS = " WHERE id = %s AND workspace_id = %s AND attempt = %s AND status = 'running'"
@@ -210,17 +211,20 @@ def end(conn, job: Job, status: str, response: Optional[bytes] = None, result_id
 
 # ── for its user ─────────────────────────────────────────────────────────────
 
+_MINE = " AND (created_by = ast_current_user() OR ast_workspace_role() = 'owner')"      # not a job that a colleague started
+
+
 def cancel(conn, owner, document_id: uuid.UUID) -> bool:
     """The job of a document; the caller changes the document's record with it."""
     return conn.execute("UPDATE jobs SET status = 'cancelled', ended_at = clock_timestamp(), lease_until = NULL "
-                        "WHERE document_id = %s AND workspace_id = %s AND status IN ('waiting', 'running')", (document_id, str(owner))).rowcount == 1
+                        "WHERE document_id = %s AND workspace_id = %s AND status IN ('waiting', 'running')" + _MINE, (document_id, str(owner))).rowcount == 1
 
 
 def cancel_job(owner, job_id) -> bool:
     """False when it is over, or is saving its result just now."""
     with database.transaction(owner) as conn:
         return conn.execute("UPDATE jobs SET status = 'cancelled', ended_at = clock_timestamp(), lease_until = NULL WHERE id = %s AND workspace_id = %s "
-                            "AND document_id IS NULL AND status IN ('waiting', 'running') AND stage IS DISTINCT FROM %s", (job_id, str(owner), FINISHING)).rowcount == 1
+                            "AND document_id IS NULL AND status IN ('waiting', 'running') AND stage IS DISTINCT FROM %s" + _MINE, (job_id, str(owner), FINISHING)).rowcount == 1
 
 
 _SECONDS = "extract(epoch FROM coalesce(j.ended_at, clock_timestamp()) - CASE WHEN j.status = 'waiting' THEN j.created_at ELSE coalesce(j.started_at, j.created_at) END)::float8"

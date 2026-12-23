@@ -23,7 +23,9 @@ Run: python -m tests.rag.test_isolation
 
 import sys
 
-USER_A, USER_B = "00000000-0000-0000-0000-00000000000a", "00000000-0000-0000-0000-00000000000b"
+from storage.space import personal
+
+USER_A, USER_B = personal("00000000-0000-0000-0000-00000000000a"), personal("00000000-0000-0000-0000-00000000000b")
 
 
 def test_rag_isolation():

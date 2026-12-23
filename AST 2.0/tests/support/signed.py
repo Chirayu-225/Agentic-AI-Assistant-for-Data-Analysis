@@ -47,15 +47,17 @@ def database():
 
 
 def account(name: str, admin: bool = False) -> tuple[str, str]:
-    """(user id, session id) of a test user; the same one each time for the same name."""
+    """(user id, session id) of a test user; the same one each time for the same name. The id is that of the personal workspace too,
+    and is handed out as one: str(...) of it is a plain id."""
     db = database()
     if name not in _who:
         from auth import accounts, sessions
+        from storage.space import personal
         from storage import database as app_database
         email = f"{name}@example.com"
         with app_database.transaction() as conn:
             done = accounts.sign_in(conn, "google", "test-" + name, name, [accounts.Email(email, True, True)])
-            _who[name] = str(done.user_id), sessions.open_session(conn, done.user_id, "google")
+            _who[name] = personal(done.user_id), sessions.open_session(conn, done.user_id, "google")
     if admin:
         with db.connect("ast_owner") as conn:
             conn.execute("UPDATE users SET is_admin = true WHERE id = %s", (_who[name][0],))
@@ -93,10 +95,41 @@ def worker():
     return w
 
 
+def team(name: str, **roles) -> str:
+    """The id of a new team workspace: team("Sales", asha="owner", ben="viewer")."""
+    from storage import database as app_database
+    first = next(n for n, role in roles.items() if role == "owner")
+    with app_database.transaction(user_id(first).person) as conn:
+        made = str(conn.execute("SELECT ast_make_workspace(%s)", (name,)).fetchone()[0])
+    for who, role in roles.items():
+        if who != first:
+            put_in(made, who, role)
+    return made
+
+
+def put_in(team_id: str, name: str, role: str | None) -> None:
+    """Gives somebody this role in a team, or takes them out (None), past the app."""
+    with database().connect("ast_owner") as conn:
+        conn.execute("DELETE FROM workspace_members WHERE workspace_id = %s AND user_id = %s", (team_id, user_id(name)))
+        if role:
+            conn.execute("INSERT INTO workspace_members (workspace_id, user_id, role) VALUES (%s, %s, %s)", (team_id, user_id(name), role))
+
+
+def space(team_id: str, name: str, role: str):
+    """That team as the app sees it when this person asks. `role` is what the app believes."""
+    from storage.space import Space
+    return Space(team_id, user_id(name).person, role)
+
+
 class SignedClient(TestClient):
-    def __init__(self, app, who: tuple[str, str], **options):
+    def __init__(self, app, who: tuple[str, str], workspace: str = "", **options):
+        from storage.space import personal
         super().__init__(app, **options)
-        self.who, self._options = who, options
+        self.who, self.workspace, self._options = (personal(who[0]), who[1]), workspace, options         # it may have come from another process as text
+
+    def within(self, workspace: str) -> "SignedClient":
+        """The same person with another workspace open."""
+        return SignedClient(self.app, self.who, workspace, **self._options)
 
     @property
     def user_id(self) -> str:
@@ -109,6 +142,8 @@ class SignedClient(TestClient):
         headers = {k.lower(): v for k, v in dict(headers or {}).items()}
         if headers.get("x-service-secret") == signing.SERVICE_SECRET and "x-user-assertion" not in headers:
             user, session = self.who
+            if self.workspace:
+                headers.setdefault("x-workspace", self.workspace)
             headers["x-user-assertion"] = signing.token(urlsplit(str(url)).path, sub=user, sid=session)
         return super().request(method, url, headers=headers, **kw)
 

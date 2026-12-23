@@ -246,7 +246,8 @@ def main():
         lp._call = orig_call
     x += [("a session's repeated prompt is served from its own cache", a1 == a2 and calls["n"] == 2),
           ("another session with the identical prompt is NOT served that answer", b1 != a1)]
-    user_a, user_b = "00000000-0000-0000-0000-00000000000a", "00000000-0000-0000-0000-00000000000b"
+    from storage.space import personal
+    user_a, user_b = personal("00000000-0000-0000-0000-00000000000a"), personal("00000000-0000-0000-0000-00000000000b")
     w = local_store.UploadWriter(user_a)
     w.write(b"col\n1\n")
     saved = w.finish()

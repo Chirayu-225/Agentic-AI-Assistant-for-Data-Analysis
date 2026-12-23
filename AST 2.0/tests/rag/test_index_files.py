@@ -17,10 +17,11 @@ import uuid
 
 import numpy as np
 
+from storage.space import personal
 from tests import ROOT
 
 FAIL = []
-A, B = "00000000-0000-0000-0000-00000000000a", "00000000-0000-0000-0000-00000000000b"
+A, B = personal("00000000-0000-0000-0000-00000000000a"), personal("00000000-0000-0000-0000-00000000000b")
 
 
 def check(label, cond, detail=""):
@@ -62,7 +63,7 @@ def main():
     texts = {os.path.basename(p): open(p, encoding="utf-8").read() for p in
              [os.path.join(ROOT, "eval_data", "heldout", "policy_doc.txt"), *(os.path.join(os.path.dirname(ROOT), *n) for n in
               (("README.md",), ("docs", "report-notes.md"), ("docs", "design", "login-persistence.md"), ("docs", "design", "scale-enterprise.md")))]}
-    asked = different = 0
+    asked = different = right = 0
     furthest, where = 0.0, []
     for name, text in texts.items():
         for size, overlap in ((400, 80), (60, 10)):             # as the app cuts them, and finer for more passages to choose from
@@ -77,16 +78,18 @@ def main():
                 r = then.query(query_embeddings=[vector(question).tolist()], n_results=min(5, len(passages)), include=["documents", "distances"])
                 got = now.nearest(vector(question), 5)
                 asked += 1
-                furthest = max(furthest, max(abs(a - b) for a, b in zip(sorted(d for _, d in got), sorted(r["distances"][0]))))
+                exact = 1 - np.array(vectors) @ vector(question) / np.maximum(np.linalg.norm(vectors, axis=1) * np.linalg.norm(vector(question)), 1e-9)
+                nearest = sorted(exact)[:5]
+                furthest = max(furthest, max(abs(a - b) for (_, a), b in zip(got, nearest)))
+                right += [p for p, _ in got] == [passages[i] for i in np.argsort(np.round(exact, 6), kind="stable")[:5]] or all(abs(exact[passages.index(p)] - b) < 1e-6 for (p, _), b in zip(got, nearest))
                 if [p for p, _ in got] != r["documents"][0]:
                     different += 1
-                    exact = {p: float(1 - vector(p) @ vector(question) / max(np.linalg.norm(vector(p)) * np.linalg.norm(vector(question)), 1e-9)) for p in passages}
-                    # place by place: the passage each of them has there is equally close to the question
-                    if any(abs(exact[mine] - exact[theirs]) > 1e-6 for (mine, _), theirs in zip(got, r["documents"][0])):
-                        where.append((name, len(passages), question[:40]))
-    print(f"     {asked} questions on {len(texts)} documents: {different} chose differently between equally close passages, {len(where)} differ otherwise; distances differ by at most {furthest:.1e}")
-    check("every question finds the same passages in the same order, or one that is exactly as close", not where and different < asked / 20, where[:5])
-    check("... at the same distances", furthest < 1e-5, furthest)
+                    # Chroma only estimates which are the nearest: what it has instead may be equally close or further away, never closer
+                    where += [(name, len(passages), question[:40]) for d, b in zip(r["distances"][0], nearest) if d < b - 1e-5][:1]
+    print(f"     {asked} questions on {len(texts)} documents: {different} times Chroma had another passage that is as close or further away, {len(where)} times a closer one; distances are right to {furthest:.1e}")
+    check("every question finds the passages that are really the nearest", right == asked, (right, asked))
+    check("... at the right distances", furthest < 1e-5, furthest)
+    check("... and Chroma had the same, but for a few that are as close or that it missed", not where and different < asked / 20, (different, where[:5]))
     rng = np.random.default_rng(3)
     large, few = rng.normal(size=(5000, 384)).astype(np.float32), rng.normal(size=(40, 384)).astype(np.float32)
     old_index.add(chroma, "e" * 32, [f"p{i}" for i in range(5000)], large)

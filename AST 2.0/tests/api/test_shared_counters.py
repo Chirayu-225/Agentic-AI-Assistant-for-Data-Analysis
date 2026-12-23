@@ -23,6 +23,8 @@ from concurrent.futures import ThreadPoolExecutor
 
 from tests.support import signed, signing
 
+from storage.space import Person  # noqa: E402
+
 FAIL = []
 H = {"x-service-secret": signing.SERVICE_SECRET}
 CHART = {"title": "Amount by region", "spec": "bar of amount by region", "why": "1", "failed": True}
@@ -50,6 +52,8 @@ def child(user: str, dataset: str, report: str, folder: str):
     from llm import resilience
     from security import rate_limiter
     from storage import owner, saved
+    from storage.space import personal
+    user = personal(user)
     os.environ["LLM_DAILY_CALL_LIMIT"] = "50"
     made = []
     lp._call_groq = lambda prompt, *a, **k: made.append(1) or "ok"
@@ -84,7 +88,7 @@ def child(user: str, dataset: str, report: str, folder: str):
 
 def usage_refused(usage, who, day) -> bool:
     try:
-        usage.take(who, day, 50)
+        usage.take(Person(str(who)), day, 50)
         return False
     except usage.AllUsed:
         return True
@@ -147,7 +151,7 @@ def main():
 
             def take(who):
                 try:
-                    return usage.take(who, lp._today(), 50)
+                    return usage.take(Person(str(who)), lp._today(), 50)
                 except usage.AllUsed:
                     return "all used"
             waiting = [pool.submit(take, who) for who in six]

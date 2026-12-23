@@ -18,6 +18,7 @@ from dataclasses import dataclass
 from typing import Optional
 
 from storage import database, in_use
+from storage.space import Place
 
 
 def start_erasing(conn, user_id) -> None:
@@ -43,13 +44,19 @@ def being_erased(conn) -> list[str]:
     return [str(r[0]) for r in conn.execute("SELECT id FROM users WHERE erasing ORDER BY id").fetchall()]
 
 
-def is_there(user_id: str) -> bool:
-    """False also while it is being deleted."""
+def is_there(key: str) -> bool:
+    """Whether there is such a user, or such a team. False also while it is being deleted. A personal workspace has the id of its user."""
     with database.transaction() as conn:
-        return conn.execute("SELECT EXISTS (SELECT 1 FROM users WHERE id = %s AND NOT erasing)", (user_id,)).fetchone()[0]
+        return conn.execute("SELECT coalesce((SELECT NOT erasing FROM users WHERE id = %s), ast_workspace_state(%s) = 'there', false)", (key, key)).fetchone()[0]
 
 
-in_use.ask_for_users(is_there)
+in_use.ask_who_is_there(is_there)
+
+
+def is_known(place: Place) -> bool:
+    """Whether this database has the workspace of a folder, also while it is being deleted."""
+    with database.transaction() as conn:
+        return conn.execute("SELECT ast_workspace_state(%s) IS NOT NULL", (str(place),)).fetchone()[0] if place.team else exists(conn, str(place))
 
 
 PROVIDERS = {"google": "Google", "github": "GitHub"}

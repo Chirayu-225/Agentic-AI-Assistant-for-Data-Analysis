@@ -131,7 +131,7 @@ def main():
             return list(pool.map(one, range(n)))
     for run in range(3):
         reset(user=5)
-        got = together(30, lambda i: usage.take(asha.user_id, real_day()))
+        got = together(30, lambda i: usage.take(asha.user_id.person, real_day()))
         check(f"30 counts at the same moment against 5, run {run + 1}: exactly 5 pass", got.count(None) == 5 and counted(asha) == 5 and set(got) == {None, OWN.format(5)}, (got.count(None), counted(asha)))
     reset(user=5)
     model["say"] = lambda: (time.sleep(0.2), "The notice period is 30 days [1].")[1]

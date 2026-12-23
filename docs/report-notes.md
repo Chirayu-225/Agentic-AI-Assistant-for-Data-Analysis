@@ -140,6 +140,13 @@ Short sections for the project report, one for each feature. "Tested" means an a
 **How it was tested.** `test_workspaces_migration.py` fills a throwaway database and folder with the older version, notes every row, file and hash, runs the migration and compares: all are the same. The audit chain still verifies.
 **Limits.** The migration cannot be undone. A copy of the database and the data folder is the only way back.
 
+## Roles: owner, editor, viewer
+
+**What it does.** It decides what a person may do in a workspace. A viewer looks, an editor adds and changes, an owner may do everything.
+**How it works.** The browser says which workspace is open. That is only a wish. In every single transaction the database looks up the role of this person in this workspace. Without a role it shows no rows. In the code, a person and a workspace are two different types, so they cannot be mixed up by mistake.
+**How it was tested.** `test_roles.py` calls every route as owner, editor, viewer, former member and stranger. Then it asks the database the same with the app's own checks left out. After that, a second reviewer who had not written the code tried to reach the data of another workspace through all 50 routes that touch data and through the functions of the database. No data could be read or changed. Four smaller mistakes were found and corrected; `test_role_changes.py` keeps them from coming back.
+**Limits.** Whoever knows the database password can read everything.
+
 ## Clean-up of old data
 
 **What it does.** A command lists data left from before accounts and removes it only when asked.

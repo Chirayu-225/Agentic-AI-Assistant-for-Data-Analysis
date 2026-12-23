@@ -1,7 +1,8 @@
 """
 goes_with.py - what a deletion takes with it, in words, for the confirmation the user sees first. Reads only.
 
-    dataset, document, answer, result    {"name", "goes": [sentences], "stays": [sentences]}, or None: no such item
+    dataset, document, answer, result    {"name", "goes": [sentences], "stays": [sentences]}, or None: no such item. Raises
+                                         erase.NotYours when this person may not delete it
     everything(user_id)                  the same for the whole account, with real counts
 """
 from __future__ import annotations
@@ -11,6 +12,7 @@ from datetime import datetime
 from auth import accounts
 from erasure import erase
 from storage import database, datasets, documents, saved
+from storage.space import personal
 
 
 def _n(count: int, one: str, many: str = "") -> str:
@@ -62,6 +64,7 @@ def dataset(owner, dataset_id: str) -> dict | None:
     found = datasets.get(owner, dataset_id)
     if found is None:
         return None
+    erase.refuse_if_not_allowed(owner, "dataset", found.id)
     used, made = _used(owner, [found.id])
     return {"name": found.name, "goes": [_and([_n(found.version_count, "version"), *_made_from(used)])],
             "stays": _new_datasets(made) + _shared(owner, {found.file_sha256}, {found.id})}
@@ -71,6 +74,8 @@ def document(owner, document_id: str) -> dict | None:
     plan = erase.plan_document(owner, document_id)
     if plan is None:
         return None
+    erase.refuse_if_not_allowed(owner, "document", *(d.id for d in plan.documents))
+    erase.refuse_if_not_allowed(owner, "dataset", *(t.id for t in plan.tables), *plan.uploads)
     ids = [str(d.id) for d in plan.documents]
     with database.transaction(owner) as conn:
         answers = conn.execute("SELECT count(*) FROM history WHERE workspace_id = %s AND document_id = ANY(%s::uuid[])", (str(owner), ids)).fetchone()[0]
@@ -93,6 +98,7 @@ def answer(owner, item_id: str) -> dict | None:
     found = saved.get_answer(owner, item_id)
     if found is None:
         return None
+    erase.refuse_if_not_allowed(owner, "history", found.id)
     in_report = found.kind == "follow_up" and found.body.get("reportId")
     return {"name": found.title, "goes": ["the saved question and its answer", *(["its copy in the Auto-Analyze report it was asked about"] if in_report else [])],
             "stays": [f"{_and(found.names)}, and every other answer about it."] if found.names else []}
@@ -102,6 +108,7 @@ def result(owner, item_id: str) -> dict | None:
     found = saved.get_result(owner, item_id)
     if found is None:
         return None
+    erase.refuse_if_not_allowed(owner, "result", found.id)
     if found.kind == saved.JOIN:
         with database.transaction(owner) as conn:
             made = [r[0] for r in conn.execute("SELECT name FROM datasets WHERE workspace_id = %s AND origin_result_id = %s ORDER BY name", (str(owner), found.id)).fetchall()]
@@ -113,11 +120,12 @@ def result(owner, item_id: str) -> dict | None:
             + (["The follow-ups you asked: each is also a saved answer of its own in History. Delete them there."] if follow_ups else [])}
 
 
-def everything(owner) -> dict:
+def everything(user_id) -> dict:
+    owner = personal(user_id)
     with database.transaction(owner) as conn:
         count = lambda table: conn.execute(f"SELECT count(*) FROM {table} WHERE workspace_id = %s", (str(owner),)).fetchone()[0]
         answers, docs, versions = count("history") + count("results"), count("documents"), count("dataset_versions")
-        sign_ins = accounts.count_sign_ins(conn, owner)
+        sign_ins = accounts.count_sign_ins(conn, str(owner))
     files, tables = datasets.document_files(owner), datasets.list_all(owner)[1]
     known = {(d.file_sha256, d.file_type) for d in documents.list_all(owner, limit=None)[0]}
     never = sum((sha, documents.file_type(name)) not in known for _, name, sha in files)

@@ -12,6 +12,7 @@ from audit import audit_log
 from auth import accounts, assertion, sessions, usage
 from auth.sessions import User
 from storage import database
+from storage.space import Person
 
 SIGNED_OUT = "You have been signed out. Sign in to continue."
 NOT_SET_UP = "Sign-in is not set up on this server yet."
@@ -67,11 +68,6 @@ def audit_actor(user_id: str) -> str | None:
         return accounts.audit_actor(conn, user_id)
 
 
-def is_user(user_id: str) -> bool:
-    with database.transaction() as conn:
-        return accounts.exists(conn, user_id)
-
-
 def read_sign_in(token: str, path: str, body: bytes) -> SignInRequest:
     """Checks the token against the body before anything in the body is believed."""
     try:
@@ -105,7 +101,7 @@ def sign_out(user: User, everywhere: bool) -> dict:
 
 
 def profile(user: User) -> dict:
-    with database.transaction(user.id) as conn:
+    with database.transaction(Person(user.id)) as conn:
         rows = conn.execute("SELECT provider, email, linked_at FROM identities WHERE user_id = %s ORDER BY linked_at, provider", (user.id,)).fetchall()
         calls, limit = usage.today(conn, user.id)
     return {"success": True, "email": user.email, "displayName": user.display_name, "isAdmin": user.is_admin,

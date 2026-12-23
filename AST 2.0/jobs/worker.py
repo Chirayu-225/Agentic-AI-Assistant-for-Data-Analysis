@@ -129,7 +129,7 @@ def do(job: job_queue.Job, lease: Lease | None = None) -> None:
     began, how = time.monotonic(), "done"
     _, context = audit_log.begin_request(method="JOB", path="/jobs/" + job.kind.replace("_", "-"))
     try:
-        audit_log.bind(actor=auth_service.audit_actor(job.owner))
+        audit_log.bind(actor=auth_service.audit_actor(job.owner.person), workspace_id=str(job.owner) if job.owner.team else None)
         with lease or Lease(job) as lease:
             try:
                 how = "done" if WORK[job.kind].run(job, lease) else "failed"

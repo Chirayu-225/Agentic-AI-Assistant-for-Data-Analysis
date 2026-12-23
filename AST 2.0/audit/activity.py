@@ -93,13 +93,13 @@ def _item(at, body: dict, detail, erased: bool) -> dict:
     return {"at": at.isoformat(timespec="seconds"), "text": sentence(body), "file": str((detail or {}).get("filename") or ""), "erased": erased}
 
 
-def page(owner, search: str = "", number: int = 1) -> dict:
+def page(person, search: str = "", number: int = 1) -> dict:
     wanted = " ".join(search.lower().split())
     if wanted:
-        rows, _ = audit_store.mine(owner, KINDS, SEARCHED)
+        rows, _ = audit_store.mine(person, KINDS, SEARCHED)
         found = [i for i in (_item(*r) for r in rows) if wanted in f"{i['text']} {i['file']}".lower()]
         items, total = found[(number - 1) * PAGE:number * PAGE], len(found)
     else:
-        rows, total = audit_store.mine(owner, KINDS, PAGE, (number - 1) * PAGE)
+        rows, total = audit_store.mine(person, KINDS, PAGE, (number - 1) * PAGE)
         items = [_item(*r) for r in rows]
     return {"items": items, "total": total, "page": number, "pages": max(math.ceil(total / PAGE), 1)}

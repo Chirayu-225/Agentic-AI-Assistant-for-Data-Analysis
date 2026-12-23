@@ -123,7 +123,7 @@ def main():
     orders = {"fileUrl": upload(ORDERS, "orders.csv"), "filename": "orders.csv"}
     cities = {"fileUrl": upload(CITIES, "cities.csv"), "filename": "cities.csv"}
     tables = [{"alias": "orders", **orders}, {"alias": "cities", **cities}]
-    indexed = rag_service.index_document(NOTE.encode(), "note.txt", str(asha.user_id))
+    indexed = rag_service.index_document(NOTE.encode(), "note.txt", asha.user_id)
 
     def number(out):
         data = out.get("resultData")
@@ -202,7 +202,7 @@ def main():
     print("\n== documents ==")
     def as_asha(fn, *a):
         with owner.acting_for(asha.user_id):
-            return fn(indexed["doc_id"], *a, str(asha.user_id))
+            return fn(indexed["doc_id"], *a, asha.user_id)
     about = lambda q, name="note.txt": as_asha(rag_service.answer_question, q, name)
     asked("a document question", lambda: about(f"what did {ANA['email'].lower()} order?"), lambda r: ANA["email"].lower() in r["answer"])
     question = sent[-1].split("USER QUESTION:")[1].split("\n")[1]

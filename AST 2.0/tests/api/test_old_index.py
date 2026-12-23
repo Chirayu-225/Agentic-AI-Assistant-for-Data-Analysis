@@ -20,6 +20,7 @@ import sys
 import time
 
 from tests.api import test_deleting as one
+from storage.space import personal  # noqa: E402
 from tests.support import old_index, signed
 
 FAIL = one.FAIL
@@ -86,7 +87,7 @@ def stopped(given: dict) -> None:
     one.start()
     stop_at(given["stage"])
     from rag import old_chroma
-    old_chroma.bring_over(given["user"])
+    old_chroma.bring_over(personal(given["user"]))
     os._exit(0)                                     # it was not stopped
 
 
@@ -183,7 +184,7 @@ def main():
     c = old_index.client(old_chroma.folder(w.user_id))
     c.delete_collection(documents.get(w.user_id, p["docs"][f"{p['mark']} short.txt"]).id.hex)
     c.close()
-    stranger = "00000000-0000-4000-8000-00000000000f"          # a folder of nobody this database knows
+    stranger = personal("00000000-0000-4000-8000-00000000000f")          # a folder of nobody this database knows
     os.makedirs(old_chroma.folder(stranger))
     open(os.path.join(old_chroma.folder(stranger), "chroma.sqlite3"), "wb").close()
     before = {k: held(w.user_id) for k, (w, _) in bad.items()}
@@ -231,7 +232,7 @@ def main():
     check("... and the log says which", all(d in after["log"] for d in p["docs"].values()) and "MARK" not in after["log"], after["log"])
     after = start_again({"x": p})
     check("the next start tries again, and finishes", after["x"]["answers"] == p["answers"] and not after["x"]["old"] and after["embedded"] == 0, after["log"])
-    check("a start that removed the last one says that Chroma is not needed any more", "Chroma is not needed any more" in after["log"] or any(old_chroma.there(u) for u in local_store.users_on_disk()), after["log"])
+    check("a start that removed the last one says that Chroma is not needed any more", "Chroma is not needed any more" in after["log"] or any(old_chroma.there(u) for u in local_store.places_on_disk()), after["log"])
 
     print("\n== asked, deleted or worked on before the copy ==")
     w, p = person()

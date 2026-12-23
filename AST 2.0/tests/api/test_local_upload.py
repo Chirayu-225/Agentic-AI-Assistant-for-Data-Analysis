@@ -102,7 +102,8 @@ def main():
         check("load() returns None for traversal ids", local_store.load("local://../../etc/passwd", me) is None)
 
         print("\n" + "=" * 70); print("PART 6 — nothing expires; files nobody recorded are removed"); print("=" * 70)
-        from auth import service as auth_service
+        from auth import accounts
+        from storage.space import personal
         from storage import database, datasets
         folder = local_store.upload_dir(me)
         p = os.path.join(folder, url[len("local://"):] + ".bin")
@@ -122,8 +123,8 @@ def main():
             os.utime(path, (time.time() - age,) * 2)
             return path
         orphan, half, fresh = put(folder, "a" * 32 + ".bin", 7200), put(folder, "up_x.part", 7200), put(folder, "b" * 32 + ".bin", 5)
-        stranger = put(local_store.upload_dir("00000000-0000-0000-0000-0000000000ff"), "c" * 32 + ".bin", 7200)
-        removed = datasets.sweep(auth_service.is_user)
+        stranger = put(local_store.upload_dir(personal("00000000-0000-0000-0000-0000000000ff")), "c" * 32 + ".bin", 7200)
+        removed = datasets.sweep(accounts.is_known)
         check("an unrecorded file and an unfinished upload are removed", removed == 2 and not os.path.exists(orphan) and not os.path.exists(half), str(removed))
         check("a recorded file is kept, and one that is only just arriving", os.path.exists(p) and os.path.exists(fresh))
         check("a folder this database does not know is left alone", os.path.exists(stranger))

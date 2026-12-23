@@ -74,9 +74,10 @@ def counts(u):
 
 def row_rules(a, b, mine, theirs, want):
     from storage import database
+    from storage.space import personal
     print("== row rules ==")
     check("no user set: 0 rows in every table", set(counts(None).values()) == {0}, counts(None))
-    check("a user nobody knows: 0 rows", set(counts(uuid.uuid4()).values()) == {0})
+    check("a user nobody knows: 0 rows", set(counts(personal(uuid.uuid4())).values()) == {0})
     check("each user sees their own rows, not the sum", counts(a) == want and counts(b) == want, counts(a))
     ids = {"datasets": "dataset", "dataset_versions": "version", "documents": "document", "history": "question", "results": "result"}
     with database.transaction(a) as c:
@@ -94,8 +95,8 @@ def row_rules(a, b, mine, theirs, want):
     with database.transaction(a) as c:
         spaces = c.execute("SELECT id, kind FROM workspaces").fetchall(), c.execute("SELECT workspace_id, user_id, role FROM workspace_members").fetchall()
         makers = {t: c.execute(f"SELECT array_agg(DISTINCT created_by) FROM {t}").fetchone()[0] for t in ("datasets", "dataset_versions", "documents", "history", "results", "jobs")}
-    check("a user sees the personal workspace only, which has the id of the user", spaces == ([(a, "personal")], [(a, a, "owner")]), spaces)
-    check("every row says by itself who made it", all(m == [a] for m in makers.values()), makers)
+    check("a user sees the personal workspace only, which has the id of the user", spaces == ([(uuid.UUID(a), "personal")], [(uuid.UUID(a), uuid.UUID(a), "owner")]), spaces)
+    check("every row says by itself who made it", all(m == [uuid.UUID(a)] for m in makers.values()), makers)
 
     def link(dataset):
         with database.transaction(a) as c:
@@ -210,7 +211,7 @@ def never_changed(db, a, b, mine, theirs):
             check(f"{t}: or empty the table", refused(lambda: c.execute(f"TRUNCATE {t} CASCADE")) == "RaiseException")
         actors = [c.execute("SELECT audit_actor FROM users WHERE id = %s", (u,)).fetchone()[0] for u in (a, b)]
         for seq, who, ds in ((1, actors[0], mine["dataset"]), (2, actors[0], None), (3, actors[1], theirs["dataset"])):
-            c.execute("INSERT INTO audit_entries VALUES (%s, now(), %s, %s, 'body', 'orders.csv', 's', 'd', 'p', 'h')", (seq, who, ds))
+            c.execute("INSERT INTO audit_entries VALUES (%s, now(), %s, %s, 'body', 'orders.csv', 's', 'd', 'p', 'h', NULL)", (seq, who, ds))
         for label, sql in {"the body cannot be changed": "UPDATE audit_entries SET body = 'x', detail = NULL, detail_salt = NULL",
                            "the detail cannot be replaced": "UPDATE audit_entries SET detail = 'x'",
                            "no entry can be deleted": "DELETE FROM audit_entries", "or all at once": "TRUNCATE audit_entries"}.items():
@@ -261,9 +262,10 @@ def erasing(db, a, b, mine, theirs, want, actors):
 def main():
     pg.skip_without_postgres()
     from storage import database
+    from storage.space import personal
     with pg.database() as db:
         os.environ["AST_DATABASE_URL"] = db.url("ast_app")
-        a, b = uuid.uuid4(), uuid.uuid4()
+        a, b = personal(uuid.uuid4()), personal(uuid.uuid4())
         with database.transaction() as c:
             for u, mail in ((a, "a@example.com"), (b, "b@example.com")):
                 c.execute("INSERT INTO users (id, email) VALUES (%s, %s)", (u, mail))

@@ -1,7 +1,7 @@
 """
 erase.py - deleting one item or a whole account, for good, and finishing a deletion that a stop interrupted.
 
-    dataset, document, answer, result    delete one item of a user. False: this user has no such item
+    dataset, document, answer, result    delete one item of a workspace. False: it has no such item. NotYours: only another member may
     everything(user_id)                  deletes the account with all that belongs to it
     resume()                             at start-up: finishes what a stop left behind
 
@@ -39,11 +39,12 @@ from llm import llm_provider
 from rag import index_files, old_chroma
 from security import rate_limiter
 from storage import cache_layer, database, datasets, documents, in_use, local_store, result_store, saved, session_cache, work_locks
+from storage.space import Person, Place, Space, personal
 
 WAIT_S = 20.0            # how long a deletion waits for running work to end
 RETRY_S = (1, 2, 5, 10, 30, 60)
-_USER = r"users/([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})"
-_NOTE = re.compile(_USER + r"(?:/(chroma|index/[0-9a-f]{32}|(?:uploads|versions|results)/[0-9a-f-]{32,36}\.(?:bin|parquet)))?")
+_PLACE = r"(users|workspaces)/([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})"
+_NOTE = re.compile(_PLACE + r"(?:/(chroma|index/[0-9a-f]{32}|(?:uploads|versions|results)/[0-9a-f-]{32,36}\.(?:bin|parquet)))?")
 
 
 class Busy(RuntimeError):
@@ -53,12 +54,27 @@ class Busy(RuntimeError):
         super().__init__(why)
 
 
+class NotYours(RuntimeError):
+    """str(e) is written for the user."""
+
+    def __init__(self):
+        super().__init__("Only the person who added this, or an owner of the workspace, can delete it. Nothing was deleted.")
+
+
 # ── one item ─────────────────────────────────────────────────────────────────
+
+def refuse_if_not_allowed(owner: Space, what: str, *ids) -> None:
+    """In words, before anything is done. The functions that delete ask the same again."""
+    with database.transaction(owner) as conn:
+        if not all(conn.execute("SELECT ast_may_erase(%s, %s)", (what, i)).fetchone()[0] for i in ids):
+            raise NotYours()
+
 
 def dataset(owner, dataset_id: str) -> bool:
     found = datasets.get(owner, dataset_id)
     if found is None:
         return False
+    refuse_if_not_allowed(owner, "dataset", found.id)
 
     def rows(conn) -> bool:
         if found.source == "document_table":
@@ -101,6 +117,8 @@ def document(owner, document_id: str) -> bool:
     plan = plan_document(owner, document_id)
     if plan is None:
         return False
+    refuse_if_not_allowed(owner, "document", *(d.id for d in plan.documents))
+    refuse_if_not_allowed(owner, "dataset", *(t.id for t in plan.tables), *plan.uploads)
     ids = [d.id for d in plan.documents]
     left = lambda until=time.monotonic() + WAIT_S: max(until - time.monotonic(), 0)
 
@@ -126,6 +144,7 @@ def answer(owner, item_id: str) -> bool:
     found = saved.get_answer(owner, item_id)
     if found is None:
         return False
+    refuse_if_not_allowed(owner, "history", found.id)
 
     def rows(conn) -> bool:
         if found.kind == "follow_up":
@@ -136,7 +155,10 @@ def answer(owner, item_id: str) -> bool:
 
 def result(owner, item_id: str) -> bool:
     found = saved.get_result(owner, item_id)
-    return found is not None and _delete(owner, lambda conn: _erase(conn, "result", found.id))
+    if found is None:
+        return False
+    refuse_if_not_allowed(owner, "result", found.id)
+    return _delete(owner, lambda conn: _erase(conn, "result", found.id))
 
 
 def _erase(conn, what: str, item_id) -> bool:
@@ -164,10 +186,9 @@ def _own_turn(owner):
         time.sleep(0.05)
 
 
-def _delete(owner, rows, document_ids=()) -> bool:
+def _delete(owner: Space, rows, document_ids=()) -> bool:
     """Runs `rows` in one transaction, then removes the files it noted. The memory is cleared in any case: what is kept there is
     only a copy, and it is not known which part of it came from the item."""
-    owner = str(owner)
     audit_log.flush()                   # what is still on its way is about the item too
     with _own_turn(owner):
         before = _results(owner)
@@ -175,7 +196,7 @@ def _delete(owner, rows, document_ids=()) -> bool:
             done = rows(conn)
         if done:
             in_use.gone(document_ids)
-        _forget_everywhere(owner, sorted(before - _results(owner)))
+        _forget_everywhere(str(owner), sorted(before - _results(owner)))
         if done:
             try:
                 finished = _clear_notes(owner)
@@ -186,10 +207,10 @@ def _delete(owner, rows, document_ids=()) -> bool:
     return done
 
 
-def _results(owner: str) -> set[str]:
+def _results(owner: Space) -> set[str]:
     """The names under which the whole tables of this user's saved joins are kept in memory."""
     with database.transaction(owner) as conn:
-        return {r[0].hex for r in conn.execute("SELECT id FROM results WHERE workspace_id = %s", (owner,)).fetchall()}
+        return {r[0].hex for r in conn.execute("SELECT id FROM results WHERE workspace_id = %s", (str(owner),)).fetchall()}
 
 
 def _forget_everywhere(owner: str, results=(), account: bool = False) -> None:
@@ -238,26 +259,28 @@ def _forget(owner: str) -> None:
 
 # ── the noted files ──────────────────────────────────────────────────────────
 
-def _clear_notes(owner: str = "", idle: bool | None = None) -> bool:
-    """Removes what is noted, for one user or for all. False when something is left to try again, or another process is at it.
+def _clear_notes(place: Place | None = None, idle: bool | None = None) -> bool:
+    """Removes what is noted, for one workspace or for all. False when something is left to try again, or another process is at it.
     `idle`: whether the work for this deleted account has ended everywhere. None: not known yet."""
     with database.transaction() as conn:
-        notes = [r[0] for r in conn.execute("SELECT path FROM erasures WHERE %s = '' OR path = 'users/' || %s OR starts_with(path, 'users/' || %s || '/') "
-                                            "ORDER BY path", (owner, owner, owner)).fetchall()]
+        folder = place.folder if place is not None else ""
+        notes = [r[0] for r in conn.execute("SELECT path FROM erasures WHERE %s = '' OR path = %s OR starts_with(path, %s || '/') ORDER BY path",
+                                            (folder, folder, folder)).fetchall()]
     left = 0
     for note in notes:
         match = _NOTE.fullmatch(note)
         if match is None:
             print("[erase] a note names no file of this app, so it was left alone", flush=True)
             continue
-        with _turn(match[1]) as turn:
+        its = Place(match[2], team=match[1] == "workspaces")
+        with _turn(its) as turn:
             if turn is None:
                 left += 1
                 continue
             if not _is_noted(note):
                 continue                # another process has done it
             try:
-                done = _remove(match[1], match[2], idle)
+                done = _remove(its, match[3], idle)
             except OSError as e:
                 print(f"[erase] a file could not be removed yet: {type(e).__name__}", flush=True)
                 done = False
@@ -273,18 +296,18 @@ def _is_noted(note: str) -> bool:
         return conn.execute("SELECT EXISTS (SELECT 1 FROM erasures WHERE path = %s)", (note,)).fetchone()[0]
 
 
-def _remove(owner: str, what: str | None, idle: bool | None = None) -> bool:
-    """Removes a user's folder (what: None), the index of a document, what an old index folder holds of it, or one file."""
+def _remove(owner: Place, what: str | None, idle: bool | None = None) -> bool:
+    """Removes the folder of a workspace (what: None), the index of a document, what an old index folder holds of it, or one file."""
     if what is None:
         return _remove_folder(owner, idle)
     if what == "chroma":
-        return old_chroma.without_deleted(owner, WAIT_S)
+        return old_chroma.without_deleted(personal(owner), WAIT_S)
     if what.startswith("index/"):
         index_files.remove_document(what[len("index/"):], owner)
         return True
     path = os.path.join(local_store.user_dir(owner), *what.split("/"))
     with local_store.lock(owner):
-        if what.startswith("uploads/") and datasets.uses_upload(owner, os.path.basename(path)[:-len(".bin")]):
+        if what.startswith("uploads/") and what in datasets.recorded(owner):
             return True                 # uploaded again since
         if os.path.exists(path):
             os.remove(path)
@@ -296,21 +319,20 @@ def _cross_off(note: str) -> None:
         conn.execute("DELETE FROM erasures WHERE path = %s", (note,))
 
 
-def _remove_folder(owner: str, idle: bool | None = None) -> bool:
+def _remove_folder(owner: Place, idle: bool | None = None) -> bool:
     """True only when no process was working for the deleted account any more: one that was may still leave a file, so the note
     stays and the folder is removed again."""
-    with database.transaction() as conn:
-        if accounts.exists(conn, owner):
-            print("[erase] a folder is noted for removal although its account is there, so it was left alone", flush=True)
-            return False
+    if accounts.is_known(owner):
+        print("[erase] a folder is noted for removal although its account or workspace is there, so it was left alone", flush=True)
+        return False
     if idle is None:
-        idle = _stop_work(owner, 0, 0)
+        idle = _stop_work(str(owner), 0, 0)
     with old_chroma.lock(owner, WAIT_S) as alone:         # nobody is reading an old index folder
         free = alone is not None
         if free:
             _remove_tree(local_store.user_dir(owner))
     if free and idle:
-        in_use.release(owner)
+        in_use.release(str(owner))
     return free and idle
 
 
@@ -347,7 +369,7 @@ def _finish_account(owner: str, own_requests: int = 0) -> bool:
                 idle = _stop_work(owner, own_requests)
                 _forget_everywhere(owner, account=True)
                 _erase_account(owner)
-                gone = _clear_notes(owner, idle)
+                gone = _clear_notes(Place(owner, team=False), idle)
                 _forget_everywhere(owner, account=True)     # what a last running request may have put back
     except Exception:
         finish_in_background()
@@ -371,7 +393,7 @@ def _forget_account(owner: str) -> None:
 
 def _erase_account(owner: str) -> None:
     audit_log.flush()                   # not needed for the details: the database drops those of a user who is gone
-    with database.transaction(owner) as conn:
+    with database.transaction(Person(owner)) as conn:
         conn.execute("SELECT ast_erase_user()")
 
 
@@ -397,7 +419,7 @@ def resume() -> bool:
                 idle = _stop_work(owner, 0)
                 _forget_everywhere(owner, account=True)
                 _erase_account(owner)
-                _clear_notes(owner, idle)
+                _clear_notes(Place(owner, team=False), idle)
                 _forget_everywhere(owner, account=True)
     return _clear_notes() and not skipped
 

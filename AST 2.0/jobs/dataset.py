@@ -16,7 +16,7 @@ class Open:
     """The dataset that is worked on: this file under this name, and the table cleaning has made of it."""
 
     def __init__(self, owner, url: str, filename: str, dataset: datasets.Dataset | None = None):
-        self.owner, self.url, self.filename = str(owner), url, filename
+        self.owner, self.url, self.filename = owner, url, filename
         self.dataset = dataset or datasets.find(owner, url, filename)
         if self.dataset is not None:        # so that this dataset's audit details can be erased with it
             audit_log.bind(dataset_id=str(self.dataset.id), filename=self.dataset.name[:80])
@@ -35,8 +35,8 @@ class Open:
         return {} if table is None else {"table": table}
 
     def was_read(self, out) -> None:
-        """Version 1, as soon as a report says how many rows and columns the file has."""
-        if self.dataset is not None and self.dataset.version is None and isinstance(out, dict) and out.get("success") and out.get("totalRows") is not None:
+        """Version 1, as soon as a report says how many rows and columns the file has. Looking changes nothing for a viewer."""
+        if self.owner.may_change and self.dataset is not None and self.dataset.version is None and isinstance(out, dict) and out.get("success") and out.get("totalRows") is not None:
             versions.record_original(self.owner, self.dataset.id, out["totalRows"], out["totalColumns"])
 
     def facts(self) -> dict:

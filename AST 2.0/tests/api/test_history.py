@@ -113,7 +113,7 @@ def restart(asha, ben, ids) -> dict:
 def main():
     db = signed.database()
     api = start()
-    from auth import service as auth_service
+    from auth import accounts
     from ingestion import data_connectors
     from storage import database, datasets, result_store, saved
     asha = signed.client(api)
@@ -235,7 +235,7 @@ def main():
     opened = {i: send(asha, p + i).json()["item"]["status"] for p, i in (("/results/", join["saved"]["id"]), ("/history/", str(doc_answer)), ("/history/", follow["saved"]["id"]))}
     check("... and when opened; a follow-up is never cross-checked either", list(opened.values()) == ["beta", "beta", "not_checked"], opened)
     with db.connect("ast_app") as c:
-        c.execute("SELECT set_config('ast.user_id', %s, true)", (asha.user_id,))
+        c.execute("SELECT set_config('ast.user_id', %s, true), set_config('ast.workspace_id', %s, true)", (asha.user_id, asha.user_id))
         try:
             c.execute("UPDATE history SET question = 'other' WHERE id = %s", (q1["saved"]["id"],))
             refused = False
@@ -322,7 +322,7 @@ def main():
     check("a stop leaves no result behind", saved.get_result(asha.user_id, str(new)) is None and f"{new}.parquet" in files())
     for n in files():
         os.utime(os.path.join(folder, n), (time.time() - 7200,) * 2)
-    check("the next start removes the file nobody recorded, and no other", datasets.sweep(auth_service.is_user) == 1 and files() == before_files, files())
+    check("the next start removes the file nobody recorded, and no other", datasets.sweep(accounts.is_known) == 1 and files() == before_files, files())
     good = [i["id"] for i in send(asha, "/results?kind=joins").json()["items"] if i["id"] != join["saved"]["id"]][0]
     path = os.path.join(folder, good + ".parquet")
     with open(path, "r+b") as f:
@@ -338,7 +338,7 @@ def main():
     def seen_by_ben():
         mine, total = saved.list_items(ben.user_id)
         theirs = [f(ben.user_id, i) for i in ids for f in (saved.get_answer, saved.get_result)]
-        return sorted(i.title for i in mine), total, set(theirs), saved.load_table(ben.user_id, good), saved.recorded_files(ben.user_id), \
+        return sorted(i.title for i in mine), total, set(theirs), saved.load_table(ben.user_id, good), {p for p in datasets.recorded(ben.user_id) if not p.startswith("uploads/")}, \
             saved.change_report(ben.user_id, report["saved"]["id"], source, lambda body, redos: json.dumps(body))
     wanted = (["Auto-Analyze, 2 findings", "Ben's own question"], 2, {None}, None, set(), False)
     check("Ben lists, opens, downloads and changes nothing of hers", seen_by_ben() == wanted, seen_by_ben())

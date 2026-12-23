@@ -26,7 +26,7 @@ from typing import Callable
 
 import numpy as np
 
-from storage import documents, in_use, local_store
+from storage import datasets, in_use, local_store
 
 GRACE_SECONDS = 3600                    # the files of an indexing job that is still running are not recorded yet
 _DOCUMENT = r"[0-9a-f]{16}|[0-9a-f]{32}"
@@ -156,20 +156,20 @@ def remove_folder(path: str) -> None:
     raise OSError("a folder could not be removed yet")
 
 
-def sweep(is_user: Callable[[str], bool]) -> int:
+def sweep(is_known: Callable[[str], bool]) -> int:
     """Removes index files that no document names: a stop came before the record was switched, or before the earlier index was
-    removed. Only for users this database knows, and no file that is younger than GRACE_SECONDS. Returns how many."""
+    removed. Only for workspaces this database knows, and no file that is younger than GRACE_SECONDS. Returns how many."""
     removed, before = 0, time.time() - GRACE_SECONDS
-    for owner in list(local_store.users_on_disk()):
-        if not os.path.isdir(index_dir(owner)) or not is_user(owner):
+    for owner in list(local_store.places_on_disk()):
+        if not os.path.isdir(index_dir(owner)) or not is_known(owner):
             continue
         # looked up before the records: an index that is recorded in between is young, so it stays
         found = [(folder, name) for folder, _, names in os.walk(index_dir(owner)) for name in names]
-        kept = {d.index for d in documents.list_all(owner, limit=None)[0]}
+        kept = datasets.recorded(owner)
         for folder, name in found:
             path = os.path.join(folder, name)
             try:
-                if f"{os.path.basename(folder)}/{os.path.splitext(name)[0]}" not in kept and os.path.getmtime(path) < before:
+                if f"index/{os.path.basename(folder)}/{os.path.splitext(name)[0]}" not in kept and os.path.getmtime(path) < before:
                     os.remove(path)
                     removed += 1
                     if not os.listdir(folder) and folder != index_dir(owner):

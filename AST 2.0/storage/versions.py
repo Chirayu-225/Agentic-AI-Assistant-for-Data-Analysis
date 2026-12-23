@@ -206,7 +206,7 @@ def _first_and_current(conn, owner, dataset_id, rows=None, columns=None) -> tupl
     now, file_sha = row
     if now is None:
         now = uuid.uuid4()
-        path = f"users/{uuid.UUID(str(owner))}/uploads/{local_store.content_id(file_sha)}.bin"
+        path = f"{owner.folder}/uploads/{local_store.content_id(file_sha)}.bin"
         _insert(conn, owner, dataset_id, now, 1, None, ORIGINAL, file_sha, rows, columns, path)
     first = conn.execute("SELECT id FROM dataset_versions WHERE dataset_id = %s AND workspace_id = %s AND version_no = 1", (dataset_id, str(owner))).fetchone()[0]
     return first, now
@@ -229,7 +229,7 @@ def add(owner, dataset_id, df: pd.DataFrame, kind: str, from_original: bool = Fa
     `also(conn)` runs in the same transaction, after that: when it raises, there is no new version."""
     in_use.refuse_if_stopped(owner)
     version_id = uuid.uuid4()
-    sha, path = store_table(folder(owner), version_id, df), f"users/{uuid.UUID(str(owner))}/versions/{version_id}{ENDING}"
+    sha, path = store_table(folder(owner), version_id, df), f"{owner.folder}/versions/{version_id}{ENDING}"
     try:
         with database.transaction(owner) as conn:
             first, now = _first_and_current(conn, owner, dataset_id)
@@ -279,9 +279,3 @@ def history(owner, dataset_id) -> list[Version]:
         rows = conn.execute(f"SELECT {COLUMNS} FROM dataset_versions v WHERE v.dataset_id = %s AND v.workspace_id = %s ORDER BY v.version_no",
                             (dataset_id, str(owner))).fetchall()
     return [Version(*r) for r in rows]
-
-
-def recorded_files(owner) -> set[str]:
-    with database.transaction(owner) as conn:
-        rows = conn.execute("SELECT file_path FROM dataset_versions WHERE workspace_id = %s", (str(owner),)).fetchall()
-    return {r[0].rsplit("/", 1)[-1] for r in rows}

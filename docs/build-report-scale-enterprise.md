@@ -40,10 +40,25 @@ One section for each step of section 8 in [the design](design/scale-enterprise.m
 
 ## A1: tables for workspaces
 
-- **Commit:** the one with this section
+- **Commit:** `d9ab7ed`
 - **Checks:** 157 of 158 test modules in the full run. The other one, the load test's rules, was too slow on a busy computer to send enough questions; it now goes on until it is held back, and passed. Eval gate 56 of 56 correct, 0 verified but wrong; type check and build without errors.
 - **Safeguards broken:** 11, all caught.
 - **Migration:** `0012_workspaces.sql`. **Copy the database and `AST 2.0\data` first; it cannot be undone.**
 - **Changes from the design:** none.
 - **Also in this commit:** a test that is started by hand no longer sees a key of an AI provider that is set in the shell. One test (`test_cleaning_agent_failure`) could reach the real backup provider that way, with made-up data; `run_tests.py` had always removed the key.
 - **Risks:** a mistake here would show data to the wrong person; the next step puts the roles on top.
+
+## A2: roles
+
+- **Commit:** the one with this section
+- **Checks:** 158 of 160 test modules in the last full run. The two others were mistakes of the tests that show on a busy computer: `test_long_jobs.py` counted the AI calls a moment too early, and `test_index_files.py` took it for a mistake of ours when Chroma missed a near passage. Both were corrected and pass. Eval gate 56 of 56 correct, 0 verified but wrong; type check and build without errors.
+- **Safeguards broken:** 18. The first round missed three, because no test asked for them: whether removing a member cancels their waiting job, whether a job of somebody who may only look is taken, and whether an audit entry may name a personal workspace. With three more checks all 18 are caught.
+- **Migration:** `0013_roles.sql`
+- **Attack by a separate reviewer** who had not written the code: 58 routes (all 50 that touch data were attacked), 44 database functions and 19 tables. No way was found to read or change data of another workspace. Found and corrected, each with a test in `test_role_changes.py`:
+  1. A file that could not be recorded was removed even when a colleague had the same file.
+  2. The limit of uploads a minute did not count in a team.
+  3. *My activity* showed whether a document id exists in somebody else's workspace.
+  4. A file stayed on the disk when somebody was removed from the team during an upload.
+- **Left as they are:** a former member still sees, in their own *My activity*, the names of files they worked with; a request that was running when somebody was removed still shows its answer, but nothing is saved.
+- **Changes from the design:** none.
+- **Risks:** whoever knows the password of the database owner can read everything.

@@ -46,6 +46,9 @@ class Dataset:
         return local_store.SCHEME + local_store.content_id(self.file_sha256)
 
 
+NOT_ANY_MORE = "Your role in this workspace was changed meanwhile, so nothing was saved."
+
+
 def clean_name(name: str) -> str:
     text = "".join(c for c in str(name or "") if c.isprintable()).strip()[:200].strip()
     return text or "upload"
@@ -66,9 +69,12 @@ def put_in_place(owner, writer: local_store.UploadWriter, name: str, source: str
         url = writer.finish()
         try:
             record(owner, writer.sha256, name, writer.size, source, origin)
-        except psycopg.errors.ForeignKeyViolation:
-            local_store.remove_unrecorded(url, owner)
+        except psycopg.errors.ForeignKeyViolation:          # the workspace was deleted meanwhile, or the join result it is made from
+            local_store.remove_unrecorded(url, owner, recorded(owner))
             raise in_use.BeingDeleted() from None
+        except psycopg.errors.InsufficientPrivilege:        # this person was removed meanwhile, or may only look now
+            local_store.remove_unrecorded(url, owner, recorded(owner))
+            raise in_use.BeingDeleted(NOT_ANY_MORE) from None
         if not local_store.exists(url, owner):          # the lock was lost, and a deletion came in between
             raise database.DatabaseUnavailable("a file was removed while it was being recorded")
     return url
@@ -145,11 +151,11 @@ def document_files(owner) -> list[tuple[uuid.UUID, str, str]]:
     return [f for f in files(owner) if re.search(_DOCUMENTS, f[1], re.I)]
 
 
-def uses_upload(owner, content_id: str) -> bool:
-    """Whether a dataset or a document of this user was made from this uploaded file."""
-    with database.transaction(owner) as conn:
-        return conn.execute("SELECT EXISTS (SELECT 1 FROM datasets WHERE workspace_id = %(u)s AND left(file_sha256, 32) = %(f)s) "
-                            "OR EXISTS (SELECT 1 FROM documents WHERE workspace_id = %(u)s AND left(file_sha256, 32) = %(f)s)", {"u": str(owner), "f": content_id}).fetchone()[0]
+def recorded(place) -> set[str]:
+    """Every file that belongs to this workspace, as a path inside its folder: uploads/..., versions/..., results/... and index/...
+    For work that no person asked for, such as finishing a deletion."""
+    with database.transaction() as conn:
+        return {r[0] for r in conn.execute("SELECT path FROM ast_recorded_files(%s)", (str(place),)).fetchall()}
 
 
 def rename(owner, dataset: Dataset, name: str) -> str:
@@ -163,30 +169,29 @@ def rename(owner, dataset: Dataset, name: str) -> str:
         new = new[:200 - len(ending[0])].rstrip() + ending[0]
     try:
         with database.transaction(owner) as conn:
-            conn.execute("UPDATE datasets SET name = %s WHERE id = %s AND workspace_id = %s", (new, dataset.id, str(owner)))
+            changed = conn.execute("UPDATE datasets SET name = %s WHERE id = %s AND workspace_id = %s", (new, dataset.id, str(owner))).rowcount
     except psycopg.errors.UniqueViolation:
         raise RenameRefused("You already have this file under that name.") from None
+    if not changed:                     # deleted meanwhile, or the row rules said no
+        raise RenameRefused("This dataset could not be renamed. Reload the page to see your list.")
     return new
 
 
-def sweep(is_user: Callable[[str], bool]) -> int:
+def sweep(is_known: Callable[[str], bool]) -> int:
     """Removes files that were never recorded and unfinished ones: uploads, versions and the tables of join results. Returns how many.
 
-    Only for users this database knows: pointed at another, empty database the app must not delete anyone's files."""
+    Only for workspaces this database knows: pointed at another, empty database the app must not delete anyone's files."""
     removed, before = 0, time.time() - GRACE_SECONDS
-    for owner in list(local_store.users_on_disk()):
-        if not is_user(owner):
+    for place in list(local_store.places_on_disk()):
+        if not is_known(place):
             continue
-        with database.transaction(owner) as conn:
-            uploads = {local_store.content_id(r[0]) + ".bin" for r in
-                       conn.execute("SELECT file_sha256 FROM datasets WHERE workspace_id = %s UNION SELECT file_sha256 FROM documents WHERE workspace_id = %s", (owner, owner)).fetchall()}
-        kept, results = versions.recorded_files(owner), saved.recorded_files(owner)
-        for folder, known, ending in ((local_store.upload_dir(owner), uploads, ".bin"), (versions.folder(owner), kept, versions.ENDING),
-                                      (saved.folder(owner), results, versions.ENDING)):
+        known = recorded(place)
+        for kind, folder, ending in (("uploads", local_store.upload_dir(place), ".bin"), ("versions", versions.folder(place), versions.ENDING),
+                                     ("results", saved.folder(place), versions.ENDING)):
             for name in os.listdir(folder) if os.path.isdir(folder) else []:
                 path = os.path.join(folder, name)
                 try:
-                    if name not in known and name.endswith((ending, local_store.PART)) and os.path.getmtime(path) < before:
+                    if f"{kind}/{name}" not in known and name.endswith((ending, local_store.PART)) and os.path.getmtime(path) < before:
                         os.remove(path)
                         removed += 1
                 except OSError as e:

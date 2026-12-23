@@ -92,7 +92,8 @@ def main():
             check("a second beginning is refused", c.execute("SELECT ast_audit_start(%s)", (json.dumps({"ts": 1, "event": "x"}),)).fetchone()[0] is None)
 
         print("\n== what goes where ==")
-        person = uuid.uuid4()                       # a real user and dataset: an entry about deleted ones is kept without its detail
+        from storage.space import personal
+        person = personal(uuid.uuid4())                       # a real user and dataset: an entry about deleted ones is kept without its detail
         with database.transaction(person) as c:
             actor = str(c.execute("INSERT INTO users (id, email) VALUES (%s, 'p@example.com') RETURNING audit_actor", (person,)).fetchone()[0])
             ds = str(c.execute("INSERT INTO datasets (workspace_id, name, file_sha256, bytes, source) VALUES (%s, 'x', %s, 1, 'upload') RETURNING id", (person, "a" * 64)).fetchone()[0])

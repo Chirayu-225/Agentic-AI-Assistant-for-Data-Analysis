@@ -217,7 +217,7 @@ def main():
     # ── wiring ─────────────────────────────────────────────────────────────────────────────────────────────────────
     here = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
     api_src = open(os.path.join(here, "api.py"), encoding="utf-8").read()
-    check("api.py calls import_drive_many and audits the file count", "import_drive_many(req.link, owner=user.id)" in api_src and "files=" in api_src)
+    check("api.py calls import_drive_many and audits the file count", "import_drive_many(req.link, owner=space)" in api_src and "files=" in api_src)
 
     print()
     if FAIL:

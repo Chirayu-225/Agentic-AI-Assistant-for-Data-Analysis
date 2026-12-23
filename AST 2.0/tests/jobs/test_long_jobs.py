@@ -99,6 +99,7 @@ def main():
     d = file_of(ben, table("MARKD"), "d.csv")
     job = start(ben, d)
     running(ben, job)
+    until(lambda: any(c["who"] == ben.user_id and "planning an analysis" in c["prompt"] for c in fake_ai.calls()))        # it runs a moment before it asks
     now, took = asked(), time.monotonic()
     code = p.end()
     took = time.monotonic() - took

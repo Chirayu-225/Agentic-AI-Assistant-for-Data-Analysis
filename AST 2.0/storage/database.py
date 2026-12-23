@@ -2,7 +2,8 @@
 database.py - the app's connection to the accounts database (AST_DATABASE_URL).
 
     open_at_startup()              refuses to start with a role the row rules would not hold back
-    with transaction(user_id) ...  one transaction in which only that user's rows exist
+    with transaction(space) ...    one transaction in which only the rows of that workspace exist, if the person is a member
+    with transaction(person) ...   that person's limits and account, and no rows of any workspace
     with transaction() ...         no user: the account tables only, every other table looks empty
 
 A superuser, an owner of the tables and a BYPASSRLS role all ignore row-level security. With one of them every isolation
@@ -15,8 +16,9 @@ from __future__ import annotations
 import contextlib
 import os
 import threading
-import uuid
 from typing import Iterator, Optional
+
+from storage.space import Person, Space
 
 TIMEOUT_S = 5
 UNAVAILABLE = "Saved data cannot be reached right now. Check that PostgreSQL is running, then reload."
@@ -121,16 +123,27 @@ def close() -> None:
             _pool = None
 
 
+def settings(who: Optional[Space | Person]) -> list[tuple[str, str]]:
+    """What the row rules look at, for one transaction."""
+    if who is None:
+        return []
+    if isinstance(who, Space):
+        return [("ast.user_id", str(who.person)), ("ast.workspace_id", str(who))]
+    if isinstance(who, Person):
+        return [("ast.user_id", str(who))]
+    raise TypeError("a transaction needs a person or a workspace, not a plain id")
+
+
 @contextlib.contextmanager
-def transaction(user_id: Optional[uuid.UUID] = None) -> Iterator:
+def transaction(who: Optional[Space | Person] = None) -> Iterator:
     """Commits at the end, rolls back on an exception. The user is set for this transaction only, so a pooled connection
-    never carries one user's identity into the next request."""
+    never carries one user's identity into the next request. A plain id is refused: it does not say whose or what it is."""
     import psycopg
     from psycopg_pool import PoolTimeout
     try:
         with _get_pool().connection() as conn:
-            if user_id is not None:
-                conn.execute("SELECT set_config('ast.user_id', %s, true)", (str(uuid.UUID(str(user_id))),))
+            for name, value in settings(who):
+                conn.execute("SELECT set_config(%s, %s, true)", (name, value))
             yield conn
     except PoolTimeout:
         raise DatabaseUnavailable("no connection within the time limit") from None

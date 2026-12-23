@@ -116,7 +116,7 @@ def save_result(owner, result_id: uuid.UUID, kind: str, title: str, body: str, s
     in_use.refuse_if_stopped(owner)
     if table is not None:
         head["sha256"] = versions.store_table(folder(owner), result_id, table)
-        path = f"users/{uuid.UUID(str(owner))}/results/{result_id}{versions.ENDING}"
+        path = f"{owner.folder}/results/{result_id}{versions.ENDING}"
     try:
         with database.transaction(owner) as conn:
             conn.execute("INSERT INTO results (id, workspace_id, kind, title, response, file_path) VALUES (%s, %s, %s, %s, %s, %s)",
@@ -125,7 +125,8 @@ def save_result(owner, result_id: uuid.UUID, kind: str, title: str, body: str, s
                 conn.execute("INSERT INTO result_sources (result_id, dataset_id, version_id, workspace_id) VALUES (%s, %s, %s, %s)",
                              (result_id, s.dataset_id, s.version_id, str(owner)))
             also(conn)
-    except psycopg.errors.ForeignKeyViolation:          # one of its datasets was deleted meanwhile: so is what was made from it
+    except (psycopg.errors.ForeignKeyViolation, psycopg.errors.InsufficientPrivilege):
+        # one of its datasets was deleted meanwhile, and so is what was made from it; or this person may not add anything any more
         if path:
             os.remove(os.path.join(folder(owner), os.path.basename(path)))
         raise
@@ -331,9 +332,3 @@ def load_table(owner, result_id: str) -> Optional[pd.DataFrame]:
     if table is None:
         raise TableDamaged()
     return table
-
-
-def recorded_files(owner) -> set[str]:
-    with database.transaction(owner) as conn:
-        rows = conn.execute("SELECT file_path FROM results WHERE workspace_id = %s AND file_path IS NOT NULL", (str(owner),)).fetchall()
-    return {r[0].rsplit("/", 1)[-1] for r in rows}
