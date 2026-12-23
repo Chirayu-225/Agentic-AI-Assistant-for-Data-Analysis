@@ -2,6 +2,7 @@
 values.py - a metric computed for every period of a table, and for the groups of two periods.
 
     over_time(table, definition, period, complete_to)     one Value for each finished period, and what must be said about the rows
+    rows_where(table, condition)                          which rows meet one filter
     in_groups(table, definition, period, split, wanted)   {period start: {group: (upper number, lower number)}}, and the same without the split
 
 Each calculation is a query plan: DuckDB computes it, pandas computes it again (analysis/plan_verify.py), and when they differ nothing is
@@ -16,11 +17,12 @@ from dataclasses import dataclass
 from datetime import date
 from typing import Optional
 
+import numpy as np
 import pandas as pd
 
 from analysis import plan_verify, query_plan
 from metrics import periods
-from metrics.definition import AVG, COUNT, DISTINCT, SUM, Definition, Part, fits
+from metrics.definition import AVG, COUNT, DISTINCT, SUM, Definition, Part, fits, fits_filter
 
 OK, NONE = "ok", "none"                     # none: there is no value, such as after a division by nothing
 BLANK = "(blank)"
@@ -77,6 +79,20 @@ def _verified(plan: dict, work: pd.DataFrame) -> pd.DataFrame:
         print(f"[metrics] a calculation was not verified: {verdict.status}", flush=True)
         raise NotVerified()
     return done.frame
+
+
+def rows_where(table: pd.DataFrame, condition: tuple) -> np.ndarray:
+    """Which rows meet one filter: (column, op, value). Found by pandas and counted by DuckDB. Raises Unusable when it does not fit."""
+    column, op, value = condition
+    fits_filter(table, condition)
+    work = pd.DataFrame({"c": table[column].reset_index(drop=True)})
+    one = {"column": "c", "op": op, **({} if value is None else {"value": list(value) if isinstance(value, tuple) else value})}
+    plan = {"select": [{"agg": COUNT, "as": _ROWS}], "filters": [one]}
+    counted = int(_verified(plan, work)[_ROWS].iloc[0])
+    hit = plan_verify._filter_mask(query_plan.validate_plan(plan, work).filters[0], work["c"])
+    if int(hit.sum()) != counted:
+        raise NotVerified()
+    return hit
 
 
 def _filters(definition: Definition, names: dict) -> list:

@@ -101,6 +101,9 @@ def _filter(raw) -> tuple:
     return column, op, value
 
 
+read_filter = _filter
+
+
 def read(raw: Any) -> Definition:
     if not isinstance(raw, dict) or set(raw) - {"calculation", "dividedBy", "date", "filters", "better", "splits", "unit"}:
         raise Unusable("This definition is not complete.")
@@ -138,6 +141,16 @@ def groups_of(table: pd.DataFrame, column: str) -> int:
     return int(table[column].nunique(dropna=False))
 
 
+def fits_filter(table: pd.DataFrame, condition: tuple) -> None:
+    """Raises Unusable when a filter, (column, op, value), cannot be used on this table."""
+    column, op, value = condition
+    found = kind(table, column)
+    try:
+        query_plan.validate_plan({"select": [{"agg": "count"}], "filters": [{"column": "c", "op": op, "value": list(value) if isinstance(value, tuple) else value}]}, pd.DataFrame({"c": table[column]}))
+    except query_plan.PlanError:
+        raise Unusable(f"The filter on {column} does not fit: the column holds {_KIND[found]}.") from None
+
+
 def fits(definition: Definition, table: pd.DataFrame, new: bool = True) -> None:
     """`new`: also whether each split has a sensible number of groups. Newer data for a saved metric may have more."""
     kinds = types(definition, table)
@@ -148,12 +161,8 @@ def fits(definition: Definition, table: pd.DataFrame, new: bool = True) -> None:
             raise Unusable(f"The column {part.column} holds {_KIND[kinds[part.column]]}, not numbers.")
         if part.agg == DISTINCT and kinds[part.column] == "other":
             raise Unusable(f"The column {part.column} holds values of different kinds, so they cannot be counted.")
-    for column, op, value in definition.filters:
-        try:
-            query_plan.validate_plan({"select": [{"agg": "count"}], "filters": [{"column": "c", "op": op, "value": list(value) if isinstance(value, tuple) else value}]},
-                                     pd.DataFrame({"c": table[column]}))
-        except query_plan.PlanError:
-            raise Unusable(f"The filter on {column} does not fit: the column holds {_KIND[kinds[column]]}.") from None
+    for condition in definition.filters:
+        fits_filter(table, condition)
     for column in definition.splits:
         if kinds[column] not in ("str", "bool", "num"):
             raise Unusable(f"The column {column} holds {_KIND[kinds[column]]}, so it cannot be used to split by.")

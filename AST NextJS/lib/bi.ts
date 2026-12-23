@@ -23,6 +23,7 @@ export const BI = {
   alerts: { what: "alert", list: ["GET"], actions: [], item: ["GET", "PATCH"], steps: {} },
   schedules: { what: "schedule", list: ["GET"], actions: [], item: ["GET"], steps: {} },
   dashboards: { what: "dashboard", list: ["GET", "POST"], actions: [], item: ["GET", "PATCH"], steps: { pin: "POST", unpin: "POST" } },
+  memory: { what: "entry", list: ["GET", "POST"], actions: ["preview"], item: ["PATCH"], steps: {} },
   briefs: { what: "brief", list: ["GET", "POST"], actions: ["schedule"], item: ["GET", "PATCH"], steps: { decide: "POST", again: "POST", write: "POST" } },
 } satisfies Record<string, Offered>;
 
@@ -212,6 +213,17 @@ export interface Why {
   data: { code: string; text: string }[];
   splits: WhySplit[];
   note: string;
+}
+
+/** Something the workspace remembers for questions. */
+export interface MemoryEntry {
+  id: string;
+  kind: "word" | "rule" | "note";
+  sentence: string;
+  enabled: boolean;
+  feed: string | null; // the regular table it is for
+  addedAt: string;
+  addedBy: string | null; // in a team
 }
 
 /** A change that was saved, with a short text. */

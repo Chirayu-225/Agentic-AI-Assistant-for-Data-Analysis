@@ -17,6 +17,7 @@ const PAGES = [
   { href: "/monitor", label: "Monitor" },
   { href: "/dashboards", label: "Dashboards" },
   { href: "/briefs", label: "Weekly brief" },
+  { href: "/memory", label: "Memory" },
   { href: "/history", label: "History" },
   { href: "/team", label: "Team" },
   { href: "/privacy", label: "Privacy" },

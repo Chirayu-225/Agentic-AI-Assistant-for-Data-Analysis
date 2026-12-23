@@ -24,7 +24,8 @@ VALUES = "values"               # values from cells, such as sample rows, the sp
 RESULTS = "results"             # what was calculated from the data
 DOCUMENT = "document"           # text of a document
 METRICS = "metrics"             # names and definitions of saved metrics. The values in their filters are left out at Strict
-KINDS = (QUESTION, COLUMNS, VALUES, RESULTS, DOCUMENT, METRICS)
+NOTE = "note"                   # a note that a person saved for the workspace
+KINDS = (QUESTION, COLUMNS, VALUES, RESULTS, DOCUMENT, METRICS, NOTE)
 
 STANDARD, STRICT, NO_AI = "standard", "strict", "no_ai"
 LEVELS = {STANDARD: frozenset(KINDS), STRICT: frozenset((QUESTION, COLUMNS, METRICS)), NO_AI: frozenset()}

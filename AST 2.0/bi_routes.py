@@ -20,21 +20,22 @@ from jobs import brief_job
 from jobs import dataset as dataset_work
 from jobs import privacy
 from llm.resilience import UserFacingError
-from metrics import catalogue, definition, periods, source, values
+from metrics import catalogue, definition, periods, remembered, source, values
 from monitoring import arrivals, rules, sheet, why, words
 from auth import workspaces
-from storage import brief_rows, checks, dashboards, datasets, feeds, job_queue, kpi_rows, metric_rows, policy, saved, schedules
+from storage import brief_rows, checks, dashboards, datasets, feeds, job_queue, kpi_rows, memory_rows, metric_rows, policy, saved, schedules
 
 NO_SUCH_FEED = {"success": False, "error": "This regular table is not available. Reload the page to see your list."}
 NO_SUCH_METRIC = {"success": False, "error": "This metric is not available. Reload the page to see your list."}
+NO_SUCH_ENTRY = {"success": False, "error": "This entry is not available. Reload the page to see your list."}
 NO_SUCH_BRIEF = {"success": False, "error": "This brief is not available. Reload the page."}
 NO_SUCH_DASHBOARD = {"success": False, "error": "This dashboard is not available. Reload the page."}
 NO_SUCH_SCHEDULE = {"success": False, "error": "This is not available. Reload the page."}
 NO_SUCH_KPI = {"success": False, "error": "This figure is not watched any more. Reload the page to see your list."}
 NO_SUCH_ALERT = {"success": False, "error": "This alert is not available. Reload the page to see your list."}
 NO_SUCH_FILE = {"success": False, "error": "This dataset is not available. Reload the page to see your list."}
-IN_PATH = "feeds|metrics|kpis|alerts|schedules|dashboards|briefs"                       # the first parts of these addresses, for the log, which leaves the ids out
-SAID = (brief_facts.Refused, brief_text.Refused, why.Refused, sheet.Refused, job_queue.TooMany, UserFacingError, rules.Refused, metric_specialist.Refused, feeds.Refused, arrivals.Refused, catalogue.Refused, source.NotReadable, definition.Unusable)        # their text is written for the user
+IN_PATH = "feeds|metrics|kpis|alerts|schedules|dashboards|briefs|memory"                       # the first parts of these addresses, for the log, which leaves the ids out
+SAID = (remembered.Refused, brief_facts.Refused, brief_text.Refused, why.Refused, sheet.Refused, job_queue.TooMany, UserFacingError, rules.Refused, metric_specialist.Refused, feeds.Refused, arrivals.Refused, catalogue.Refused, source.NotReadable, definition.Unusable)        # their text is written for the user
 
 Id = Annotated[str, Field(max_length=64)]
 
@@ -119,6 +120,18 @@ class DailySheet(BaseModel):
     time: Annotated[str, Field(pattern=r"^([01]\d|2[0-3]):[0-5]\d$")] = "06:00"
     timeZone: Annotated[str, Field(max_length=60)] = schedules.ZONE
     enabled: bool = True
+
+
+class ToRemember(BaseModel):
+    kind: Literal["word", "rule", "note"]
+    text: Annotated[str, Field(max_length=1000)] = ""           # the word or the note
+    feedId: Optional[Id] = None                                 # of a rule, and of a note that is only for this regular table
+    metricId: Optional[Id] = None                               # of a word
+    rule: Optional[dict] = None                                 # {"column", "op", "value"}: the rows that are left out
+
+
+class Switched(BaseModel):
+    enabled: bool
 
 
 class BriefSchedule(BaseModel):
@@ -221,6 +234,11 @@ def _brief(b: brief_rows.Brief, names: dict) -> dict:
     who = lambda no: names.get(str(b.writers.get(no)), workspaces.FORMER) if names else "you"
     lines = [{"text": x["text"], "typedBy": who(x["by"]) if x.get("typed") else None, "changedBy": who(x["by"]) if "by" in x and not x.get("typed") else None, "ai": bool(x.get("ai"))} for x in b.lines]
     return {**_brief_row(b, names), "seen": b.sha256, "facts": b.facts, "lines": lines, "current": b.current, "callsLeft": brief_rows.MOST_CALLS - max(b.calls, 1), "endsAt": (b.created_at + timedelta(days=brief_rows.DAYS)).isoformat(timespec="seconds")}
+
+
+def _entry(e: memory_rows.Entry, names: dict) -> dict:
+    return {"id": str(e.id), "kind": e.kind, "sentence": remembered.words(e.kind, e.content, e.metric_name or ""), "enabled": e.enabled, "feed": e.feed_name, "addedAt": e.created_at.isoformat(timespec="seconds"),
+            "addedBy": names.get(str(e.created_by), workspaces.FORMER) if names else None}
 
 
 DECIDED = {"none": NO_SUCH_BRIEF, "not allowed": NO_SUCH_BRIEF,
@@ -854,6 +872,63 @@ def add(app, tools: SimpleNamespace) -> None:
             begin(space, found.week, True, req.without)
             return {"success": True}
         return answer(work)
+
+    # ── what the workspace remembers ─────────────────────────────────────────
+    def to_remember(space, req: ToRemember) -> tuple:
+        """(what would be saved, the regular table, the metric)."""
+        metric = metric_rows.get(space, req.metricId) if req.kind == memory_rows.WORD and req.metricId else None
+        feed_id = str(metric.feed_id) if metric else req.feedId if req.kind != memory_rows.WORD else None
+        feed = feeds.get(space, feed_id) if feed_id else None
+        if feed_id and feed is None:
+            raise remembered.Refused(NO_SUCH_FEED["error"])
+        return remembered.checked(space, req.kind, req.text, feed, metric, req.rule), feed, metric
+
+    def about_entry(found: remembered.Checked) -> dict:
+        return {"sentence": found.sentence, "rows": found.rows, "of": found.of}
+
+    @app.get("/memory")
+    def list_memory(space: Reads):
+        def work():
+            names = names_of(space)
+            return {"success": True, "entries": [_entry(e, names) for e in memory_rows.list_all(space)], "most": memory_rows.MOST}
+        return answer(work)
+
+    @app.post("/memory/preview")
+    def preview_memory(req: ToRemember, space: Changes):
+        """Exactly what "Remember this" would save. Nothing is saved."""
+        limit("medium", f"{space.person}:metrics")
+        return answer(lambda: {"success": True, **about_entry(to_remember(space, req)[0])})
+
+    @app.post("/memory")
+    def remember(req: ToRemember, space: Changes):
+        limit("medium", f"{space.person}:metrics")
+
+        def work():
+            found, feed, metric = to_remember(space, req)
+            made = memory_rows.make(space, req.kind, found.content, None if req.kind == memory_rows.WORD else feed and feed.id, metric and metric.id)
+            audit_log.record("memory_added", kind=req.kind)
+            return {"success": True, "entry": _entry(memory_rows.get(space, made), names_of(space))}
+        return answer(work)
+
+    @app.patch("/memory/{entry_id}")
+    def switch_memory(entry_id: str, req: Switched, space: Changes):
+        def work():
+            wanted = feeds.as_id(entry_id)
+            if wanted is None or not memory_rows.switch(space, wanted, req.enabled):
+                return NO_SUCH_ENTRY
+            audit_log.record("memory_changed")
+            return {"success": True, "entry": _entry(memory_rows.get(space, wanted), names_of(space))}
+        return answer(work)
+
+    @app.get("/memory/{entry_id}/deletion")
+    def memory_deletion(entry_id: str, space: Changes):
+        return answer(lambda: tools.goes_with(goes_with.memory(space, entry_id), NO_SUCH_ENTRY))
+
+    @app.delete("/memory/{entry_id}")
+    def forget(entry_id: str, space: Changes):
+        def work():
+            return goes_with.memory(space, entry_id) is not None and memory_rows.erase(space, feeds.as_id(entry_id))
+        return deleted(space, "memory_deleted", NO_SUCH_ENTRY, work)
 
     @app.get("/briefs/{brief_id}/deletion")
     def brief_deletion(brief_id: str, space: Changes):

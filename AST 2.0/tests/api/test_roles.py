@@ -28,19 +28,20 @@ PEOPLE = b"customer_id,country\n0,Zanzibar\n1,Kenya\n2,Japan\n3,Chile\n"
 TEXT = b"The Zanzibar contract. The notice period is 30 days."
 DOC, DATA, ITEM, RESULT = "/documents/{document_id}", "/datasets/{dataset_id}", "/history/{item_id}", "/results/{item_id}"
 FEED, METRIC, KPI, ALERT, SCHEDULE, BOARD, BRIEF = "/feeds/{feed_id}", "/metrics/{metric_id}", "/kpis/{kpi_id}", "/alerts/{alert_id}", "/schedules/{schedule_id}", "/dashboards/{dashboard_id}", "/briefs/{brief_id}"
+ENTRY = "/memory/{entry_id}"
 READS = {("POST", p) for p in ("/profile", "/pii/scan", "/clean", "/data-checks", "/clean/audit", "/jobs/status", "/jobs/latest", "/rag/index/status", "/privacy/preview", DATA + "/open", DOC + "/open")} \
-    | {("GET", p) for p in ("/workspace", "/privacy", "/datasets", "/documents", "/history", "/results", "/feeds", "/metrics", "/kpis", "/alerts", "/schedules", "/dashboards", "/briefs", DATA, DOC, ITEM, RESULT, FEED, FEED + "/columns", METRIC, METRIC + "/why", METRIC + "/forecast", KPI, ALERT, SCHEDULE, BOARD, BRIEF)}
+    | {("GET", p) for p in ("/workspace", "/privacy", "/datasets", "/documents", "/history", "/results", "/feeds", "/metrics", "/kpis", "/alerts", "/schedules", "/dashboards", "/briefs", "/memory", DATA, DOC, ITEM, RESULT, FEED, FEED + "/columns", METRIC, METRIC + "/why", METRIC + "/forecast", KPI, ALERT, SCHEDULE, BOARD, BRIEF)}
 DOWNLOADS = {("POST", "/clean/audit/csv"), ("POST", "/multi-table/result")}
 CHANGES = {("POST", p) for p in ("/upload", "/connect/google-drive", "/connect/mysql", "/connect/postgres", "/analyze", "/auto-analyze", "/auto-analyze/start", "/auto-analyze/chart",
                                  "/auto-analyze/follow-up", "/clean/agent", "/clean/agent/start", "/clean/fill", "/clean/scale", "/clean/duplicates", "/jobs/cancel", "/rag/index",
                                  "/rag/index/start", "/rag/index/cancel", "/rag/query", "/rag/insights", "/multi-table/query", "/privacy/column", "/privacy/allow",
-                                 "/feeds", "/feeds/offer", FEED + "/files", FEED + "/leave-out", FEED + "/daily", "/metrics", "/metrics/preview", "/metrics/from-words", "/metrics/suggestions", "/metrics/from-answer", "/kpis", "/dashboards", BOARD + "/pin", BOARD + "/unpin", "/briefs", "/briefs/schedule", BRIEF + "/decide", BRIEF + "/again", BRIEF + "/write", METRIC + "/explain")} \
-    | {("PATCH", DATA), ("PATCH", FEED), ("PATCH", METRIC), ("PATCH", KPI), ("PATCH", ALERT), ("PATCH", BOARD), ("PATCH", BRIEF)} | {(m, p + d) for p in (DATA, DOC, ITEM, RESULT, FEED, METRIC, KPI, BOARD, BRIEF) for m, d in (("GET", "/deletion"), ("DELETE", ""))}
+                                 "/feeds", "/feeds/offer", FEED + "/files", FEED + "/leave-out", FEED + "/daily", "/metrics", "/metrics/preview", "/metrics/from-words", "/metrics/suggestions", "/metrics/from-answer", "/kpis", "/dashboards", BOARD + "/pin", BOARD + "/unpin", "/briefs", "/briefs/schedule", BRIEF + "/decide", BRIEF + "/again", BRIEF + "/write", METRIC + "/explain", "/memory", "/memory/preview")} \
+    | {("PATCH", DATA), ("PATCH", FEED), ("PATCH", METRIC), ("PATCH", KPI), ("PATCH", ALERT), ("PATCH", BOARD), ("PATCH", BRIEF), ("PATCH", ENTRY)} | {(m, p + d) for p in (DATA, DOC, ITEM, RESULT, FEED, METRIC, KPI, BOARD, BRIEF, ENTRY) for m, d in (("GET", "/deletion"), ("DELETE", ""))}
 TEAM = {("POST", "/workspace/" + p) for p in ("rename", "invite", "withdraw", "role", "remove", "delete")} | {("GET", "/workspace/deletion"), ("POST", "/privacy")}          # who may do what there: tests/api/test_teams.py, test_privacy_levels.py
 PERSON = {("GET", "/workspaces"), ("POST", "/workspaces"), ("POST", "/invitations/answer"), ("GET", "/me"), ("GET", "/me/deletion"), ("POST", "/me/delete"), ("GET", "/my-activity"), ("POST", "/auth/sign-out"), ("GET", "/admin/stats"),
           ("GET", "/admin/service"), ("GET", "/admin/people"), ("GET", "/admin/jobs"), ("POST", "/admin/limit"), ("POST", "/admin/pause")}
 NO_USER = {("GET", "/health"), ("POST", "/auth/sign-in")}
-TEAM_TABLES = ("datasets", "dataset_versions", "documents", "history", "results", "result_sources", "jobs", "job_results", "workspace_members", "workspaces", "feeds", "feed_files", "metrics", "metric_versions", "metric_runs", "metric_values", "kpis", "alert_rules", "alerts", "schedules", "dashboards", "dashboard_tiles", "briefs", "brief_sources", "brief_writers")
+TEAM_TABLES = ("datasets", "dataset_versions", "documents", "history", "results", "result_sources", "jobs", "job_results", "workspace_members", "workspaces", "feeds", "feed_files", "metrics", "metric_versions", "metric_runs", "metric_values", "kpis", "alert_rules", "alerts", "schedules", "dashboards", "dashboard_tiles", "briefs", "brief_sources", "brief_writers", "memory_entries")
 
 
 def check(label, cond, detail=""):
@@ -95,6 +96,7 @@ class Things:
         self.schedule = str(schedules.put(signed.space(who.workspace, "asha", "owner") if who.workspace else who.user_id, "brief", None, 1, time(8), "UTC", True).id)
         self.board = send(who, "POST", "/dashboards", {"name": prefix + "Zanzibar page"}).json()["dashboard"]["id"]
         self.tile = send(who, "POST", f"/dashboards/{self.board}/pin", {"what": "metric", "id": self.metric}).json()["dashboard"]["tiles"][0]["id"]
+        self.entry = send(who, "POST", "/memory", {"kind": "note", "text": prefix + "Zanzibar opened in March", "feedId": self.feed}).json()["entry"]["id"]
         mine = signed.space(who.workspace, "asha", "owner") if who.workspace else who.user_id
         table = feeds.get(mine, self.feed)
         self.brief = str(brief_rows.add(mine, date(2026, 11, 16), {"name": "week of 16 Nov 2026", "figures": [{"name": prefix + "Zanzibar rows"}]}, [{"text": prefix + "Zanzibar text"}], [],
@@ -124,12 +126,12 @@ class Things:
                    "/rag/index/status": {"jobId": self.doc}, "/rag/index/cancel": {"jobId": self.doc}, "/jobs/status": {"jobId": self.long}, "/jobs/cancel": {"jobId": self.long},
                    "/rag/query": {"docId": self.doc, "filename": "contract.txt", "query": "the notice period?"}, "/rag/insights": {"docId": self.doc, "filename": "contract.txt"},
                    "/connect/google-drive": {"link": "x"}, "/connect/mysql": {}, "/connect/postgres": {}, DATA: {"name": "renamed.csv"}, "/feeds": self.regular(str(uuid.uuid4())), FEED: {"name": self.prefix + "Zanzibar sales"},
-                   FEED + "/files": {"datasetId": self.dataset, "completeTo": "2026-11-21"}, FEED + "/leave-out": {"datasetId": self.dataset}, FEED + "/daily": {"link": "x"}, "/metrics": self.measured(str(uuid.uuid4())), "/metrics/preview": self.measured("x"), "/metrics/from-words": {"feedId": self.feed, "text": "number of orders"}, "/metrics/suggestions": {"feedId": self.feed}, "/kpis": {"metricId": self.metric, "period": "month"}, KPI: self.watched(), ALERT: {"state": "seen", "note": "n"}, BRIEF: {"seen": "0" * 64, "lines": ["x"]}, BRIEF + "/decide": {"seen": "0" * 64, "approve": True}, "/metrics/from-answer": {"answerId": self.answer}, "/dashboards": {"name": str(uuid.uuid4())}, BOARD: {"name": self.prefix + "Zanzibar page"}, BOARD + "/pin": {"what": "answer", "id": self.answer}, BOARD + "/unpin": {"tileId": self.tile},
+                   FEED + "/files": {"datasetId": self.dataset, "completeTo": "2026-11-21"}, FEED + "/leave-out": {"datasetId": self.dataset}, FEED + "/daily": {"link": "x"}, "/metrics": self.measured(str(uuid.uuid4())), "/metrics/preview": self.measured("x"), "/metrics/from-words": {"feedId": self.feed, "text": "number of orders"}, "/metrics/suggestions": {"feedId": self.feed}, "/kpis": {"metricId": self.metric, "period": "month"}, KPI: self.watched(), ALERT: {"state": "seen", "note": "n"}, "/memory": {"kind": "note", "text": str(uuid.uuid4())}, "/memory/preview": {"kind": "note", "text": "x y"}, ENTRY: {"enabled": True}, BRIEF: {"seen": "0" * 64, "lines": ["x"]}, BRIEF + "/decide": {"seen": "0" * 64, "approve": True}, "/metrics/from-answer": {"answerId": self.answer}, "/dashboards": {"name": str(uuid.uuid4())}, BOARD: {"name": self.prefix + "Zanzibar page"}, BOARD + "/pin": {"what": "answer", "id": self.answer}, BOARD + "/unpin": {"tileId": self.tile},
                    METRIC: {**self.measured(self.prefix + "Zanzibar rows"), "version": 1}}
         return special.get(path, self.file())
 
     def ask(self, who, method, path):
-        ids = {"dataset_id": self.dataset, "document_id": self.doc, "item_id": self.result if path.startswith("/results") else self.answer, "feed_id": self.feed, "metric_id": self.metric, "kpi_id": self.kpi, "alert_id": self.alert, "schedule_id": self.schedule, "dashboard_id": self.board, "brief_id": self.brief}
+        ids = {"dataset_id": self.dataset, "document_id": self.doc, "item_id": self.result if path.startswith("/results") else self.answer, "feed_id": self.feed, "metric_id": self.metric, "kpi_id": self.kpi, "alert_id": self.alert, "schedule_id": self.schedule, "dashboard_id": self.board, "brief_id": self.brief, "entry_id": self.entry}
         if path == "/upload":
             return send(who, method, path, data=b"a,b\n1,2\n", headers={"x-filename": "new.csv"})
         return send(who, method, path.format(**ids), None if method in ("GET", "DELETE") else self.body(path))
@@ -340,12 +342,12 @@ def main():
     print("\n== deleting in a team ==")
     hers = Things(inside["owner"], "asha-")
     refusal = "Only the person who added this"
-    kinds = {DATA: "dataset", DOC: "doc", ITEM: "answer", RESULT: "result", FEED: "feed", METRIC: "metric", KPI: "kpi", BOARD: "board", BRIEF: "brief"}
+    kinds = {DATA: "dataset", DOC: "doc", ITEM: "answer", RESULT: "result", FEED: "feed", METRIC: "metric", KPI: "kpi", BOARD: "board", BRIEF: "brief", ENTRY: "entry"}
     for path in kinds:
         said = [hers.ask(inside["editor"], m, path + d).json() for m, d in (("GET", "/deletion"), ("DELETE", ""))]
         check(f"DELETE {path}: an editor is told that it is the owner's", all(s["success"] is False and refusal in s["error"] for s in said), said)
-    check("... and all of it is still there", all(hers.ask(inside["owner"], "GET", p).json()["success"] for p in kinds))
-    for path in (BRIEF, BOARD, KPI, METRIC, FEED, RESULT, ITEM, DOC, DATA):
+    check("... and all of it is still there", all(hers.ask(inside["owner"], "GET", p + ("/deletion" if p == ENTRY else "")).json()["success"] for p in kinds))
+    for path in (ENTRY, BRIEF, BOARD, KPI, METRIC, FEED, RESULT, ITEM, DOC, DATA):
         if path == BRIEF:
             said = things.ask(inside["editor"], "DELETE", path).json()
             check("DELETE a brief: only an owner, whoever made it", said["success"] is False and database_call(ben_space, "ast_erase_brief", things.brief) is False

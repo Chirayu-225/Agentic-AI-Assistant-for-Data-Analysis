@@ -50,6 +50,7 @@ export interface AnalyzeRequest {
   fileUrl: string; // "local://<id>" from /api/upload (or any http(s) URL) — the Python service loads the file from here
   filename: string;
   query: string;
+  withoutRules?: boolean; // the saved rules of the workspace are switched off for this question
 }
 
 export interface AnalyzeResponse {
@@ -69,6 +70,8 @@ export interface AnalyzeResponse {
   rowsAnalyzed?: number | null;
   resultRows?: number | null;
   llmFallbackUsed?: boolean; // true when the backup model produced this answer
+  // What the workspace remembers and this answer used: words, rules and notes that a person saved.
+  remembered?: { used: { id: string; kind: "word" | "rule" | "note"; text: string }[]; sentence: string; rules: boolean; rulesOff: boolean };
 }
 
 export interface RagIndexRequest {

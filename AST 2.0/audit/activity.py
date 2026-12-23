@@ -37,7 +37,7 @@ def _imported(b: dict) -> str:
     return f"Imported {what} from {_SOURCES.get(b.get('source'), 'another place')}"
 
 
-_SENT = {"question": "the question", "columns": "column names", "values": "values from the table", "results": "calculated results", "document": "text of the document", "metrics": "definitions of saved metrics"}
+_SENT = {"question": "the question", "columns": "column names", "values": "values from the table", "results": "calculated results", "document": "text of the document", "metrics": "definitions of saved metrics", "note": "notes of the team"}
 
 
 def _sent(b: dict) -> str:
@@ -89,6 +89,9 @@ SENTENCES = {
     "dashboard_made": lambda b: "Made a dashboard",
     "dashboard_changed": lambda b: "Changed a dashboard",
     "dashboard_deleted": lambda b: "Deleted a dashboard",
+    "memory_added": lambda b: "Saved a " + (b.get("kind") if b.get("kind") in ("word", "rule", "note") else "text") + " for the workspace to remember",
+    "memory_changed": lambda b: "Switched a remembered entry on or off",
+    "memory_deleted": lambda b: "Deleted a remembered entry",
     "brief_made": lambda b: "Made a draft of the weekly brief",
     "brief_written": lambda b: "Let the AI write the summary of a weekly brief",
     "explanation_saved": lambda b: "Saved why a metric changed",

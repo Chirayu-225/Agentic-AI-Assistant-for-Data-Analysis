@@ -71,7 +71,7 @@ from analysis.auto_analyze_service import run_auto_analyze, answer_followup, red
 from analysis.multi_table_service import run_multi_table_query
 from analysis.join_export import export_result
 import bi_routes
-from metrics import in_questions
+from metrics import catalogue, in_questions, remembered, values
 from storage import added_by
 from storage import versions
 from storage import working_table
@@ -289,6 +289,7 @@ class AnalyzeRequest(BaseModel):
     fileUrl: str
     filename: str
     query: str
+    withoutRules: bool = False              # the saved rules of the workspace are switched off for this question
 
 
 class RagIndexRequest(BaseModel):
@@ -607,7 +608,7 @@ class _Open(dataset_work.Open):
 # ── saving what was answered (storage/saved.py) ──────────────────────────────
 # Only what the page shows is kept, named here field by field, so a field added to an answer later is not saved by accident.
 _ANSWER_FIELDS = ("success", "resultType", "resultData", "error", "unmappable", "abstained", "code", "method", "basis", "description",
-                  "rowsAnalyzed", "resultRows", "rowCount", "totalRowCount", "truncated", "llmFallbackUsed", "plan")
+                  "rowsAnalyzed", "resultRows", "rowCount", "totalRowCount", "truncated", "llmFallbackUsed", "plan", "remembered")
 _JOIN_FIELDS = ("success", "reasoning", "code", "summary", "takeaway", "relationships", "notes", "tables", "resultType", "resultData",
                 "rowCount", "totalRowCount", "truncated", "columns", "joinCheck", "chart", "llmFallbackUsed")
 
@@ -1176,14 +1177,19 @@ def analyze(req: AnalyzeRequest, space: Changes):
         if err is not None:
             return {**err, "resultType": "error", "resultData": None}
         with privacy.about(space, [this]):
-            meant = in_questions.named(space, this.dataset.id, req.query) if this.dataset is not None else None
-            out = run_analysis(content, req.filename, req.query, this.owner, file_url=this.key, metrics=meant) if cached is None else \
-                run_analysis_from_cleaned_df(cached.cleaned_df, req.query, this.owner, metrics=meant)
+            memory = remembered.for_question(space, this.dataset.id, req.query, not req.withoutRules) if this.dataset is not None else None
+            question = memory.question if memory else req.query             # with the names of metrics for the words that mean them
+            meant = in_questions.named(space, this.dataset.id, question) if this.dataset is not None else None
+            out = run_analysis(content, req.filename, question, this.owner, file_url=this.key, metrics=meant, memory=memory) if cached is None else \
+                run_analysis_from_cleaned_df(cached.cleaned_df, question, this.owner, metrics=meant, memory=memory)
             out = meant.said(out) if meant else out
+            out = memory.said(out) if memory else out
         if this.dataset is not None and isinstance(out, dict):      # which data the answer was computed from
             now = this.dataset.version
             out["datasetVersion"] = {"datasetId": str(this.dataset.id), "versionId": str(now.id) if now else None, "versionNo": now.number if now else 1}
         return _keep_answer(this, req.query, scrub_result(out))
+    except values.NotVerified:                      # the rows that a rule leaves out
+        return {"success": False, "resultType": "error", "resultData": None, "error": catalogue.NOT_VERIFIED}
     except Exception as e:
         # Last-resort catch-all — analysis_service.py has its own internal
         # guards, but a public endpoint should never return a raw 500

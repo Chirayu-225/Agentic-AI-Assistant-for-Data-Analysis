@@ -118,9 +118,18 @@ One section for each step of section 13 in [the design](design/phase-2.md), in t
 
 ## W3: sentences by the AI
 
+- **Commit:** `d1e8bda`
 - **Checks:** suite 186 of 187 in the full run; the eval gate (56 of 56 correct), the type check and the build passed. `test_roles` passed after the correction below.
 - **Safeguards broken:** 7, all caught. One was caught only after a test was made stricter.
 - **Migration:** `0038_written_by_ai.sql`
 - **Changes from the design:** stricter than the design: beside the slots only words of a short fixed list may stand. After any failure of the AI the text of the app stays. Explanations are saved in the History under *Metrics*.
 - **Corrected in a test:** `test_roles` now asks so many addresses for AI work, with no key, that the app makes its usual pause after repeated failures. The test ends that pause before its last part, which needs a call.
 - **Risks:** a real model was not tried. The sentences are simple.
+
+## R1: memory
+
+- **Checks:** suite 188 of 188; the eval gate (56 of 56 correct), the type check and the build passed.
+- **Safeguards broken:** 7, all caught. One was caught only after a test was made stricter.
+- **Migration:** `0039_memory.sql`
+- **Changes from the design:** rules count for questions about one table only, not for metric pages, alerts, briefs, joins, Auto-Analyze, documents or very large files. An entry is never changed, only switched off or deleted. The AI suggests none.
+- **Risks:** a false note of a colleague can mislead answers; each answer shows what was used.

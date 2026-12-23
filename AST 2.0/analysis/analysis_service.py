@@ -302,7 +302,7 @@ def what_is_sent(csv_bytes: bytes, filename: str, table: pd.DataFrame | None = N
     return Sent("\n".join(line for _, line, _ in lines), [str(c) for c, _, _ in lines], of("withheld"), of("listed"), of("dates"))
 
 
-def _execute_query_against_df(df: pd.DataFrame, query: str, session_id: str, metrics=None) -> dict:
+def _execute_query_against_df(df: pd.DataFrame, query: str, session_id: str, metrics=None, memory=None) -> dict:
     """The second half of the pipeline — route query (shortcut or LLM) ->
     sandboxed exec -> shape result — split out from run_analysis() so a
     session_cache hit can jump straight here with an already-cleaned
@@ -331,6 +331,11 @@ def _execute_query_against_df(df: pd.DataFrame, query: str, session_id: str, met
             "error": "The file has no data rows, so there is nothing to analyze. "
                      "Check that it is a valid table with a header row followed by data.",
         }
+    # Rules that the workspace remembers: their rows are gone before anything is described to the AI or calculated.
+    if memory:
+        df = memory.table(df)
+        if memory.nothing_left(df):
+            return {"success": False, "resultType": "error", "resultData": None, "error": "Your saved rules leave out every row of this file, so there is nothing to analyze. Ask without the rules, or change them on the Memory page."}
     # A question about what the data IS has no computation to plan: answer it
     # from the table itself, with no model call (analysis/dataset_profile.py).
     from analysis import answer_guard, dataset_profile
@@ -367,7 +372,7 @@ def _execute_query_against_df(df: pd.DataFrame, query: str, session_id: str, met
             # Preferred route for ordinary questions: the model proposes DATA (a plan),
             # code validates and compiles it. See analysis/plan_service.py.
             from analysis import plan_service
-            attempt = plan_service.answer_with_plan(df, query, schema_text, llm_with_fallback, session_id, mask, metrics)
+            attempt = plan_service.answer_with_plan(df, query, schema_text, llm_with_fallback, session_id, mask, metrics, memory)
             if attempt.unmappable:
                 # Never swap in a different computation, and do not try the code route either.
                 return answer_guard.unmappable_response(df)
@@ -526,7 +531,7 @@ def _within_deadline(fn) -> dict:
     return resilience.run_with_deadline(fn)
 
 
-def run_analysis_from_cleaned_df(cleaned_df: pd.DataFrame, query: str, session_id: str, metrics=None) -> dict:
+def run_analysis_from_cleaned_df(cleaned_df: pd.DataFrame, query: str, session_id: str, metrics=None, memory=None) -> dict:
     """The cache-hit fast path: session_cache already has this exact
     (session, file) pair's cleaned DataFrame from a previous request, so
     there's nothing to fetch or parse or clean this time — just route
@@ -534,10 +539,10 @@ def run_analysis_from_cleaned_df(cleaned_df: pd.DataFrame, query: str, session_i
     run_analysis() whenever session_cache.get() returns a hit, skipping
     the Blob fetch entirely on its side too. Which version of the dataset that
     is, api.py knows and adds to the answer."""
-    return _within_deadline(lambda: _execute_query_against_df(cleaned_df, query, session_id, metrics))
+    return _within_deadline(lambda: _execute_query_against_df(cleaned_df, query, session_id, metrics, memory))
 
 
-def run_analysis(csv_bytes: bytes, filename: str, query: str, session_id: str, file_url: str | None = None, metrics=None) -> dict:
+def run_analysis(csv_bytes: bytes, filename: str, query: str, session_id: str, file_url: str | None = None, metrics=None, memory=None) -> dict:
     """
     The full pipeline: parse CSV -> clean -> route query (shortcut or LLM)
     -> sandboxed exec -> shape result.
@@ -567,6 +572,8 @@ def run_analysis(csv_bytes: bytes, filename: str, query: str, session_id: str, f
     not an error, just no caching for that call.
     """
     if should_use_large_csv_path(csv_bytes, filename):
+        if memory:
+            memory.no_rules("cannot be used for a file of this size")
         return _within_deadline(lambda: _run_large_csv_analysis(csv_bytes, filename, query, session_id))
 
     try:
@@ -582,4 +589,4 @@ def run_analysis(csv_bytes: bytes, filename: str, query: str, session_id: str, f
         from storage import session_cache
         session_cache.put(session_id, file_url, filename, csv_bytes, df)
 
-    return _within_deadline(lambda: _execute_query_against_df(df, query, session_id, metrics))
+    return _within_deadline(lambda: _execute_query_against_df(df, query, session_id, metrics, memory))

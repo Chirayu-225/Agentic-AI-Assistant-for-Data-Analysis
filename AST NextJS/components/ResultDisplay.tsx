@@ -2,6 +2,7 @@
 
 import dynamic from "next/dynamic";
 import type { AnalyzeResponse } from "@/lib/pythonClient";
+import Remembered from "@/components/Remembered";
 import ShowWork from "@/components/ShowWork";
 import { basisTooltip } from "@/lib/checkTooltips";
 import FallbackNotice from "@/components/FallbackNotice";
@@ -64,7 +65,7 @@ export function themeTraces(traces: any[], palette: readonly string[] = CHART_CO
   });
 }
 
-export default function ResultDisplay({ result, notes }: { result: AnalyzeResponse; notes?: FormatNote[] }) {
+export default function ResultDisplay({ result, notes, onWithoutRules }: { result: AnalyzeResponse; notes?: FormatNote[]; onWithoutRules?: () => void }) {
   const chartTheme = useChartTheme(); // before the early return: hooks must run every render
   if (result.unmappable) {
     return (
@@ -72,6 +73,7 @@ export default function ResultDisplay({ result, notes }: { result: AnalyzeRespon
         <FallbackNotice used={result.llmFallbackUsed} />
         <p className="font-mono text-base text-muted mb-2">// NOT ANSWERED</p>
         <p className="text-text text-base">{result.error}</p>
+        <Remembered found={result.remembered} onWithoutRules={onWithoutRules} />
       </div>
     );
   }
@@ -82,6 +84,7 @@ export default function ResultDisplay({ result, notes }: { result: AnalyzeRespon
         <p className="font-mono text-sm text-danger mb-1">// ERROR</p>
         <p className="text-danger-soft text-base">{result.error ?? "Unknown error"}</p>
         <ShowWork code={result.code} method={result.method} errorDetail={result.errorDetail} label="Code that failed" />
+        <Remembered found={result.remembered} onWithoutRules={onWithoutRules} />
       </div>
     );
   }
@@ -143,6 +146,7 @@ export default function ResultDisplay({ result, notes }: { result: AnalyzeRespon
         </div>
       )}
 
+      <Remembered found={result.remembered} onWithoutRules={onWithoutRules} />
       <ShowWork code={result.code} method={result.method} />
     </div>
   );

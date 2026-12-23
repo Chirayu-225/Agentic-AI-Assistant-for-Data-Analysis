@@ -106,8 +106,9 @@ def _unsupported(raw: str) -> bool:
 
 
 def answer_with_plan(df: pd.DataFrame, question: str, schema_text: str,
-                     llm: Callable, session_id: str = "", mask: Optional[QuestionMask] = None, metrics=None) -> PlanAttempt:
-    """`question` stays here; the model gets the masked one. `metrics`: saved metrics that the question names (metrics/in_questions.py)."""
+                     llm: Callable, session_id: str = "", mask: Optional[QuestionMask] = None, metrics=None, memory=None) -> PlanAttempt:
+    """`question` stays here; the model gets the masked one. `metrics`: saved metrics that the question names (metrics/in_questions.py). `memory`:
+    what the workspace remembers (metrics/remembered.py); its notes go with the question."""
     mask = mask or QuestionMask(question, {"": df})
     fill = masked_question.plan_filler(mask, df)
     known = metrics.prompt() if metrics else ""
@@ -119,15 +120,16 @@ def answer_with_plan(df: pd.DataFrame, question: str, schema_text: str,
     if wants_chart(question):
         return PlanAttempt(None, 0, "chart request")
 
-    kinds = gate.QUESTION, *sending.table_kinds(), *([gate.METRICS] if known else [])
-    raw = llm(gate.says(build_plan_prompt(schema_text, mask.question, metrics=known), *kinds), temperature=0.0, session_id=session_id)
+    notes = memory.notes(df, mask) if memory else ""
+    kinds = gate.QUESTION, *sending.table_kinds(), *([gate.METRICS] if known else []), *([gate.NOTE] if notes else [])
+    raw = llm(gate.says(build_plan_prompt(schema_text, mask.question, metrics=known + notes), *kinds), temperature=0.0, session_id=session_id)
     calls, retried = 1, False
     if _unsupported(raw):
         return PlanAttempt(None, calls, "model reported the question is outside the plan language")
     try:
         plan = qp.parse_plan(raw, df, fill)
     except qp.PlanError as first_error:
-        raw2 = llm(gate.says(build_plan_prompt(schema_text, mask.question, error=for_the_ai(mask.hide(first_error), raw, [df]), previous=raw, metrics=known), *kinds),
+        raw2 = llm(gate.says(build_plan_prompt(schema_text, mask.question, error=for_the_ai(mask.hide(first_error), raw, [df]), previous=raw, metrics=known + notes), *kinds),
                    temperature=0.0, session_id=session_id)
         calls, retried = 2, True
         if _unsupported(raw2):

@@ -54,6 +54,9 @@ process.stdout.write(JSON.stringify({
   tile: [{}, { why: "It is not computed yet for the current data.", series: null }, { forecast: { why: "At least 23." } }].map((o) => out(h(load("components/DashboardTile").MetricTile, { tile: { id: "t", what: "metric", itemId: "m", title: "Net", metric: metric({}), series: series({}), why: "", ...o } }))),
   frame: [true, false].map((mayChange) => out(h(load("components/DashboardTile").default, { tile: { id: "t", what: "metric", itemId: "m", title: "Net <b>x</b>", why: "w", series: null }, first: true, last: false, busy: false, onMove() {}, onRemove() {} }))),
   picture: out(h(load("components/DashboardTile").PictureNote, { data: { success: true, item: { id: "a", kind: "question", title: "q", savedAt: "2026-12-14T00:00:00Z" }, sources: [{ id: "d", name: "one.csv", versionNo: 1, currentVersionNo: 2, changed: true }] } })),
+  memory: [[{}, true], [{ enabled: false, addedBy: "ben@example.com" }, false]].map(([o, mayChange]) => out(h(load("components/MemoryHome").EntryRow, { entry: { id: "e", kind: "rule", sentence: "Rows are left out where <b>x</b> is yes", enabled: true, feed: "Sales", addedAt: "2026-12-14T00:00:00Z", addedBy: null, ...o }, mayChange, busy: false, onSwitch() {}, onDelete() {} }))),
+  remembered: [[{}, true], [{ rules: false, rulesOff: true, used: [] }, true], [{}, false]].map(([o, may]) => out(h(load("components/Remembered").default, { found: { used: [{ id: "e", kind: "note", text: "The <i>south</i> office" }], sentence: "Used 1 rule and 1 note.", rules: true, rulesOff: false, ...o }, onWithoutRules: may ? () => {} : undefined }))), noMemory: out(h(load("components/Remembered").default, { found: undefined })),
+  told: out(h(load("components/BriefPage").BriefText, { lines: [{ text: "Net fell by 27.5%.", ai: true }, { text: "Plain." }] })),
   brief: out(h(load("components/BriefPage").BriefText, { lines: brief({}).lines })), briefFacts: out(h(load("components/BriefPage").BriefFacts, { facts: brief({}).facts })),
   briefRows: out(h(load("components/BriefsHome").BriefRows, { briefs: ["draft", "approved", "rejected", "expired", "replaced"].map((state) => brief({ id: state, state })) })),
   week: [[{}, true], [{ making: true }, true], [{ week: { ...weekly.week, missing: [] } }, true], [{ week: { ...weekly.week, watched: false } }, true], [{}, false], [{ briefs: [brief({})] }, true], [{ schedule: null }, true]].map(([o, may]) => out(h(load("components/BriefsHome").WeekNote, { list: { ...weekly, ...o }, mayChange: may }))),
@@ -119,6 +122,14 @@ def main():
     check("an average shows what comes from the group and what from its size", "From the group itself" in w["whyRate"] and "From its size" in w["whyRate"] and "−₹1" in w["whyRate"], w["whyRate"])
     a, b = o["outlook"]
     check("no forecast: the reason; a forecast: the sentence, the assumption, a dashed line and a band", "No forecast. At least 23 are needed." in a and "stroke-dasharray" not in a.lower() and all(x in b for x in ("It may be about 5.", "This assumes it.", "8 of 10")) and 'stroke-dasharray="6 4"' in b.lower() and 'opacity="0.12"' in b, b[-600:])
+    print("\n== what is remembered ==")
+    a, b = (views.words(x) for x in o["memory"])
+    check("an entry: its sentence as text, its table, and what can be done", all(x in a for x in ("Rows are left out where <b>x</b> is yes", "RULE · Sales", "Switch off")) and "<b>" not in o["memory"][0], a)
+    check("... for a viewer without buttons, with who added it and that it is off", "Switch o" not in b.replace("switched off", "") and "added by ben@example.com" in b and "switched off" in b, b)
+    a, b, c = (views.words(x) for x in o["remembered"])
+    check("under an answer: what was used as text, a link, and a way to ask without the rules", all(x in a for x in ("Used 1 rule and 1 note.", "The <i>south</i> office", "Ask again without the rules")) and 'href="/memory"' in o["remembered"][0] and "<i>" not in o["remembered"][0], a)
+    check("... which is not there without rules, or for a saved answer; and nothing at all when nothing was used", "Ask again" not in b and "Ask again" not in c and o["noMemory"] == "", (b, c))
+    check("a sentence that the AI put together is marked, and only that", views.words(o["told"]).count("put together by the AI") == 1, o["told"])
     print("\n== dashboards ==")
     a, b, c = (views.words(x) for x in o["tile"])
     check("a tile: value, change and up to when the data is complete", all(x in a for x in ("₹290", "−27.5% against", "Complete up to")), a)
