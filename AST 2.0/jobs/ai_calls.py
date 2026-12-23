@@ -20,7 +20,7 @@ from auth import usage
 from jobs import privacy
 from llm import gate, llm_provider
 from security import pii_redaction
-from storage import database, owner
+from storage import database, owner, pulse
 
 
 _first: contextvars.ContextVar[Optional[Callable[[], None]]] = contextvars.ContextVar("ast_before_ai_call", default=None)
@@ -48,10 +48,12 @@ class _Calls:
         try:
             refusal = usage.take(person, day, cap, before)
         except usage.AllUsed:
+            pulse.add("refused")
             raise llm_provider.DailyLimitReached(llm_provider.CAP_REACHED) from None
         except database.DatabaseUnavailable as e:
             raise llm_provider.CannotCount(str(e)) from None
         if refusal:
+            pulse.add("refused")
             raise llm_provider.DailyLimitReached(refusal)
         return lambda: usage.give_back(person, day)
 

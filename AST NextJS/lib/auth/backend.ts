@@ -22,6 +22,7 @@ export interface SignedInUser {
   readonly email: string;
   readonly providers: readonly LinkedProvider[];
   readonly aiCalls: AiCalls | null; // null: the backend did not say
+  readonly isAdmin: boolean; // for what the page offers. Whether something is allowed is decided by the backend
 }
 
 /** Today's AI calls of this user, a UTC day. No limit: null. */

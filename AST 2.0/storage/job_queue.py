@@ -186,6 +186,13 @@ def renew(job: Job, stage: Optional[str] = None, done: Optional[int] = None, tot
                             (LEASE_S, stage, done, total, job.id, job.owner, job.attempt)).rowcount == 1
 
 
+def waited(job: Job) -> int:
+    """For how many seconds it waited to be started, once it was."""
+    with database.transaction(job.owner) as conn:
+        row = conn.execute("SELECT extract(epoch FROM started_at - created_at)::int FROM jobs WHERE id = %s AND workspace_id = %s", (job.id, str(job.owner))).fetchone()
+    return max(row[0] or 0, 0) if row else 0
+
+
 def is_ours(conn, job: Job) -> bool:
     """In a transaction that saves a part of the result: it stays this attempt's until that is over."""
     return conn.execute("SELECT 1 FROM jobs" + _OURS + " FOR UPDATE", (job.id, job.owner, job.attempt)).fetchone() is not None

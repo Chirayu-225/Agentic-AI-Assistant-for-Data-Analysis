@@ -33,10 +33,12 @@ import json
 import math
 import os
 import re
+import shutil
 import threading
 import time
 import traceback
 import uuid
+from datetime import datetime, timezone
 from concurrent.futures import ThreadPoolExecutor
 from typing import Annotated, Literal
 from urllib.parse import unquote
@@ -83,13 +85,14 @@ from storage import in_use
 from storage import job_queue
 from storage import owner
 from storage import policy
+from storage import pulse
 from storage import request_counts
 from storage import result_store
 from storage import saved
 from storage import work_locks
-from storage.space import Person, Space
+from storage.space import Person, Space, personal
 from auth import assertion as auth_assertion
-from auth import accounts, workspaces
+from auth import accounts, administration, workspaces
 from auth import service as auth_service
 from erasure import erase, goes_with
 from jobs import ai_calls, dataset as dataset_work, indexing, privacy
@@ -140,7 +143,10 @@ async def _lifespan(_app):
     if database.configured():
         threading.Thread(target=_sweep_files, name="file-sweep", daemon=True).start()
     start_warmup()      # in the background: startup does not wait for it
+    alive = pulse.Pulse("backend", lambda: resilience.providers(llm_provider.fallback_configured())).start() if database.configured() else None
     yield
+    if alive:
+        alive.stop()
     audit_log.flush()
     database.close()
 
@@ -200,6 +206,7 @@ SAFE_ERROR_MESSAGE = "Something went wrong."
 def _safe_error_text(exc: BaseException) -> str:
     """Log the full trace server-side under a short reference id and return the only text a user may see.
     The id lets us find the trace; nothing from the exception (message, path, file name) reaches the response."""
+    pulse.add("failures")
     ref = uuid.uuid4().hex[:8]
     trace = "".join(traceback.format_exception(type(exc), exc, exc.__traceback__))
     print(f"[api] unexpected error ref={ref}\n{trace}", flush=True)
@@ -239,6 +246,10 @@ _QUIET_PATHS = frozenset({"/health", "/rag/index/status", "/jobs/status"})
 _NOT_COUNTED = _QUIET_PATHS | {"/auth/sign-out"}        # signing out must always work
 
 
+# What a person asks the AI. Counted for the administrator, as a number for all users together.
+_QUESTIONS = frozenset({"/analyze", "/rag/query", "/rag/insights", "/multi-table/query", "/auto-analyze/follow-up", "/auto-analyze/chart"})
+
+
 _IN_PATH = re.compile(r"^/(datasets|documents|history|results)/[^/]+")      # the log says what was asked for, not for which one
 
 
@@ -262,6 +273,10 @@ async def audit_requests(request: Request, call_next):
     finally:
         for key in request.state.working_for:
             in_use.end(key)
+        if path in _QUESTIONS and status == 200:
+            pulse.add("questions")
+        if status >= 500:
+            pulse.add("failures")
         if path not in _QUIET_PATHS:
             audit_log.record("request", status=status, duration_ms=round((time.time() - t0) * 1000, 1))
         audit_log.end_request(token)
@@ -540,6 +555,7 @@ def _limit(group: str, key: str, filename: str | None = None) -> None:
     ok, retry = rate_limiter.check(group, key)
     if not ok:
         wait = math.ceil(retry)
+        pulse.add("refused")
         audit_log.record("rate_limited", scope=group, key_hash=audit_log.sha_short(key), retry_after=wait)
         raise HTTPException(
             status_code=429,
@@ -2154,3 +2170,55 @@ def admin_stats(user: SignedIn):
 
 def _breaker_stats() -> dict:
     return resilience.breaker_stats()
+
+
+def _for_administrator(user, work) -> dict:
+    """Checked here and again by the database (storage/migrations/0018)."""
+    if not user.is_admin:
+        raise HTTPException(status_code=403, detail=str(administration.NotAdministrator()))
+    _limit("light", str(user.id))
+    try:
+        return {"success": True, **work(Person(user.id))}
+    except administration.NotAdministrator as e:
+        raise HTTPException(status_code=403, detail=str(e)) from None
+    except Exception as e:
+        return _server_error(e)
+
+
+_LOOK_AGAIN_S = 600
+_slow_figures: dict = {"at": 0.0}
+_slow_lock = threading.Lock()
+
+
+def _checked_now_and_then() -> dict:
+    """Checking the whole chain and measuring the folders take time, so each process does it at most every ten minutes."""
+    with _slow_lock:
+        if time.time() - _slow_figures["at"] > _LOOK_AGAIN_S:
+            chain = audit_log.status()["chain"]
+            _slow_figures.update(at=time.time(), auditFine=chain["ok"], auditEntries=chain["records"], filesBytes=local_store.bytes_of())
+        return {k: v for k, v in _slow_figures.items() if k != "at"} | {
+            "checkedAt": datetime.fromtimestamp(_slow_figures["at"], timezone.utc).isoformat(timespec="seconds")}
+
+
+@app.get("/admin/service")
+def admin_service(user: SignedIn):
+    """Now, today and the last 30 days. Totals of all users together."""
+    return _for_administrator(user, lambda me: {
+        "processes": administration.processes(me), "days": administration.days(me), "databaseBytes": administration.database_bytes(me),
+        "freeBytes": shutil.disk_usage(local_store.data_dir() if os.path.isdir(local_store.data_dir()) else os.getcwd()).free,
+        "cap": llm_provider.daily_cap(), **_checked_now_and_then()})
+
+
+@app.get("/admin/people")
+def admin_people(user: SignedIn, search: Annotated[str, Query(max_length=200)] = "", page: PageNumber = 1):
+    def work(me):
+        items, total = administration.people(me, search, page)
+        for i in items:
+            i["bytes"] = local_store.bytes_of(personal(Person(i["id"])))
+        return {"items": items, "page": page, "pages": max(1, math.ceil(total / administration.PAGE)), "total": total}
+    return _for_administrator(user, work)
+
+
+@app.get("/admin/jobs")
+def admin_jobs(user: SignedIn):
+    return _for_administrator(user, lambda me: {"items": administration.jobs(me)})

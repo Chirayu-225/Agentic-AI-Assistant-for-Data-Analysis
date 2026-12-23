@@ -364,6 +364,11 @@ def _daily_limit() -> int:
         return 400
 
 
+def daily_cap() -> int:
+    """The AI calls of all users together for one day; 0 is no cap."""
+    return _daily_limit()
+
+
 def _today() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%d")
 

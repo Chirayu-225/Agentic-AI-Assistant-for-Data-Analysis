@@ -194,6 +194,25 @@ def remove_unrecorded(url: str, owner, recorded: set[str]) -> None:
         os.rmdir(user_dir(owner))
 
 
+def bytes_of(place: Optional[Place] = None) -> int:
+    """How much room the files of a workspace take, or those of all of them."""
+    total, waiting = 0, [user_dir(place) if place is not None else data_dir()]
+    while waiting:
+        try:
+            with os.scandir(waiting.pop()) as entries:
+                for e in entries:
+                    try:
+                        if e.is_dir(follow_symlinks=False):
+                            waiting.append(e.path)
+                        elif not e.is_symlink():
+                            total += e.stat(follow_symlinks=False).st_size
+                    except OSError:         # removed just now
+                        pass
+        except OSError:
+            pass
+    return total
+
+
 def places_on_disk() -> Iterator[Place]:
     """Every workspace that has a folder: the personal ones, then the teams."""
     for kind, team in (("users", False), ("workspaces", True)):

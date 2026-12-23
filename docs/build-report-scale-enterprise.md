@@ -99,9 +99,18 @@ One section for each step of section 8 in [the design](design/scale-enterprise.m
 
 ## C2: privacy levels and switches
 
-- **Commit:** the one with this section
+- **Commit:** `01b4d35`
 - **Checks:** backend suite 169 of 169, eval gate 56/56 with 0 verified-wrong, type check and build pass.
 - **Safeguards broken:** 13 of 13 caught. Three were missed in the first round: one was tried with the wrong test, and for two the test was too weak. Two checks were added, and the three were caught when run again.
 - **Migration:** `0017_privacy_levels.sql`
 - **Changes from the design:** a document without a personal-data report counts as *high*. When the settings cannot be read because the database is down, the usual sentence about the database is shown.
 - **Risks:** not every kind of personal data is recognised. Answers at Strict were not tried with a real model. A private column stays private in a dataset made from a join only under the same name. If the join gives it another name, it must be marked again.
+
+## B1: the Service page
+
+- **Commit:** the one with this section
+- **Checks:** backend suite 171 of 171, eval gate 56/56 with 0 verified-wrong, type check and build pass.
+- **Safeguards broken:** 11 of 11 caught.
+- **Migration:** `0018_service.sql`
+- **Changes from the design:** the state of the AI providers is kept with each process in `processes`, because each has its own. Space of a person is the folder of their personal workspace; what they added to teams is counted as items.
+- **Risks:** a killed process loses the totals of its last ten seconds.

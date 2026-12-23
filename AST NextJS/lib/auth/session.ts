@@ -37,9 +37,9 @@ async function look(): Promise<Who> {
     console.error(`[auth] the analysis service could not be reached: ${(err as Error).name}`);
     return { state: "service" };
   }
-  const data = (await res.json().catch(() => ({}))) as { email?: string; providers?: LinkedProvider[]; aiCalls?: AiCalls; detail?: string };
+  const data = (await res.json().catch(() => ({}))) as { email?: string; providers?: LinkedProvider[]; aiCalls?: AiCalls; isAdmin?: boolean; detail?: string };
   if (res.ok && data.email) {
-    const user = { ...claim, email: data.email, providers: data.providers ?? [], aiCalls: data.aiCalls ?? null } as unknown as SignedInUser;
+    const user = { ...claim, email: data.email, providers: data.providers ?? [], aiCalls: data.aiCalls ?? null, isAdmin: data.isAdmin === true } as unknown as SignedInUser;
     return { state: "active", settings, user, workspace: workspaceId((await headers()).get(WORKSPACE_HEADER)) };
   }
   if (res.status === 401 && data.detail === SIGNED_OUT) return { state: "ended" };

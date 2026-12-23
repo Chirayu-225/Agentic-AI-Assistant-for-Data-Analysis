@@ -33,7 +33,8 @@ from erasure import erase           # noqa: F401 - from now on this process foll
 from jobs import ai_calls, dataset_jobs, indexing
 from jobs.lease import Lease, Lost
 from rag.warmup import start_warmup
-from storage import database, documents, in_use, job_queue, work_locks
+from llm import llm_provider, resilience
+from storage import database, documents, in_use, job_queue, pulse, work_locks
 
 LOOK_EVERY_S = 2.0
 AT_ONCE = {job_queue.SHORT: 1, job_queue.LONG: 2}       # a long job mostly waits for the AI
@@ -129,6 +130,9 @@ def do(job: job_queue.Job, lease: Lease | None = None) -> None:
     began, how = time.monotonic(), "done"
     _, context = audit_log.begin_request(method="JOB", path="/jobs/" + job.kind.replace("_", "-"))
     try:
+        if job.attempt == 1:
+            pulse.add("jobs")
+            pulse.add("waited_s", job_queue.waited(job))
         audit_log.bind(actor=auth_service.audit_actor(job.owner.person), workspace_id=str(job.owner) if job.owner.team else None)
         with lease or Lease(job) as lease:
             try:
@@ -147,6 +151,8 @@ def do(job: job_queue.Job, lease: Lease | None = None) -> None:
         how += f"; not recorded ({type(e).__name__})"
     finally:
         audit_log.end_request(context)
+    if how.startswith("failed"):
+        pulse.add("jobs_failed")
     print(f"[worker] job {job.id} {how} ({time.monotonic() - began:.1f} s)", flush=True)
 
 
@@ -196,8 +202,10 @@ def main(args: list[str]) -> int:
     if WITH_PARENT in args:
         _end_with_parent(worker)
     start_warmup()
+    alive = pulse.Pulse("worker", lambda: resilience.providers(llm_provider.fallback_configured())).start()
     print("[worker] ready. It does the waiting jobs until it is stopped", flush=True)
     worker.run()
+    alive.stop()
     audit_log.flush()
     database.close()
     sys.stdout.flush()

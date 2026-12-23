@@ -175,6 +175,13 @@ Short sections for the project report, one for each feature. "Tested" means an a
 **How it was tested.** `test_privacy_levels.py` tries every level with every feature and looks for planted values in every text. It also changes the level while a job waits, makes the settings unreadable, and checks that viewers and editors cannot change them.
 **Limits.** Not every name or kind of personal data is recognised. Only *No AI* sends nothing. How well answers are at *Strict* was not measured, because no real model was used.
 
+## Service page for the administrator
+
+**What it does.** The administrator sees whether the service is healthy: running processes, AI providers, space, the audit chain, totals of the last 30 days, people with counts, and jobs.
+**How it works.** Each process counts in memory and adds its numbers to the totals in the database every ten seconds. The figures come from functions in the database that first check whether the person is an administrator. There is no rule that lets an administrator see rows of other people.
+**How it was tested.** `test_service_page.py` plants a marker in file names, questions, contents and a team name, and looks for it in every reply. Somebody who is no administrator is refused by the app and by the database. Two processes that count at the same time lose nothing.
+**Limits.** A process that is killed loses the numbers of its last seconds. The audit chain and the size of the files are looked at every ten minutes at most.
+
 ## Clean-up of old data
 
 **What it does.** A command lists data left from before accounts and removes it only when asked.
