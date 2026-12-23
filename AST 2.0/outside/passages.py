@@ -11,7 +11,7 @@ from __future__ import annotations
 from audit import audit_log
 from jobs import privacy
 from outside import leaving
-from outside.files import held, link
+from outside.files import CHANGED, held, link
 from outside.leaving import COUNTS, NAMES, TEXT, NotGiven, Passage, says
 from rag import old_chroma, rag_engine
 from storage import documents, in_use
@@ -46,6 +46,8 @@ def search(space, document_id: str, question: str):
                 found, total = _found(space, doc, question) if doc else ([], 0)
             if documents.get(space, document_id) is None:
                 raise NotGiven(NO_DOCUMENT, "not_found")
+            if held(space, doc.id, "high" if rules.high else "none"):               # changed while it was searched
+                raise NotGiven(CHANGED, "changed")
     except in_use.BeingDeleted:
         raise NotGiven(NO_DOCUMENT, "not_found") from None
     except KeyError:

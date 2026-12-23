@@ -147,7 +147,7 @@ def opened(space, dataset_id: str):
             raise NotGiven(NO_HEADER, "no_header")
         private = summaries.private_columns(frame)
         yield Table(dataset, frame, private, bool(private) or bool(rules.private) or _was_about_people(space, this, rules))
-        if policy.column_rules(space, [dataset.id]) != marked:          # somebody marked a column while this was made
+        if policy.column_rules(space, [dataset.id]) != marked or held(space, dataset.id, "high" if rules.high else "none"):          # changed while this was made
             raise NotGiven(CHANGED, "changed")
 
 

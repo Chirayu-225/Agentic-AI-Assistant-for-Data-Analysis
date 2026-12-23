@@ -40,10 +40,17 @@ def main():
     root = db.connect("ast_owner", autocommit=True)
     rows = lambda sql, *p: root.execute(sql, p).fetchall()
     status = lambda who, job: send(who, "/jobs/status", {"jobId": job})
-    start = lambda who, f, what="auto-analyze": send(who, f"/{what}/start", f)["jobId"]
+    calls_of = lambda who: sum(c["who"] == who.user_id for c in fake_ai.calls())
+    had = {}
+
+    def start(who, f, what="auto-analyze"):
+        n = calls_of(who)
+        job = send(who, f"/{what}/start", f)["jobId"]
+        had.setdefault(job, n)
+        return job
     asked = lambda: len(fake_ai.calls())
     used = lambda who: (rows("SELECT calls FROM usage_daily WHERE user_id = %s", who.user_id) or [(0,)])[0][0]
-    running = lambda who, job: until(lambda: status(who, job).get("aiCalls"))
+    running = lambda who, job: until(lambda: status(who, job).get("aiCalls") and calls_of(who) > had[job])         # a job says that it asks just before it does
 
     def index(who, name, text):
         f = file_of(who, (text * 30).encode(), name)
@@ -142,7 +149,7 @@ def main():
     out = send(cleo, "/me/delete", {"confirm": "DELETE"})
     left = lambda: everywhere(db, "MARKALL") + everywhere(db, "MARKWAIT") + everywhere(db, cleo.user_id)
     check("the account is deleted with one job running and one waiting: nothing is left", out == {"success": True, "finished": True} and until(lambda: left() == [], 30), (out, left(), p.log[-4:]))
-    check("... and no further AI call was made", asked() == now and seen == [True], (asked(), now, seen))
+    check("... and no further AI call was made", asked() == now and seen == [True], (asked(), now, seen, [(c["who"] == cleo.user_id, c["prompt"][:60]) for c in fake_ai.calls()[now - 1:]]))
     check("... the worker works on for others", ended(ben, start(ben, d))["status"] == "done", p.log[-4:])
     p.end()
     root.close()

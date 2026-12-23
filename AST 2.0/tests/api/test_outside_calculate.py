@@ -90,7 +90,7 @@ def main():
     def ask(token, path="/outside/calculate", **body):
         signed.reset_limits()
         with contextlib.redirect_stdout(log):
-            return plain.post(path, json=body, headers={"authorization": f"Bearer {token}"})
+            return plain.post(path, content=json.dumps(body), headers={"authorization": f"Bearer {token}", "content-type": "application/json"})
     make = lambda who, rights=("read", "compute"): page(who, "POST", "/outside-tokens", name="Desk Helper", rights=list(rights), days=30).json()
     team = signed.team("Sales", asha="owner", ben="editor", cleo="viewer")
     a, b, c = (who.within(team) for who in (asha, ben, cleo))
@@ -121,7 +121,7 @@ def main():
         if not r["success"]:
             why = r["error"]
             refused[why] = refused.get(why, 0) + 1
-            if why not in (summaries.LISTS_ROWS, summaries.PRIVATE, summaries.ONE_PERSON, summaries.TOO_FEW, summaries.ROWS_IN_ALL_BUT_NAME):
+            if why not in (summaries.LISTS_ROWS, summaries.PRIVATE, summaries.ONE_PERSON, summaries.TOO_FEW, summaries.ROWS_IN_ALL_BUT_NAME, summaries.BY_NONE) and not why.startswith(summaries.BY_THESE):
                 other.append((name, out["plan"], why))
             continue
         want = out["resultData"] if out["resultType"] == "table" else [{r["columns"][0]: out["resultData"]}]
@@ -153,10 +153,10 @@ def main():
     check("... also with a condition", ask(token, dataset_id=ids["sales.csv"], plan=r["plan"]).json()["rows"] == r["rows"] and len(r["rows"]) == 3, r)
     title = root.execute("SELECT title FROM results WHERE id = %s", (r["page"].rsplit("/", 1)[1],)).fetchone()[0]
     check("the title has no value of a condition", title == "number of rows for each shop_no, with conditions", title)
-    entry = [e for e in audit_store.newest(200) if e.get("event") == "outside_call" and e.get("tool") == "calculate"] if hasattr(audit_store, "newest") else None
+    audit_store.flush()
     texts = [str(x) for x in root.execute("SELECT body FROM audit_entries").fetchall()]
     calls_kept = [t for t in texts if "'calculate'" in t or '"calculate"' in t]
-    check("the audit entry names the tool, not the plan", calls_kept and not any("shop no" in t or "North" in t for t in calls_kept), calls_kept[-1:] or entry)
+    check("the audit entry names the tool, not the plan", calls_kept and not any("shop no" in t or "North" in t for t in calls_kept), calls_kept[-1:])
 
     print("\n== refused in words ==")
     before = saved_ones()
@@ -169,7 +169,8 @@ def main():
         ("rows named by their text", "sales.csv", {"select": [{"column": "remark"}, {"column": "region"}, {"agg": "sum", "column": "amount"}], "group_by": ["remark", "region"]}, summaries.ROWS_IN_ALL_BUT_NAME),
         ("a private column", "people.csv", {"select": [{"column": "customer_name"}, {"agg": "sum", "column": "amount"}], "group_by": ["customer_name"]}, summaries.PRIVATE),
         ("a private column in a condition", "people.csv", {"select": [{"agg": "sum", "column": "amount"}], "filters": [{"column": "customer_name", "op": "=", "value": "Zanzibar Person7"}]}, summaries.PRIVATE),
-        ("one person's row by its amount", "people.csv", {"select": [{"agg": "count"}], "filters": [{"column": "amount", "op": "=", "value": 7}]}, summaries.TOO_FEW),
+        ("one person's row by its amount", "people.csv", {"select": [{"agg": "count"}], "filters": [{"column": "amount", "op": "=", "value": 7}]}, summaries.BY_THESE),
+        ("half a letter", "sales.csv", {"select": [{"agg": "count"}], "filters": [{"column": "region", "op": "=", "value": "\ud800"}]}, summaries.DID_NOT_RUN),
         ("SQL in place of a plan", "sales.csv", {"sql": "SELECT * FROM t"}, "unknown key"),
         ("an empty plan", "sales.csv", {}, "select"),
         ("a plan inside a plan, 400 deep", "sales.csv", nested, "select"),
@@ -246,6 +247,23 @@ def main():
     r = ask(token, dataset_id=ids["sales.csv"], plan=SUM)
     check("at the level Strict: refused", r.json() == {"success": False, "error": leaving.NOT_AT_STRICT}, r.text)
     level("standard")
+    allow_people()
+    of_people = {"select": [{"agg": "count"}]}
+    given = ask(token, dataset_id=ids["people.csv"], plan=of_people).json()
+    before, real_run = saved_ones(), query_plan.execute_plan
+    refuse = lambda to: page(a, "POST", "/privacy", level="standard", backup="not_high", highRisk=to, viewersDownload=False)
+    query_plan.execute_plan = lambda *x, **k: (refuse("refuse"), real_run(*x, **k))[1]
+    r = ask(token, dataset_id=ids["people.csv"], plan=of_people).json()
+    query_plan.execute_plan = real_run
+    refuse("ask")
+    check("an owner holds back such files while one is calculated with: nothing is given or saved", given["success"] and r == {"success": False, "error": files.CHANGED} and saved_ones() == before, (given, r))
+    noted = lambda: root.execute("SELECT count(*) FROM audit_entries WHERE body::text LIKE '%outside_call_refused%'").fetchone()[0]
+    before = noted()
+    summaries.summarise, real = lambda *x: 1 / 0, summaries.summarise
+    r = ask(token, dataset_id=ids["sales.csv"], plan=SUM)
+    summaries.summarise = real
+    audit_store.flush()
+    check("a call that fails inside is noted too, and says nothing of the failure", noted() == before + 1 and "division" not in r.text and r.json().get("success") is not True, (noted() - before, r.text))
 
     print("\n== deleting ==")
     page(a, "DELETE", f"/outside-tokens/{made['id']}")

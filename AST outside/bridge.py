@@ -96,7 +96,7 @@ async def call_tool(_context, params) -> types.CallToolResult:
         if tool is None:
             raise Failed(UNKNOWN)
         result = await anyio.to_thread.run_sync(partial(ask, tool[1], params.arguments or {}), abandon_on_cancel=True)
-        return types.CallToolResult(content=[types.TextContent(type="text", text=json.dumps(result, ensure_ascii=False))])
+        return types.CallToolResult(content=[types.TextContent(type="text", text=json.dumps(result, ensure_ascii=False).encode("utf-8", "replace").decode())])
     except Failed as e:
         return types.CallToolResult(content=[types.TextContent(type="text", text=str(e))], is_error=True)
     except Exception as e:                              # its text could hold more than a person should see

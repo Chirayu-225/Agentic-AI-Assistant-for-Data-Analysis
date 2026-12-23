@@ -76,8 +76,11 @@ def _body(found: summaries.Summary, program: str) -> str:
 def calculate(caller, dataset_id: str, plan: dict):
     space = caller.space
     leaving.refuse_unless(space, NAMES, COUNTS, FIGURES)
-    if len(json.dumps(plan, default=str)) > MOST_PLAN:
+    text = json.dumps(plan, default=str, ensure_ascii=False)
+    if len(text) > MOST_PLAN:
         raise NotGiven(TOO_LONG, "too_large")
+    if text != text.encode("utf-8", "replace").decode():             # half a letter, which no file can hold
+        raise NotGiven(summaries.DID_NOT_RUN, "calculation")
 
     def work():
         with opened(space, dataset_id) as t:

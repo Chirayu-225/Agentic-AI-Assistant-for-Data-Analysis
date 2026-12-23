@@ -38,7 +38,9 @@ def asking(fn: Callable[[], None]):
 class _Calls:
     @staticmethod
     def take(day: str, cap: int, before):
-        person = owner.person()
+        person, place = owner.person(), owner.current()             # no place: this process knows already that it is being deleted
+        if person is not None and not place:
+            raise llm_provider.CannotCount(usage.BEING_DELETED)
         if person is None:
             print("[ai] refused a model call: no user is set for it", flush=True)
             raise llm_provider.CannotCount(privacy.NO_ONE)
@@ -46,7 +48,7 @@ class _Calls:
         if first is not None:
             first()
         try:
-            refusal = usage.take(person, day, cap, before)
+            refusal = usage.take(person, day, cap, before, str(place))
         except usage.AllUsed:
             pulse.add("refused")
             raise llm_provider.DailyLimitReached(llm_provider.CAP_REACHED) from None

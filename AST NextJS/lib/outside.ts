@@ -33,8 +33,8 @@ export interface NewOutsideToken {
 
 export const OUTSIDE_CHOICES: { value: OutsideSwitch; label: string; about: string }[] = [
   { value: "off", label: "Nothing", about: "No AI program outside of this app gets anything. Every access token for this workspace ends." },
-  { value: "figures", label: "Figures", about: "Names of files and columns, and calculated figures. Never single rows, and no text of a document." },
-  { value: "figures_and_text", label: "Figures and text", about: "Also passages of documents. Personal data in them is masked first." },
+  { value: "figures", label: "Figures", about: "Names of files and columns, and calculated figures. Never a list of rows, and no text of a document." },
+  { value: "figures_and_text", label: "Figures and text", about: "Also passages of documents. With many questions a whole document can be read that way. Personal data with a known form is masked first; names of people are not." },
 ];
 
 export const OUTSIDE_RIGHTS: { value: OutsideRight; label: string; short: string }[] = [

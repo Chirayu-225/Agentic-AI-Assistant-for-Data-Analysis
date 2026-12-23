@@ -87,6 +87,32 @@ def main():
     mine = activity(boss)
     check("the administrator has entries too, without a name", mine[:2] == ["Changed somebody's limit of AI calls, as administrator"] * 2 and not any("@" in t for t in mine), mine[:3])
 
+    print("\n== marked to be deleted, before any process was told to stop ==")
+    from jobs import ai_calls
+    from storage import owner
+    old = signed.team("Old", asha="owner", ben="editor")
+    made = lambda: root.execute("SELECT coalesce(sum(calls), 0) FROM usage_daily").fetchone()[0]
+
+    def call(space):
+        with owner.acting_for(space):
+            try:
+                ai_calls._Calls.take(day, 0, dict)
+                return "made"
+            except (llm_provider.CannotCount, llm_provider.DailyLimitReached) as e:
+                return str(e)
+    in_old, own = signed.space(old, "ben", "editor"), ben.user_id
+    check("(a call is made, in the team and for oneself)", [call(in_old), call(own)] == ["made", "made"], (call(in_old), call(own)))
+    before = made()
+    root.execute("UPDATE workspaces SET erasing = true WHERE id = %s", (old,))
+    check("a team that is marked: no AI call in it, and none is counted", call(in_old) == usage.BEING_DELETED and made() == before, (call(in_old), made(), before))
+    check("... and the same person's own work goes on", call(own) == "made")
+    root.execute("UPDATE workspaces SET erasing = false WHERE id = %s", (old,))
+    before = made()
+    root.execute("UPDATE users SET erasing = true WHERE id = %s", (ben.user_id,))
+    check("an account that is marked: no AI call, for oneself or in a team", [call(own), call(in_old)] == [usage.BEING_DELETED] * 2 and made() == before, (call(own), call(in_old)))
+    root.execute("UPDATE users SET erasing = false WHERE id = %s", (ben.user_id,))
+    root.execute("DELETE FROM usage_daily")
+
     print("\n== paused ==")
     team = signed.team("Sales", asha="owner", ben="editor")
     in_team = asha.within(team)

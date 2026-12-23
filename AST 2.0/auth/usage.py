@@ -51,24 +51,33 @@ def limit_reached(limit: int) -> str:
     return f"You have used today's {limit} AI calls. They reset at 00:00 UTC (05:30 IST)."
 
 
-def take(person, day, cap: int = 0, before: Callable[[], dict] = dict) -> Optional[str]:
+BEING_DELETED = "This account or team is being deleted, so no AI call was made."
+
+
+def take(person, day, cap: int = 0, before: Callable[[], dict] = dict, workspace: Optional[str] = None) -> Optional[str]:
     """Counts one call, for the user and for everybody. A sentence instead when the user has none left; then nothing was counted.
+    Nor is it when the account or the `workspace` is marked to be deleted: the mark is there before any process is told to stop its work.
     `cap` 0: no cap for everybody. `before()` is what was counted today outside the database, asked for once a day."""
     default = default_limit()
     with database.transaction(person) as conn:
         counted = conn.execute("""
             INSERT INTO usage_daily AS used (user_id, day, calls)
-            SELECT id, %(day)s, 1 FROM users WHERE id = %(user)s AND paused_at IS NULL AND coalesce(daily_call_limit, %(default)s::int, 1) > 0
+            SELECT id, %(day)s, 1 FROM users WHERE id = %(user)s AND paused_at IS NULL AND NOT erasing
+                AND (%(place)s::uuid IS NULL OR EXISTS (SELECT 1 FROM workspaces w WHERE w.id = %(place)s::uuid AND NOT w.erasing)) AND coalesce(daily_call_limit, %(default)s::int, 1) > 0
             ON CONFLICT (user_id, day) DO UPDATE SET calls = used.calls + 1
                 WHERE used.calls < coalesce((SELECT daily_call_limit FROM users WHERE id = %(user)s), %(default)s::int, 2147483647)
-            RETURNING calls""", {"user": str(only_person(person)), "day": day, "default": default}).fetchone()
+            RETURNING calls""", {"user": str(only_person(person)), "day": day, "default": default, "place": workspace}).fetchone()
         if counted:
             _take_for_all(conn, day, cap, before)       # raises AllUsed, which also takes the user's own count back
             return None
-        row = conn.execute("SELECT coalesce(daily_call_limit, %s::int), paused_at IS NOT NULL FROM users WHERE id = %s", (default, str(person))).fetchone()
-    if row and row[1]:
+        row = conn.execute("""SELECT coalesce(daily_call_limit, %s::int), paused_at IS NOT NULL,
+            erasing OR (%s::uuid IS NOT NULL AND NOT EXISTS (SELECT 1 FROM workspaces w WHERE w.id = %s::uuid AND NOT w.erasing)) FROM users WHERE id = %s""",
+                           (default, workspace, workspace, str(person))).fetchone()
+    if row is None or row[2]:
+        return BEING_DELETED
+    if row[1]:
         return "Your account was paused by an administrator, so no AI call was made."
-    return limit_reached(row[0] if row and row[0] is not None else 0)
+    return limit_reached(row[0] if row[0] is not None else 0)
 
 
 def _take_for_all(conn, day, cap: int, before) -> None:

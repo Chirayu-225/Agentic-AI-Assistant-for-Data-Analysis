@@ -46,3 +46,8 @@ def answer(caller: outside_tokens.Caller, tool: str, right: str, work) -> dict:
             raise outside_tokens.NotAccepted() from None
         audit_log.record("outside_call_refused", reason=e.reason, **about)
         return {"success": False, "error": str(e)}
+    except outside_tokens.NotAccepted:
+        raise
+    except Exception:                               # the app answers with a plain sentence; that somebody asked is noted all the same
+        audit_log.record("outside_call_refused", reason="error", **about)
+        raise

@@ -91,8 +91,48 @@ One section for each step X1 to X6 of [the design](design/mcp-a2a.md). Every che
 
 ## X6: searching documents
 
-- **Checks:** backend suite 179 of 180 in the full run. `tests.jobs.test_long_jobs`, which this step does not touch, let an AI call go after a fixed 0.8 seconds and expected the deletion of the account to have begun by then; on the busy computer it had not. The call is now let go at the moment the deletion begins, which is stricter, and the module passes in four runs at once. Eval gate 56/56 with 0 verified-wrong, type check and build pass.
+- **Checks:** backend suite 179 of 180 in the full run. `tests.jobs.test_long_jobs`, which this step does not touch, failed. The first explanation, a wait of 0.8 seconds that was too short, was not the whole cause: see the second review below. Eval gate 56/56 with 0 verified-wrong, type check and build pass.
 - **Safeguards broken:** 12 of 12 caught, and the unbroken control passes.
 - **Migration:** none.
 - **Changes from the design:** none.
 - **Risks:** names of people in a passage are not masked, as on the page. The text of a document can hold orders for the AI; it is marked, not removed.
+
+## Second review, after X6
+
+A separate agent that did not write the code tried again to get more than allowed. Sign-in, roles, other workspaces, the switch, the levels, changes during a call and deletion held: 576 combinations of right, role, switch, level and file gave what the design says, each with an audit entry. The rules for calculations did not hold. All eleven findings are fixed.
+
+- **Checks:** backend suite 180 of 181 in the last full run. The one that failed only said that the README named the old number of test modules in one place; corrected, it passes. Eval gate 56/56 with 0 verified-wrong, type check and build pass.
+- **Safeguards broken:** 22 of 22 caught, 3 of them for the deletion described at the end, and all 5 unbroken controls pass.
+- **Migration:** none.
+
+| Found | Fixed by |
+|---|---|
+| **High.** One person's salary, by saying the same condition twice | The new rule below |
+| **High.** One person's salary, as the difference between ordinary calculations (by team, and by team and sex; below, above and all) | The new rule below |
+| **Medium.** A figure that was left empty, as the total less the others | The new rule below |
+| **Medium.** All rows of a file without private columns, 50 at a time | Lists are also looked for without the conditions. Order numbers count like texts |
+| **Medium.** One very long line held the app up for 8 seconds | Every pattern has an end, and long texts are cut sooner |
+| **Low.** Numbers over a line break, account numbers and "name [at] example" were not masked | More forms are known |
+| **Low.** Some web addresses stayed, with a full stop of another script or without a scheme | More forms are known |
+| **Low.** The sum of one row showed a phone number | It is masked like the value of a cell |
+| **Low.** A refusal showed a hidden number in the name of a column | Names are cleaned there too |
+| **Low.** An owner's *never send such files* was missed when it came during a calculation | Asked again at the end, for searches too |
+| **Low.** A call that failed inside left no audit entry | It is noted as refused |
+
+**The new rule for files about people.** Which columns may be used for groups and conditions is worked out from the file, never from the question. Columns are taken one after the other, those with the fewest values first, as long as every combination of their values has no row or at least five filled rows. Small values of a text column are first put together under one name. Every calculation is then about whole combinations, so no sum or difference of calculations is about fewer than five rows. Because the choice does not depend on the question, a refusal tells nothing about a row.
+
+- **What it costs:** in a file about people, ages, dates and amounts cannot be used for groups or conditions, and sometimes only one of two columns can. The refusal names the columns that work.
+- **Left, on purpose:**
+  - The rule holds for one version of a file. Comparing two versions, with a few rows added between them, can still show those rows.
+  - Five rows can belong to one person who appears five times.
+  - In a file without private columns, a condition can choose a single row, and its numbers can be calculated. The descriptions of the tools now say "rows are never listed" instead of "never given".
+  - A whole document can be read with many questions. The Privacy page now says so.
+  - Very long lines still take about half a second in the app's own older masking.
+  - The total of one row in an answer that a person saved on the page is not recognised as one.
+
+**Found on the way: AI calls during a deletion.** `tests.jobs.test_long_jobs` counted one AI call too many when an account was deleted, in a few runs on a busy computer.
+
+- The extra call was the job's first one. A job says that it is about to ask, and the test counted before it had asked. The test now waits for the call itself, and passes in 18 of 18 runs, six at a time.
+- Looking for it showed a small gap in the app that no test had hit. An account or a team is first marked to be deleted, and the processes are told a moment later. In between, a job could still have made an AI call. Now the counter that every AI call passes looks for the mark in the same statement, so no call is made after it.
+
+**A slow test.** `tests.api.test_ai_gate` ran into its limit of 300 seconds once in a full run. Its 30 sandbox processes each loaded the web test tools for nothing, which they no longer do, and the checks for code that fails first are now in `test_ai_gate_retries.py`. The same checks run, and the longer half takes 75 seconds. The limit was not raised.

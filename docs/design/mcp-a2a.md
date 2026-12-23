@@ -178,7 +178,7 @@ The outside AI program is a **new receiver**, and its provider is unknown to us.
 
 - **The gate of C1 gets a second side:** `may_leave(result, kinds)`. Every tool must say which kinds its result contains. **A result that says nothing is refused**, as with AI calls. If the policy cannot be read, nothing leaves.
 - **Private columns** (recognised or marked) cannot be shown, grouped, filtered or counted by value. Otherwise "how many rows have the name X" would answer a question about X.
-- **Small groups.** If a dataset has a private column, groups with fewer than 5 rows are joined as "small groups", and a filter that leaves fewer than 5 rows is refused. Smallest and largest value are refused there too, as each is one person's value. Other datasets, such as a table with one row for each month, are not limited in this way.
+- **Small groups.** (Built more strictly: which columns may be used is worked out from the file, so that every combination of their values has at least 5 rows. See the second review in `docs/build-report-mcp.md`.) If a dataset has a private column, groups with fewer than 5 rows are joined as "small groups", and a filter that leaves fewer than 5 rows is refused. Smallest and largest value are refused there too, as each is one person's value. Other datasets, such as a table with one row for each month, are not limited in this way.
 - **Saved answers** were made for the person's own screen. From a dataset with private columns only the masked title and the link are given. From others, the table is given again through the gate.
 - All text is masked once more on the way out: names of files, titles, group names, passages.
 - **Size:** 200 rows and 40,000 characters for each result, 5,000 rows a day for each token (*start values*). A shortened result says so.
@@ -238,7 +238,7 @@ When a limit is reached the tool returns a normal error with one sentence and th
 | An outside token is used on another route, or a web sign-in here | Two separate checks; a test tries every route with the wrong kind | None known |
 | Someone is removed or made a viewer | Role read in every call and every job step | What already left |
 | A person makes a token for a team's data against the owner's wish | The workspace switch is off until an owner turns it on | They can still copy by hand what they can see |
-| One person's data is worked out from many summaries | Private columns, small groups, limits | Careful comparison of two large groups. This is not a mathematical guarantee |
+| One person's data is worked out from many summaries | Private columns, small groups, limits | Closed for one version of a file by the stricter rule from the second review. Left: comparing two versions of a file, and people with five or more rows |
 | A loop uses up computer time or AI calls | Limits for each token, one calculation at a time, 3 investigations a day | The person's own share |
 | The outside AI states a wrong figure | The result carries the figure, the plan and the link | We cannot check its sentences |
 | A harmful or broken version of the `mcp` package | Exact versions with hashes, own environment, no secrets of the app in it | The token and the results pass through it |

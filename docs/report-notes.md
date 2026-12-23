@@ -165,7 +165,7 @@ Short sections for the project report, one for each feature. "Tested" means an a
 
 **What it does.** Every text for the AI passes one check before it leaves the computer.
 **How it works.** The part of the app that asks the AI must say what its text contains: the question, column names, values, results or document text. If it does not say so, the text is refused. The gate masks personal data once more and notes in the audit log which kinds were sent, but never the text. If the settings cannot be read, nothing is sent. Error messages that quoted a value from the data are cleaned first.
-**How it was tested.** `test_ai_gate.py` sends marker texts of each kind through every AI feature and looks at what arrives at the stand-in for the AI. A call that says nothing is refused. The 56 questions of the eval gate gave the same answers as before.
+**How it was tested.** `test_ai_gate.py` (with `test_ai_gate_retries.py`) sends marker texts of each kind through every AI feature and looks at what arrives at the stand-in for the AI. A call that says nothing is refused. The 56 questions of the eval gate gave the same answers as before.
 **Limits.** The gate believes what the caller says. That each caller says the right thing is checked with the marker texts. A real AI model was not used.
 
 ## Privacy settings of a workspace
@@ -220,9 +220,10 @@ Short sections for the project report, one for each feature. "Tested" means an a
 ## Calculations for an outside AI program
 
 **What it does.** The outside program can ask for a count, a sum, an average and similar figures, also for each group. Each calculation is saved in History under *AI programs*, so a person can compare what the AI says with what was computed.
-**How it works.** The program sends a plan in the same closed language that the app's own answers use, never SQL or code. The app checks the plan, computes it twice in two independent ways, saves the result and only then gives it. If the two disagree, nothing is given. Rows are never listed. In a file about people a figure stands for at least five rows. One calculation runs at a time for each person, for at most 30 seconds.
+**How it works.** The program sends a plan in the same closed language that the app's own answers use, never SQL or code. The app checks the plan, computes it twice in two independent ways, saves the result and only then gives it. If the two disagree, nothing is given. Rows are never listed. In a file about people, the app first works out from the file alone which columns may be used: every combination of their values must cover at least five rows. So neither one figure nor the difference between several is about fewer than five rows. One calculation runs at a time for each person, for at most 30 seconds.
 **How it was tested.** `test_outside_calculate.py` runs the plans of the evaluation questions and compares the figures with the page. It tries lists of rows, private columns, nonsense, huge plans, a disagreement, a slow calculation, a full disk, a role and a switch changed in the middle, and a file deleted just before saving.
-**Limits.** By comparing many large groups carefully, somebody could still work out a value of one person. A calculation that is too slow gives no answer but runs on until it ends.
+A test makes every allowed calculation on twelve made-up tables and shows that no sum or difference of the results is about one person.
+**Limits.** Five rows can belong to one person who appears five times. In a file without private columns, the numbers of a single row can still be calculated by asking for exactly that row. A calculation that is too slow gives no answer but runs on until it ends.
 
 ## Searching documents for an outside AI program
 

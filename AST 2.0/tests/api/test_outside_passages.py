@@ -154,6 +154,10 @@ def main():
     page(a, "POST", "/privacy", level="standard", backup="not_high", highRisk="allow", viewersDownload=False)
     r = ask(token, ids["patients.txt"], "patients")
     check("... or, where the owner allows such files, comes masked", r.json()["success"] and MARK not in r.text and "4111" not in r.text and "98765" not in r.text, r.text[:400])
+    passages._found = lambda *x: (page(a, "POST", "/privacy", level="standard", backup="not_high", highRisk="refuse", viewersDownload=False), real(*x))[1]
+    r = ask(token, ids["patients.txt"], "patients")
+    passages._found = real
+    check("... and when the owner changes that during the search, nothing is given", r.json() == {"success": False, "error": passages.CHANGED}, r.text[:300])
     page(a, "POST", "/privacy", level="standard", backup="not_high", highRisk="ask", viewersDownload=False)
 
     page(a, "POST", "/privacy", level="strict", backup="not_high", highRisk="ask", viewersDownload=False)

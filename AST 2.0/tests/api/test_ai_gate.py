@@ -8,6 +8,8 @@ a word in a document. Stand-ins sit where the providers are called, so every tex
   * a workspace whose policy cannot be read sends nothing; neither does one with No AI, and Strict lets no value through
   * the audit entry names the kinds and the provider, and My activity says it in words
 
+The second attempts after an error have a module of their own, test_ai_gate_retries.py, so that both run at the same time.
+
 Run from the "AST 2.0" folder:   python -m tests.api.test_ai_gate
 """
 import contextlib
@@ -17,10 +19,11 @@ import os
 import time
 
 os.environ["RATE_LIMIT_ENABLED"] = "0"
-from tests.support import fake_ai, signed, signing
+if __name__ != "__mp_main__":           # each sandbox process loads this file again (about 30 times) and needs nothing of the web tests
+    from tests.support import fake_ai, signed, signing
+    H = {"x-service-secret": signing.SERVICE_SECRET}
 
 FAIL = []
-H = {"x-service-secret": signing.SERVICE_SECRET}
 MARKS = {"question": "zebrafish", "columns": "cmarkcol", "values": "vmarkcity", "results": "7,919", "document": "dmarkword"}
 PERSON = "pmarkperson"
 SALES = "region,cmarkcol,email,amount\n" + "".join(f"{'Vmarkcity' if i % 2 else 'Southtown'},{i},{PERSON}{i}@example.com,{a}\n" for i, a in enumerate([10, 7000, 20, 919, 30, 0, 41, 52], start=1))
@@ -89,12 +92,13 @@ def start():
     return api
 
 
-def main():
+def main(rounds=(False,), policy=True):
+    """`rounds`: False when everything works, True when the code of the AI fails first."""
     db = signed.database()
     api = start()
     from audit import audit_log
     from ingestion import file_reader
-    from llm import gate, llm_provider
+    from llm import llm_provider
     signed.worker()
     asha = signed.client(api)
     root = db.connect("ast_owner", autocommit=True)
@@ -151,7 +155,7 @@ def main():
         out = features[name][0]()
         return out, sent[before:]
 
-    for fails in (False, True):
+    for fails in rounds:
         mode["fails"] = fails
         print("\n== " + ("the code of the AI fails first" if fails else "everything works") + " ==")
         for name, (_, least) in features.items():
@@ -172,7 +176,19 @@ def main():
                 check("... the second attempt says what was wrong, without the value", quoted or name in ("a question", "a large file"), [t[-500:] for t, _ in texts][-1:])
     mode["fails"] = False
 
+    if policy:
+        by_policy(root, features, go)
+    written_down(root, send, documents=policy)
+    root.close()
+    audit_log.flush()
+    print("\n" + ("DONE - all passed" if not FAIL else f"DONE - {len(FAIL)} FAILURE(S): {FAIL}"))
+    raise SystemExit(1 if FAIL else 0)
+
+
+def by_policy(root, features, go):
+    from llm import gate
     print("\n== the policy of the workspace ==")
+
     def blocked(names):
         out = {}
         for name in names:
@@ -199,6 +215,8 @@ def main():
     check("a policy that cannot be read: nothing is sent, and it says so", all(c == 0 and gate.UNREADABLE in e for c, e in out.values()), out)
     root.execute("GRANT EXECUTE ON FUNCTION ast_policy() TO ast_app")
 
+
+def written_down(root, send, documents):
     print("\n== what is written down ==")
     entries = [e for e in signed.audit_entries() if e["event"] == "sent_to_ai"]
     check("one entry for each text, with the kinds and the provider", len(entries) == len(sent) and all(e["provider"] == "main" and e["kinds"] for e in entries), (len(entries), len(sent)))
@@ -206,11 +224,7 @@ def main():
     check("... nothing of the texts, and it is in the part that is never erased", all(set(b) <= {"ts", "event", "actor", "kinds", "provider", "dataset_id", "dataset_ids", "request_id", "method", "path"} for b in bodies), bodies[:1])
     check("no audit entry has the person", PERSON not in signed.audit_text().lower())
     texts = {i["text"] for p in range(1, 4) for i in send(f"/my-activity?search=Sent%20to&page={p}")["items"]}
-    check("My activity says it in words", "Sent to the AI: the question and text of the document" in texts and "Sent to the AI: the question, column names and values from the table" in texts, texts)
-    root.close()
-    audit_log.flush()
-    print("\n" + ("DONE - all passed" if not FAIL else f"DONE - {len(FAIL)} FAILURE(S): {FAIL}"))
-    raise SystemExit(1 if FAIL else 0)
+    check("My activity says it in words", (not documents or "Sent to the AI: the question and text of the document" in texts) and "Sent to the AI: the question, column names and values from the table" in texts, texts)
 
 
 if __name__ == "__main__":

@@ -23,10 +23,12 @@ from security.secret_text import without_secrets
 CELL, LONG = 200, 8000          # characters
 LINK = "[link]"
 _MARK = "text from a file"
-# With a scheme, with www, or a host name followed by a path. A name such as "Acme.com" alone is left: it cannot carry anything.
+# With a scheme, with www, or a host name followed by a path. A name such as "Acme.com" alone is left: too many
+# ordinary names look like that, and nothing opens it by itself.
 _LINKS = re.compile(r"""(?ix) (?: \b[a-z][a-z0-9+.-]{1,30}://\S* | \bwww\.\S+ | \b(?:javascript|mailto|vbscript):\S+ | \bdata:[a-z]+/\S+ | \\\\[\w.-]+\\\S*
-    | (?://)? \b (?: [\w-]{1,63} \. )+ [^\W\d_]{2,24} (?::\d+)? [/?\#] \S* | \b\d{1,3}(?:\.\d{1,3}){3}(?::\d+)?/\S* )""")
-_FORGED = re.compile(r"[=\-*_#<>\[\]\s]*\b(?:BEGIN|END|START|STOP)\s+(?:OF\s+)?(?:UNTRUSTED\s+DATA|TEXT\s+FROM\s+A\s+FILE)[^\n]*", re.I)
+    | (?://)? (?<![\w-]) (?: [\w-]{1,63} \. ){1,10} (?: xn--[\w-]{2,59} | [^\W\d_]{2,24} ) (?: (?::\d{1,5})? [/?\#\\] \S* | :\d{2,5}\b )
+    | (?<![\w:/]) // [\w.-]{1,253} [/?\#\\:] \S* | \b\d{1,3}(?:\.\d{1,3}){3}(?::\d+)?/\S* )""")
+_FORGED = re.compile(r"[=\-*_#<>\[\]\s]{0,40}\b(?:BEGIN|END|START|STOP)\s+(?:OF\s+)?(?:UNTRUSTED\s+DATA|TEXT\s+FROM\s+A\s+FILE)[^\n]*", re.I)
 # Letters that nobody sees, besides those Unicode calls format characters.
 _UNSEEN = frozenset("\u034f\u115f\u1160\u17b4\u17b5\u3164\uffa0\u2800\ufffc")
 
@@ -41,13 +43,24 @@ def _seen(ch: str, breaks: bool) -> bool:
 # What the app's own patterns (security/pii_redaction.py) leave, because there a value stands in a cell and here also in a name: numbers of other
 # countries, other separators, small letters, and an underscore in front.
 _FREE, _END = r"(?<![A-Za-z0-9])", r"(?![A-Za-z0-9])"
+def _is_iban(text: str) -> bool:
+    text = text.replace(" ", "")
+    return 15 <= len(text) <= 34 and int("".join(str(int(c, 36)) for c in text[4:] + text[:4])) % 97 == 1
+
+
 _MORE = [(label, re.compile(pattern), valid) for label, pattern, valid in (
-    ("EMAIL", r"[^\s@<>\"'(),;:\[\]]+@[^\W_][\w-]*(?:\.[\w-]+)*\.[^\W\d_]{2,}", None),
+    ("EMAIL", r"[^\s@<>\"'(),;:\[\]]{1,64} ?@ ?[^\W_][\w-]{0,62}(?:\.[\w-]{1,63}){0,8}\.[^\W\d_]{2,24}", None),
+    ("EMAIL", r"(?i)[\w.+-]{1,64} {0,2}[\[({] ?at ?[\])}] {0,2}[\w-]{1,63}(?: {0,2}(?:\.|[\[({] ?dot ?[\])}]) {0,2}[\w-]{1,63}){1,5}", None),
+    ("IBAN", _FREE + r"[A-Z]{2}\d{2}(?: ?[A-Z0-9]{4}){2,7}(?: ?[A-Z0-9]{1,3})?" + _END, _is_iban),
     ("CREDIT_CARD", r"(?<!\d)\d(?:[ ._-]?\d){12,18}(?!\d)", luhn_valid),
+    ("CREDIT_CARD", r"(?<!\d)\d{4}(?:[\s._/-]{1,3}\d{4}){3}(?!\d)", lambda s: luhn_valid(s) and not re.fullmatch(r"(?:(?:19|20)\d\d\D*){4}", s)),       # over a line break too, but no list of years
     ("PHONE", r"\+\d(?:[ .()/_-]{0,2}\d){6,14}(?!\d)", None),
     ("PHONE", r"\(\d{2,5}\)[ ._-]?\d{3,4}[ ._-]?\d{3,4}(?!\d)", None),
     ("PHONE", r"(?<!\d)\d{3}[._]\d{3}[._]\d{4}(?!\d)", None),
-    ("INDIAN_MOBILE", r"(?<!\d)(?:91[ ._-]?|0)?[6-9]\d{4}[ ._-]?\d{5}(?!\d)", None),
+    ("INDIAN_MOBILE", r"(?<!\d)(?:91[ ._-]?|0)?[6-9]\d{4}[\s._/-]{0,3}\d{5}(?!\d)", None),
+    ("PHONE", r"(?<![\d/])0\d{2,4} ?/ ?\d{5,9}(?![\d/])", None),
+    ("PHONE", r"(?<!\d)0\d(?:[ .]\d{2}){4}(?!\d)", None),
+    ("PAN", _FREE + r"[A-Z]{3}[ABCFGHLJPT][A-Z] ?\d{4} ?[A-Z]" + _END, None),
     ("SSN", _FREE + r"\d{3}[ ._-]\d{2}[ ._-]\d{4}" + _END, None),
     ("PAN", _FREE + r"[A-Za-z]{3}[ABCFGHLJPTabcfghljpt][A-Za-z]\d{4}[A-Za-z]" + _END, None),
 )]
@@ -59,7 +72,7 @@ class _Plainer(dict):
     def __missing__(self, code: int):
         ch = chr(code)
         kind = unicodedata.category(ch)
-        self[code] = str(unicodedata.decimal(ch)) if kind == "Nd" else "-" if kind == "Pd" or ch == "\u2212" else ch
+        self[code] = str(unicodedata.decimal(ch)) if kind == "Nd" else "-" if kind == "Pd" or ch == "\u2212" else "." if ch == "\u3002" else ch
         return self[code]
 
 
@@ -97,7 +110,7 @@ def _without_harm(text: str) -> tuple[str, int]:
 def clean(text, most: int = CELL) -> tuple[str, int]:
     """(the text, how many personal values were masked)."""
     breaks = most > CELL
-    text = "".join(c if _seen(c, breaks) else " " if c in "\n\t\r\u2028\u2029" else "" for c in str(text)[:most * 50])[:most * 4]          # far beyond the final cut, so that nothing is cut in two before it is recognised
+    text = "".join(c if _seen(c, breaks) else " " if c in "\n\t\r\u2028\u2029" else "" for c in str(text)[:most * 50])[:min(most * 4, most + 2000)]          # beyond the final cut, so that nothing is cut in two before it is recognised
     out, masked = _without_harm(text)
     # Letters of another width look the same to a reader and not to a pattern. Only a text that hides something that way is rewritten.
     plain = _plain(text)

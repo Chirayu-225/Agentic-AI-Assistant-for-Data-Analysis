@@ -92,7 +92,7 @@ def rules():
     from analysis import analysis_service, query_plan as qp
     page = analysis_service._shape_result(qp.execute_plan(got.plan, t).frame)["resultData"]
     check("... with the same figures as on the page", [dict(zip(got.groups + got.figures, r)) for r in got.rows] == page, page)
-    many = run({"select": [COUNT], "group_by": ["g"]}, pd.DataFrame({"g": range(3000)}))
+    many = run({"select": [COUNT], "group_by": ["g"]}, pd.DataFrame({"g": list(range(3000)) * 2}))
     check("no more lines than may leave are written, and how many there are is known", len(many.rows) == 201 and many.total == 1000, (len(many.rows), many.total))
     phone = run({"select": [COUNT], "group_by": ["g"]}, pd.DataFrame({"g": [9876543210] + list(range(30))}))
     check("a number of a group that looks like a phone number is given as text, so that it is masked", "9876543210" in [r[0] for r in phone.rows] and 5 in [r[0] for r in phone.rows], phone.rows[-2:])
@@ -100,6 +100,8 @@ def rules():
     got = run({"select": [{"agg": "sum", "column": "net sales", "as": "s"}], "group_by": ["see [link]"]}, names)
     check("a column can be asked for by the name that was given", isinstance(got, sm.Summary) and [r[1] for r in got.rows] == [1.0, 2.0], got)
     two = pd.DataFrame({"a\u200b": [1.0], "a\u200c": [2.0]})
+    hidden = pd.DataFrame({"98765\u200b43210": [1.0], "ok": [1.0]})
+    check("the name of a column in a refusal is cleaned like everywhere", "43210" not in str(run({"select": [{"agg": "sum", "column": "nope", "as": "s"}]}, hidden)), run({"select": [{"agg": "sum", "column": "nope", "as": "s"}]}, hidden))
     check("... unless two columns have it", isinstance(run({"select": [{"agg": "sum", "column": "a", "as": "s"}]}, two), str))
 
 
@@ -112,7 +114,7 @@ def groups():
     shown = {r[0]: r[1:] for r in got.rows}
     check("a group of 5 is shown, one of 4 is not", set(shown) == {"North", "South", sm.SMALL_GROUPS}, shown)
     few = t[t.team.isin(["East", "West", "Peak"])]
-    check("... the small ones are one line with the right figures", shown[sm.SMALL_GROUPS] == [7, few.amount.sum(), round(few.age.mean(), 12)] or abs(shown[sm.SMALL_GROUPS][2] - few.age.mean()) < 1e-9 and shown[sm.SMALL_GROUPS][:2] == [7, few.amount.sum()], shown)
+    check("... the small ones are one line with the right figures", abs(shown[sm.SMALL_GROUPS][2] - few.age.mean()) < 1e-9 and shown[sm.SMALL_GROUPS][:2] == [7, few.amount.sum()], shown)
     check("... and the result says why", len(got.notes) == 1 and "5 rows" in got.notes[0])
     check("no name of a small group is in it", not any(n in str(got.rows) for n in ("East", "West", "Peak")))
     one = t[t.team.isin(["North", "South", "Peak"])]
@@ -122,12 +124,12 @@ def groups():
     got = ask(by_team(COUNT, SUM), four)
     check("a group of exactly 4 is never shown by itself", {r[0]: r[1] for r in got.rows} == {"North": 20, sm.SMALL_GROUPS: 9}, got.rows)
     got = ask(by_team(COUNT, order_by=[{"by": "n", "dir": "asc"}], limit=1))
-    check("the limit does not bring a small group forward", got.rows[0][0] == "South" and got.rows[-1][0] == sm.SMALL_GROUPS and len(got.rows) == 2, got.rows)
+    check("the limit does not bring a small group forward", got.rows == [["South", 5]], got.rows)
     got = ask(by_team({"agg": "count_distinct", "column": "age", "as": "ages"}))
-    check("different values of small groups are not added up", got.rows[-1] == [sm.SMALL_GROUPS, None], got.rows)
+    check("different values of small groups are counted over all of them, not added up", {r[0]: r[1] for r in got.rows}[sm.SMALL_GROUPS] == few.age.nunique(), got.rows)
     got = ask(by_team({"agg": "sum", "column": "bonus", "as": "b"}, {"agg": "avg", "column": "bonus", "as": "m"}))
-    check("a figure that stands for one filled cell is left empty", {r[0]: r[1:] for r in got.rows}["South"] == [None, None] and any("filled" in n for n in got.notes), (got.rows, got.notes))
-    check("... also without groups", ask({"select": [{"agg": "avg", "column": "bonus", "as": "m"}], "filters": [{"column": "team", "op": "=", "value": "South"}]}) == sm.TOO_FEW)
+    check("a figure that would stand for one filled cell in a group is refused, so the total less the others does not show it", isinstance(got, str) and got.startswith((sm.BY_THESE, sm.BY_NONE)), got)
+    check("... also without groups", str(ask({"select": [{"agg": "avg", "column": "bonus", "as": "m"}], "filters": [{"column": "team", "op": "=", "value": "South"}]})).startswith((sm.BY_THESE, sm.BY_NONE)))
     for agg in ("min", "max", "median"):
         check(f"{agg} is refused", ask({"select": [{"agg": agg, "column": "amount", "as": "x"}]}) == sm.ONE_PERSON)
 
@@ -137,7 +139,9 @@ def groups():
     for label, plan in {"4 rows left": where(("team", "=", "East")), "1 row left": where(("age", "=", 33)), "none left": where(("age", "=", 999)), "4 rows left out": where(("team", "!=", "East")),
                         "1 row left out": where(("age", "!=", 33)), "1 row left out of a group": where(("team", "=", "North"), ("age", "!=", 25)), "1 row left out by a limit": where(("age", "<", 51)),
                         "1 row left out, in another order": where(("age", "!=", 25), ("team", "=", "North"))}.items():
-        check(f"{label}: refused", ask(plan) == sm.TOO_FEW, ask(plan))
+        check(f"{label}: refused", str(ask(plan)).startswith((sm.BY_THESE, sm.SMALL_VALUE)), ask(plan))
+    check("a value with few rows is refused in the words of one that is not there", ask(where(("team", "=", "East"))) == ask(where(("team", "=", "Nowhere"))) == ask(where(("team", "contains", "a"))) == sm.SMALL_VALUE)
+    check("the refusal names the columns that can be used", ask(where(("age", "<", 47))) == sm.BY_THESE + "team.", ask(where(("age", "<", 47))))
     check("a table of 4 people gives nothing", ask({"select": [COUNT]}, t.head(4)) == sm.TOO_FEW)
     check("the total of everybody is given", ask({"select": [SUM]}).rows == [[t.amount.sum()]])
 
@@ -170,7 +174,12 @@ def lists():
     check("one line for each remark is refused", ask(["remark"]) == sm.ROWS_IN_ALL_BUT_NAME, ask(["remark"]))
     check("... also beside another column, and with a limit", ask(["shop no", "remark"]) == ask(["remark"], limit=5) == sm.ROWS_IN_ALL_BUT_NAME)
     check("... also when a condition makes each group a single row", ask(["note"], filters=[{"column": "order", "op": "<", "value": 60}]) == sm.ROWS_IN_ALL_BUT_NAME)
-    check("a line for each day, each number, each shop, and for texts that come more than once is a summary", all(not isinstance(ask([b]), str) for b in ("day", "order", "shop no", "note")))
+    check("a line for each day, each shop, and for texts that come more than once is a summary", all(not isinstance(ask([b]), str) for b in ("day", "shop no", "note")))
+    check("a line for each order number is refused", ask(["order"]) == sm.ROWS_IN_ALL_BUT_NAME)
+    check("... and for each moment", ask(["day"], frame=t.assign(day=t.day + pd.Timedelta("1h"))) == sm.ROWS_IN_ALL_BUT_NAME)
+    check("a list in small parts is refused", ask(["remark"], filters=[{"column": "order", "op": "between", "value": [1, 20]}]) == ask(["order", "remark"], filters=[{"column": "order", "op": "=", "value": 17}]) == sm.ROWS_IN_ALL_BUT_NAME)
+    one = ask(["shop no"], "avg", "tel", filters=[{"column": "order", "op": "=", "value": 17}])
+    check("the sum of one row is the value of a cell, so it is masked like one", isinstance(one.rows[0][1], str), one.rows)
     check("... and so is a small table", not isinstance(ask(["remark"], frame=t.head(20)), str))
     top = ask([], "max", "tel")
     from outside import clean_text
@@ -181,11 +190,55 @@ def lists():
     check("the plan in a result can be asked again, also with a space in a name", again.rows == first.rows and first.groups == ["shop no"])
 
 
+def nobody_alone():
+    """Every calculation that is allowed, on many made-up tables. The amounts are powers of two, so a sum says exactly which rows are in it."""
+    print("\n== no combination of calculations shows fewer than 5 rows ==")
+    from outside import summaries as sm
+    rng = np.random.default_rng(7)
+    asked, worst, alone = 0, 10**9, 0
+    for case in range(12):
+        n = int(rng.integers(20, 48))
+        t = pd.DataFrame({"team": rng.choice(["East", "West", "North", "Peak"], n, p=[.45, .35, .15, .05]), "sex": rng.choice(["F", "M"], n, p=[.85, .15]), "age": rng.integers(20, 60, n),
+                          "full": rng.random(n) < .5, "amount": [float(2 ** i) for i in range(n)], "customer_name": "x"})
+        if case % 3 == 0:
+            t.loc[rng.random(n) < .3, "amount"] = None
+        if case % 2:
+            t.loc[t.team == "West", "sex"] = "F"            # only one team has men: the total of the men less nobody is theirs
+        conditions = [("team", op, v) for op in ("=", "!=") for v in ("East", "West", "North", "Peak", "Nowhere")] + [("sex", "=", "M"), ("sex", "!=", "M"), ("full", "=", True)]
+        conditions += [("age", op, int(v)) for op in ("<", ">", "=", "!=") for v in t.age[:2]] + [("team", "in", ["East", "Peak"]), ("team", "contains", "ea")]
+        chosen = [()] + [(c,) for c in conditions] + [(c, conditions[int(rng.integers(len(conditions)))]) for c in conditions] + [(c, c) for c in conditions]
+        sets = set()
+        for by in ([], ["team"], ["sex"], ["team", "sex"], ["full"]):
+            for some in chosen:
+                try:
+                    got = sm.summarise({"select": [{"agg": "sum", "column": "amount", "as": "s"}], "group_by": by, "filters": [dict(zip(("column", "op", "value"), c)) for c in some]}, t, ["customer_name"], True)
+                except sm.Refused:
+                    continue
+                asked += 1
+                sets |= {int(r[-1]) for r in got.rows if r[-1]}
+        rows = np.array([[s >> i & 1 for i in range(n)] for s in sets], dtype=float)
+        if len(rows):
+            worst = min(worst, int(rows.sum(axis=1).min()))
+            base = np.linalg.svd(rows)[2][:np.linalg.matrix_rank(rows)]          # everything that can be made by adding and taking away
+            alone += sum(np.linalg.norm(e - base.T @ (base @ e)) < 1e-6 for e in np.eye(n))
+            alone += sum(0 < np.abs(a - b).sum() < 5 for a in rows for b in rows)
+    check(f"{asked} calculations on 12 tables: none is about fewer than 5 rows, and no sum or difference of them is one person", asked > 150 and worst >= 5 and alone == 0, (asked, worst, alone))
+    t = pd.DataFrame({"team": ["East"] * 13 + ["West"] * 12, "sex": ["F"] * 12 + ["M"] + ["F"] * 6 + ["M"] * 6, "age": range(25), "salary": range(1000, 1025), "customer_name": "x"})
+    ask = lambda **more: run({"select": [{"agg": "sum", "column": "salary", "as": "s"}], **more}, t, ["customer_name"], True)
+    age = lambda *f: [{"column": "age", "op": op, "value": v} for op, v in f]
+    tried = {"by two columns": ask(group_by=["team", "sex"]), "without one, said twice": ask(filters=age(("!=", 12), ("!=", 12))), "below": ask(filters=age(("<", 12))), "above": ask(filters=age((">", 12))),
+             "in a range": ask(filters=age(("between", [5, 12])))}
+    check("the ways of the reviewer are refused", all(isinstance(x, str) for x in tried.values()), tried)
+    given = [b for b in ("team", "sex") if not isinstance(ask(group_by=[b]), str)]
+    check("... and one of the two columns can be used", len(given) == 1, given)
+
+
 def main():
     private()
     lists()
     rules()
     groups()
+    nobody_alone()
     print(f"\n{'PASSED' if not FAIL else 'FAILED: ' + '; '.join(FAIL)}")
     return 1 if FAIL else 0
 

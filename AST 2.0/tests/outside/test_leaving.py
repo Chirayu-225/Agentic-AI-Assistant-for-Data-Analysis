@@ -11,6 +11,7 @@ Run from the "AST 2.0" folder:   python -m tests.outside.test_leaving
 import contextlib
 import io
 import json
+import time
 
 from tests.support import signed
 
@@ -112,10 +113,21 @@ def texts(space):
     print("== clean text ==")
     out = lambda body, *kinds: lv.may_leave(space, lv.says(body, *(kinds or (lv.NAMES,))))
     forms = ["(212) 555-0147", "+14155550147", "+442079460958", "212.555.0147", "zoë@example.com", "zoe@exämple.com", "९८७६५४३२१०", "john_123-45-6789.csv", "pan_ABCPE1234F.csv", "abcpe1234f",
-             "98765_43210", "98765.43210", "98765\u201343210", "98765\u201143210", "4111.1111.1111.1111", "4111_1111_1111_1111", "9876543210.1", "call_+91 98765 43210"]
-    left = [f for f in forms if ct.clean(f)[1] == 0 or any(p in ct.clean(f)[0] for p in ("0147", "3210", "6789", "1234", "0958", "1111", "@", "३२१०"))]
+             "98765_43210", "98765.43210", "98765\u201343210", "98765\u201143210", "4111.1111.1111.1111", "4111_1111_1111_1111", "9876543210.1", "call_+91 98765 43210", "98765  43210", "98765/43210", "0171/2343210", "06 12 34 32 10", "ABCPE 1234 F", "name @ example.com",
+             "name [at] example [dot] com", "DE89370400440532013000", "DE89 3704 0044 0532 0130 00"]
+    left = [f for f in forms if ct.clean(f)[1] == 0 or any(p in ct.clean(f)[0] for p in ("0147", "3210", "6789", "1234", "0958", "1111", "@", "३२१०", "3210", "32 10", "1234", "example.com", "0532"))]
     check(f"{len(forms)} more ways to write a personal value: all masked", not left, left)
-    plain = ["2022 2023 2024", "sales_2024.csv", "Q1-2024", "north (2023)", "total 1234567.89", "order 48213", "2024-01-15", "20240115_120000", "v1.2.3", "ISO 9001", "10.000.000", "€ 1.234.567,89"]
+    over = [f for f in ("98765\n43210", "4111 1111\n1111 1111") if ct.clean(f, ct.LONG)[1] == 0]
+    check("... also over a line break in a passage", not over, over)
+    away = [a for a in ("evil\u3002example/x?d=1", "evil.xn--p1ai/x", "//evil/x", "//2130706433/x", "evil.example\\x", "evil.example:8080", "EVIL.example?d=1") if ct.clean(a)[0] != ct.LINK]
+    check("more ways to write a web address: all taken out", not away, [(a, ct.clean(a)[0]) for a in away])
+    took = []
+    for part in ("=", "_", "a.", "a@", "a@b.", "[at] ", "0/", "//a", "x-", "\u3002", "BEGIN ", "1 "):
+        began = time.perf_counter()
+        ct.clean((part * 60000)[:60000], ct.LONG)
+        took.append((round(time.perf_counter() - began, 2), part))
+    check("a very long line does not hold the app up", max(took)[0] < 3, max(took))
+    plain = ["2022 2023 2024", "DE2024 ABCD 1234", "sales/2024/05", "and//or", "look at (at) me", "notes.txt", "12:30", "sales_2024.csv", "Q1-2024", "north (2023)", "total 1234567.89", "order 48213", "2024-01-15", "20240115_120000", "v1.2.3", "ISO 9001", "10.000.000", "€ 1.234.567,89"]
     lost = [p for p in plain if ct.clean(p) != (p, 0)]
     check("ordinary names, dates and amounts stay as they are", not lost, [(p, ct.clean(p)) for p in lost])
     personal = {"email": "mark.one@example.com", "phone": "98765 43210", "card": "4111 1111 1111 1111", "wide letters": "ｍａｒｋ＠example.com", "with an invisible letter": "mark\u200b.two@exam\u200bple.com",

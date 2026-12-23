@@ -6,13 +6,13 @@ less allowed than on the page, computed twice.
     summarise(plan, table, private, guarded)      Summary, or Refused with the reason in words
 
 Only plans that summarise are computed: a list of rows is for the page. A table with a private column is about people, so in it
-(guarded) a figure stands for at least FEW rows. That makes it hard, not impossible, to work out one person's value from many
-calculations: careful comparison of two large groups is left.
+(guarded) a figure stands for at least FEW rows, and so does the difference between any two calculations: see _parts().
 """
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
 
+import numpy as np
 import pandas as pd
 
 from analysis import plan_verify, query_plan as qp
@@ -24,8 +24,8 @@ FEW = 5
 MOST_GROUPED_BY = 3             # more would list rows in all but name
 MOST_FIGURES = 12
 _NUMBER_SAMPLE, _NUMBER_SHARE = 1000, 0.2
-_ROWS, _FILLED = "__rows__", "__filled_%d__"
-MOST_SINGLE = 50                # groups of one row, when they are named by a text
+_ROWS = "__rows__"
+MOST_SINGLE = 50                # groups of one row
 SMALL_GROUPS = "small groups together"
 
 
@@ -39,9 +39,11 @@ TOO_MANY_GROUPED = f"A calculation can be grouped by at most {MOST_GROUPED_BY} c
 TOO_MANY_FIGURES = f"A calculation can have at most {MOST_FIGURES} figures."
 PRIVATE = "This calculation uses a private column. Its values are never shown, grouped, filtered or counted for an AI program."
 ONE_PERSON = "This file has private columns, so the smallest, largest and middle value are not given: each is the value of one row. Ask for an average, a sum or a count."
-TOO_FEW = f"This file has private columns, and this calculation would be about fewer than {FEW} rows, or would show them by leaving them out. Ask for a larger group."
-ROWS_IN_ALL_BUT_NAME = "Most groups of this calculation would be a single row with its text, so it would list the rows. Group by another column, or open the app."
-TOO_MANY_GROUPS = "This calculation has too many groups. Group by another column."
+TOO_FEW = f"This file has private columns, and this calculation would be about fewer than {FEW} rows. Ask for a larger group."
+BY_THESE = f"This file has private columns, so for this figure rows can be grouped and chosen only by columns in which every group has at least {FEW} rows, also together: "
+BY_NONE = f"This file has private columns, and no column splits it into groups of at least {FEW} rows for this figure. Ask for the whole file, without groups and conditions."
+SMALL_VALUE = f"This file has private columns, so a condition on this column can only be equal, not equal, in or not in, with values that have at least {FEW} rows."
+ROWS_IN_ALL_BUT_NAME = "Most groups of this calculation would be a single row, so it would list the rows. Group by another column, or open the app."
 DISAGREE = "Two independent calculations of this disagreed, so no figure is given."
 DID_NOT_RUN = "This calculation did not work. Ask for the description of the dataset, and use its columns."
 
@@ -70,7 +72,7 @@ def _holds_personal_data(s: pd.Series) -> bool:
         some = s.sample(_NUMBER_SAMPLE, random_state=42) if len(s) > _NUMBER_SAMPLE else s
         hits = sum(bool(clean_text.personal(str(int(v)) if float(v).is_integer() else str(v))) for v in some)
         return bool(hits) and hits >= len(some) * _NUMBER_SHARE
-    return bool(clean_text.personal("\n".join(str(v) for v in s.unique())))
+    return bool(clean_text.personal(" | ".join(str(v) for v in s.unique())))
 
 
 def private_columns(table: pd.DataFrame) -> list:
@@ -110,7 +112,10 @@ def _checked_plan(plan, table: pd.DataFrame, private, guarded: bool) -> qp.Plan:
     try:
         made = qp.validate_plan(_real_names(plan, table.columns), table)
     except qp.PlanError as e:
-        raise Refused(f"This calculation cannot be done: {clean_text.clean(e, clean_text.LONG)[0][:600]}") from None
+        said = str(e)
+        for c in sorted(map(str, table.columns), key=len, reverse=True):          # a name is written there with its invisible letters as codes
+            said = said.replace(repr(c), repr(clean_text.clean(c)[0]))
+        raise Refused(f"This calculation cannot be done: {clean_text.clean(said, clean_text.LONG)[0][:600]}") from None
     except (TypeError, ValueError, OverflowError, RecursionError):
         raise Refused(DID_NOT_RUN) from None
     if not any(i.agg for i in made.select):
@@ -145,98 +150,115 @@ def _count(table: pd.DataFrame, filters: tuple) -> int:
     return int(_run(one, table)[0]["n"].iloc[0])
 
 
-def _refuse_few(plan: qp.Plan, table: pd.DataFrame) -> None:
-    left = _count(table, plan.filters)
-    if left < FEW:
-        raise Refused(TOO_FEW)
-    # Without this condition a few more rows would be there. The two calculations together would show what those rows hold.
-    for i in range(len(plan.filters)):
-        if 0 < _count(table, plan.filters[:i] + plan.filters[i + 1:]) - left < FEW:
-            raise Refused(TOO_FEW)
+def _is_of_days(s: pd.Series) -> bool:
+    return pd.api.types.is_datetime64_any_dtype(s.dtype) and bool((s.dropna() == s.dropna().dt.normalize()).all())
 
 
 def _refuse_lists(plan: qp.Plan, table: pd.DataFrame) -> None:
-    """Grouped by a text that is different in every row, such as a remark, a summary is the list of the rows. A table with one line for each
-    month or shop stays possible: it has few groups, or they are named by a date or a number."""
-    texts = [g for g in plan.group_by if not (pd.api.types.is_numeric_dtype(table[g].dtype) or pd.api.types.is_datetime64_any_dtype(table[g].dtype))]
-    if not texts:
+    """Grouped by something that is different in every row, such as a remark or an order number, a summary is the list of the rows. A line for
+    each day, month or shop stays possible. Looked at with the conditions and without: otherwise a list could be had in small parts."""
+    if all(_is_of_days(table[g]) for g in plan.group_by):
         return
     count = qp.Plan(select=(*(qp.SelectItem(g, None, g) for g in plan.group_by), qp.SelectItem(None, "count", _ROWS)), filters=plan.filters, group_by=plan.group_by, order_by=(), limit=qp.MAX_LIMIT)
-    sizes = _run(count, table)[0][_ROWS]
-    single = int((sizes == 1).sum())
-    if single > MOST_SINGLE and single * 2 > len(sizes):
-        raise Refused(ROWS_IN_ALL_BUT_NAME)
+    for sizes in (_run(count, table)[0][_ROWS], table.groupby(list(plan.group_by), dropna=False, observed=True).size()):
+        single = int((sizes == 1).sum())
+        if single > MOST_SINGLE and single * 2 > len(sizes):
+            raise Refused(ROWS_IN_ALL_BUT_NAME)
 
 
-# ── small groups ─────────────────────────────────────────────────────────────
-
-def _together(small: pd.DataFrame, plan: qp.Plan, filled: dict) -> dict:
-    """One line for all small groups, from their own lines."""
-    out = {}
-    for item in plan.select:
-        if item.agg is None:
-            continue
-        values = small[item.out]
-        if item.agg in ("count", "sum"):
-            out[item.out] = values.sum(min_count=1)
-        elif item.agg == "avg":
-            n = small[filled[item.column]]
-            out[item.out] = (values.fillna(0) * n).sum() / n.sum() if n.sum() else None
-        else:
-            out[item.out] = None            # different values cannot be added up
-    return out
+def _single_rows(plan: qp.Plan, table: pd.DataFrame) -> set:
+    """The groups that are one row."""
+    count = replace(plan, select=(*(i for i in plan.select if i.agg is None), qp.SelectItem(None, "count", _ROWS)), order_by=(), limit=qp.MAX_LIMIT)
+    frame = _run(count, table)[0]
+    return {tuple(map(str, r[:-1])) for r in frame.itertuples(index=False, name=None) if r[-1] == 1}
 
 
-def _guarded_groups(plan: qp.Plan, table: pd.DataFrame) -> tuple[pd.DataFrame, bool, str, list]:
-    columns = list(dict.fromkeys(i.column for i in plan.select if i.agg in ("sum", "avg")))
-    filled = {c: _FILLED % k for k, c in enumerate(columns)}
-    more = (qp.SelectItem(None, "count", _ROWS), *(qp.SelectItem(c, "count", name) for c, name in filled.items()))
-    frame, checked, sql = _run(replace(plan, select=plan.select + more, limit=qp.MAX_LIMIT), table)
-    if len(frame) >= qp.MAX_LIMIT:
-        raise Refused(TOO_MANY_GROUPS)
-    # The smallest groups, until they are enough rows together. Otherwise the total less the other groups would show a single small one.
-    sizes = frame[_ROWS].sort_values(kind="stable")
-    before = sizes.cumsum() - sizes
-    small = sizes.index[(sizes < FEW) | ((before > 0) & (before < FEW))] if (sizes < FEW).any() else sizes.index[:0]
-    few, frame, notes = frame.loc[small], frame.drop(index=small), []
-    names = [i.out for i in plan.select]
-    frame = frame.head(plan.limit)
-    if len(few):
-        row = {n: None for n in frame.columns} | _together(few, plan, filled) | {name: few[name].sum() for name in (_ROWS, *filled.values())}
-        groups = [i.out for i in plan.select if i.agg is None]
-        frame = pd.concat([frame.astype(object), pd.DataFrame([row | {groups[0]: SMALL_GROUPS}]).astype(object)], ignore_index=True)
-        notes.append(f"Groups with fewer than {FEW} rows are shown together, because this file has private columns.")
-    hidden = False
-    for item in plan.select:
-        if item.agg in ("sum", "avg"):
-            thin = (frame[filled[item.column]] < FEW).to_numpy(dtype=bool)
-            if thin.any():
-                frame = frame.astype({item.out: object})
-                frame.loc[thin, item.out] = None
-                hidden = True
-    if hidden:
-        notes.append(f"A figure that would stand for fewer than {FEW} filled cells is left empty.")
-    return frame[names], checked, sql, notes
+# ── files about people ───────────────────────────────────────────────────────
+
+@dataclass(frozen=True)
+class _Classes:
+    codes: np.ndarray           # of each row, which class of the column it is in
+    number: int
+    small: np.ndarray           # of each row, whether its value has few rows and is in the class of all such values
+    named: frozenset            # the values with a class of their own, when there is a class of small ones. Otherwise empty
+
+
+def _classes(s: pd.Series):
+    """The values of a column, those with few rows in one class. None when the column cannot be used: nothing would be left to tell apart."""
+    if isinstance(s.dtype, pd.CategoricalDtype):
+        s = s.astype(s.cat.categories.dtype)
+    codes, values = pd.factorize(s, use_na_sentinel=False)
+    counts = np.bincount(codes, minlength=len(values))
+    few = int((counts < FEW).sum())
+    if not few:
+        return _Classes(codes, len(values), np.zeros(len(s), dtype=bool), frozenset())
+    if few * 2 > len(s) or not all(isinstance(v, str) or pd.isna(v) for v in values):         # numbers and dates cannot be put together under a name
+        return None
+    order = np.argsort(counts, kind="stable")
+    together = max(few, int(np.searchsorted(np.cumsum(counts[order]), FEW)) + 1)               # with the next one, when the small ones are too few together
+    if together >= len(values):
+        return None
+    place = np.zeros(len(values), dtype=np.int64)
+    place[order[together:]] = np.arange(1, len(values) - together + 1)
+    return _Classes(place[codes], len(values) - together + 1, place[codes] == 0, frozenset(values[i] for i in order[together:] if isinstance(values[i], str)))
+
+
+def _parts(classes: dict, stands_for: np.ndarray) -> list:
+    """The columns that may split this table for one figure: taken one after the other, the coarsest first, as long as every combination of their
+    values has no row or at least FEW rows that the figure stands for.
+
+    Every calculation with only these columns is about whole combinations. So whatever is added up or taken away from each other, also by many
+    calculations, is about at least FEW rows. That is why the choice depends on the file alone and never on the plan, and why a refusal tells
+    nothing about a row."""
+    chosen, parts = [], np.zeros(len(stands_for), dtype=np.int64)
+    for name, c in sorted(((n, c) for n, c in classes.items() if c is not None), key=lambda x: x[1].number):          # equal ones stay in the order of the file
+        both = np.unique(parts * c.number + c.codes, return_inverse=True)[1]
+        sizes = np.bincount(both[stands_for])
+        if not ((sizes > 0) & (sizes < FEW)).any():
+            chosen.append(name)
+            parts = both
+    return chosen
+
+
+def _for_people(plan: qp.Plan, table: pd.DataFrame, private) -> tuple[pd.DataFrame, list]:
+    """(the table with its small values under one name, notes), when the plan only uses what _parts() allows."""
+    if len(table) < FEW:
+        raise Refused(TOO_FEW)
+    classes = {c: _classes(table[c]) for c in table.columns if c not in private}
+    everybody = np.ones(len(table), dtype=bool)
+    allowed = _parts(classes, everybody)
+    for column in dict.fromkeys(i.column for i in plan.select if i.agg and i.column):
+        filled = table[column].notna().to_numpy(dtype=bool)
+        if filled.sum() < FEW:
+            raise Refused(TOO_FEW)
+        fits = _parts(classes, filled)
+        allowed = [c for c in allowed if c in fits]
+    used = list(dict.fromkeys((*plan.group_by, *(f.column for f in plan.filters))))
+    if any(c not in allowed for c in used):
+        raise Refused(BY_THESE + ", ".join(clean_text.clean(c)[0] for c in allowed[:20]) + "." if allowed else BY_NONE)
+    for f in plan.filters:
+        named = classes[f.column].named
+        if named and not (f.op in ("=", "!=", "in", "not_in") and all(v in named for v in (f.value if isinstance(f.value, tuple) else (f.value,)))):
+            raise Refused(SMALL_VALUE)
+    joined = [c for c in used if classes[c].small.any()]
+    for c in joined:
+        table = table.assign(**{c: table[c].astype(object).mask(classes[c].small, SMALL_GROUPS).astype(str)})
+    return table, [f"Groups with fewer than {FEW} rows are shown together, because this file has private columns."] if set(joined) & set(plan.group_by) else []
 
 
 def summarise(plan, table: pd.DataFrame, private, guarded: bool) -> Summary:
     made = _checked_plan(plan, table, private, guarded)
     notes: list = []
     if guarded:
-        _refuse_few(made, table)
-    if guarded and made.group_by:
-        frame, checked, sql, notes = _guarded_groups(made, table)
-    else:
-        if made.group_by:
-            _refuse_lists(made, table)
-        frame, checked, sql = _run(replace(made, limit=min(made.limit, qp.DEFAULT_LIMIT)), table)
-        if guarded:
-            for item in made.select:
-                if item.agg in ("sum", "avg") and _count(table, made.filters + (qp.Filter(item.column, "not_null", None),)) < FEW:
-                    raise Refused(TOO_FEW)
+        table, notes = _for_people(made, table, set(private))
+    elif made.group_by:
+        _refuse_lists(made, table)
+    frame, checked, sql = _run(replace(made, limit=min(made.limit, qp.DEFAULT_LIMIT)), table)
     from analysis.analysis_service import _dataframe_to_records          # the figures are written as on the page
     groups, figures = [i.out for i in made.select if i.agg is None], [i.out for i in made.select if i.agg is not None]
     records, total, _ = _dataframe_to_records(frame[groups + figures], leaving.MOST_ROWS + 1)
-    of_one_row = {i.out for i in made.select if i.agg in ("min", "max", "median")}          # such a figure is the value of a cell
-    rows = [[leaving.group_name(r[g]) for g in groups] + [leaving.group_name(r[f]) if f in of_one_row else r[f] for f in figures] for r in records]
+    of_one_row = {i.out for i in made.select if i.agg in ("min", "max", "median")}          # such a figure is the value of a cell, and so is
+    single = _single_rows(made, table) if any(isinstance(leaving.group_name(r[f]), str) for r in records for f in figures if f not in of_one_row) else set()         # the sum of one row
+    names = [tuple(map(str, r)) for r in frame[groups].head(len(records)).itertuples(index=False, name=None)] if groups else [()] * len(records)
+    rows = [[leaving.group_name(r[g]) for g in groups] + [leaving.group_name(r[f]) if f in of_one_row or name in single else r[f] for f in figures] for r, name in zip(records, names)]
     return Summary(groups, figures, rows, total, checked, made, sql, notes)
