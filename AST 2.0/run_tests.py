@@ -108,7 +108,7 @@ def main(argv):
         cluster = postgres.Cluster.start()
         os.environ[postgres.SHARED] = str(cluster.port)
     try:
-        with cf.ThreadPoolExecutor(max_workers=2) as pool:
+        with cf.ThreadPoolExecutor(max_workers=int(os.environ.get("AST_TEST_WORKERS", "2"))) as pool:
             results = list(pool.map(run, mods))
     finally:
         if cluster:

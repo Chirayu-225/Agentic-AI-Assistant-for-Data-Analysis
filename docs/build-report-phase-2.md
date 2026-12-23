@@ -6,9 +6,18 @@ One section for each step of section 13 in [the design](design/phase-2.md), in t
 
 ## P2: calculations
 
+- **Commit:** `43df5e5`
 - **Checks:** suite 171 of 173 in the full run; the eval gate (47 of 47 correct), the type check and the build passed. The two others passed when they were run again: `test_readme_commands`, because the README gave the old number of test modules, and `test_two_workspaces`, whose port was still in use by the test before it.
 - **Safeguards broken:** 16, all caught.
 - **Migration:** none.
 - **Changes from the design:** the tests of this branch use the ports 8200 and 3200, and the check of migration numbers allows the gap from 0020 to 0029.
 - **Corrected in tests:** a stopped test server now waits until its port is free. `test_long_jobs` counted an AI call a moment before it was written down, which failed on a busy computer in P1 and M2. It now waits for the call, and demands the same as before.
 - **Risks:** a wrong definition gives a wrong figure that both computations agree on.
+
+## P3: usual range and forecast
+
+- **Checks:** suite 173 of 174 in the full run; the eval gate (47 of 47 correct), the type check and the build passed. `test_sign_in` had found its port still in use by the test before it, and passed when it was run again.
+- **Safeguards broken:** 7, all caught.
+- **Migration:** none.
+- **Changes from the design:** none.
+- **Risks:** many real series are too short or too uneven, and then there is no forecast.
