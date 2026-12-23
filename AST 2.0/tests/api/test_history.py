@@ -224,8 +224,8 @@ def main():
     lie = json.dumps({"success": True, "verification": {"status": "verified"}, "answer": "x", "insights": []})
     with db.connect("ast_owner") as c:
         c.execute("UPDATE results SET response = %s WHERE id = %s", (saved._pack({"status": "cross_checked"}, lie), join["saved"]["id"]))
-        doc = c.execute("INSERT INTO documents (user_id, name, file_sha256, file_type, status) VALUES (%s, 'a.pdf', %s, 'pdf', 'ready') RETURNING id", (asha.user_id, "0" * 64)).fetchone()[0]
-        doc_answer = c.execute("INSERT INTO history (user_id, kind, document_id, question, response) VALUES (%s, 'document_question', %s, 'notice?', %s) RETURNING id",
+        doc = c.execute("INSERT INTO documents (workspace_id, name, file_sha256, file_type, status) VALUES (%s, 'a.pdf', %s, 'pdf', 'ready') RETURNING id", (asha.user_id, "0" * 64)).fetchone()[0]
+        doc_answer = c.execute("INSERT INTO history (workspace_id, kind, document_id, question, response) VALUES (%s, 'document_question', %s, 'notice?', %s) RETURNING id",
                                (asha.user_id, doc, saved._pack({"status": "cross_checked"}, lie))).fetchone()[0]
         c.execute("ALTER TABLE history DISABLE TRIGGER history_fixed")
         c.execute("UPDATE history SET response = %s WHERE id = %s", (saved._pack({"status": "cross_checked"}, lie), follow["saved"]["id"]))
@@ -343,7 +343,7 @@ def main():
     wanted = (["Auto-Analyze, 2 findings", "Ben's own question"], 2, {None}, None, set(), False)
     check("Ben lists, opens, downloads and changes nothing of hers", seen_by_ben() == wanted, seen_by_ben())
     with database.transaction(ben.user_id) as c:
-        seen = [c.execute(f"SELECT count(*) FROM {t} WHERE user_id = %s", (asha.user_id,)).fetchone()[0] for t in ("history", "results", "result_sources")]
+        seen = [c.execute(f"SELECT count(*) FROM {t} WHERE workspace_id = %s", (asha.user_id,)).fetchone()[0] for t in ("history", "results", "result_sources")]
     check("the database's rules alone: a query that forgets the owner sees nothing of hers", seen == [0, 0, 0], seen)
     with db.connect("ast_owner") as c:
         for t in ("history", "results", "result_sources", "datasets", "dataset_versions"):

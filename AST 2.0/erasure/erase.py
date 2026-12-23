@@ -189,7 +189,7 @@ def _delete(owner, rows, document_ids=()) -> bool:
 def _results(owner: str) -> set[str]:
     """The names under which the whole tables of this user's saved joins are kept in memory."""
     with database.transaction(owner) as conn:
-        return {r[0].hex for r in conn.execute("SELECT id FROM results WHERE user_id = %s", (owner,)).fetchall()}
+        return {r[0].hex for r in conn.execute("SELECT id FROM results WHERE workspace_id = %s", (owner,)).fetchall()}
 
 
 def _forget_everywhere(owner: str, results=(), account: bool = False) -> None:

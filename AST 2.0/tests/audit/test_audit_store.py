@@ -95,7 +95,7 @@ def main():
         person = uuid.uuid4()                       # a real user and dataset: an entry about deleted ones is kept without its detail
         with database.transaction(person) as c:
             actor = str(c.execute("INSERT INTO users (id, email) VALUES (%s, 'p@example.com') RETURNING audit_actor", (person,)).fetchone()[0])
-            ds = str(c.execute("INSERT INTO datasets (user_id, name, file_sha256, bytes, source) VALUES (%s, 'x', %s, 1, 'upload') RETURNING id", (person, "a" * 64)).fetchone()[0])
+            ds = str(c.execute("INSERT INTO datasets (workspace_id, name, file_sha256, bytes, source) VALUES (%s, 'x', %s, 1, 'upload') RETURNING id", (person, "a" * 64)).fetchone()[0])
         audit_log.record("sandbox_blocked", request_id="r1", method="POST", path="/analyze", status=200, counts={"EMAIL": 2}, actor=actor, dataset_id=ds, ip="abc",
                          filename="Salaries of Ann.csv", error="Security block: Ann", code_preview="import os # Ann", source='document "Ann.pdf"', something_new="Ann")
         audit_log.flush()

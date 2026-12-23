@@ -110,7 +110,7 @@ def main():
     print("== two processes at the same moment ==")
     up = asha.post("/upload", content=b"region,amount\nnorth,1\nsouth,2\n", headers={**H, "x-filename": "o.csv"}).json()
     asha.post("/profile", json={"fileUrl": up["url"], "filename": "o.csv"}, headers=H)
-    dataset = str(count("SELECT id FROM datasets WHERE user_id = %s", asha.user_id))
+    dataset = str(count("SELECT id FROM datasets WHERE workspace_id = %s", asha.user_id))
     report = saved.uuid.uuid4()
     source = saved.Source(saved.uuid.UUID(dataset), None)
     saved.save_result(asha.user_id, report, saved.REPORT, "r", json.dumps({"success": True, "insights": [], "charts": [CHART], "followUps": []}), [source])

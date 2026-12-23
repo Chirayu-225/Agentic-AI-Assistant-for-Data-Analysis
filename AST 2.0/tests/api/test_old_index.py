@@ -163,7 +163,7 @@ def main():
     print("== the first start ==")
     good = dict(zip(("one", "two"), (person() for _ in range(2))))
     new = person(make=False)
-    was = {k: rows("SELECT id, indexed_at, status, chunk_count FROM documents WHERE user_id = %s ORDER BY id", w.user_id) for k, (w, _) in good.items()}
+    was = {k: rows("SELECT id, indexed_at, status, chunk_count FROM documents WHERE workspace_id = %s ORDER BY id", w.user_id) for k, (w, _) in good.items()}
     check("(the old folders are there, and the documents have no files)", all(old_chroma.there(w.user_id) and not os.path.exists(index_files.index_dir(w.user_id)) for w, _ in good.values()))
     bad = {"cannot be opened": person(), "vectors damaged": person(make=False), "a passage missing": None, "not in the folder": person()}
     old_index.damage(old_chroma.folder(bad["cannot be opened"][0].user_id), "chroma.sqlite3")
@@ -195,7 +195,7 @@ def main():
         check(f"user {k}: every document gives the same answers, passages and distances as before", same(k), after[k]["answers"])
         check("... and opens as it was", all(o["success"] for o in after[k]["opened"].values()), after[k]["opened"])
         check("... from two files for each document, and the old folder is gone", len(after[k]["files"]) == 4 and not after[k]["old"], after[k]["files"])
-        now = rows("SELECT id, indexed_at, status, chunk_count FROM documents WHERE user_id = %s ORDER BY id", good[k][0].user_id)
+        now = rows("SELECT id, indexed_at, status, chunk_count FROM documents WHERE workspace_id = %s ORDER BY id", good[k][0].user_id)
         check("... so a saved answer does not say that the document was indexed again", now == was[k], now)
     check("a user who only has new indexes is left alone", same("new") and len(after["new"]["files"]) == 4)
 

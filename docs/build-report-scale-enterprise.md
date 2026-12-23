@@ -28,7 +28,7 @@ One section for each step of section 8 in [the design](design/scale-enterprise.m
 
 ## S7: load test
 
-- **Commit:** the one with this section
+- **Commit:** `5ed75b6`
 - **Checks:** 157 of 157 test modules; eval gate 56 of 56 correct, 0 verified but wrong; type check and build without errors.
 - **Safeguards broken:** 15, all caught.
 - **Migration:** none.
@@ -37,3 +37,13 @@ One section for each step of section 8 in [the design](design/scale-enterprise.m
 - **Mistakes found in the load test itself:** its rule for failed AI calls was wrong; it called a job that had stopped at the daily limit a fault; and on Windows two threads could write over each other in its list of calls. The runs concerned were done again. The first long run was lost, because other tests were using up the memory of the computer at the same time.
 - **Changes from the design:** more runs than planned, with a slow, failing and refusing AI and with the daily limit reached. The targets were set after measuring.
 - **Risks:** the numbers are for one computer that also plays the people. Real answers were not measured.
+
+## A1: tables for workspaces
+
+- **Commit:** the one with this section
+- **Checks:** 157 of 158 test modules in the full run. The other one, the load test's rules, was too slow on a busy computer to send enough questions; it now goes on until it is held back, and passed. Eval gate 56 of 56 correct, 0 verified but wrong; type check and build without errors.
+- **Safeguards broken:** 11, all caught.
+- **Migration:** `0012_workspaces.sql`. **Copy the database and `AST 2.0\data` first; it cannot be undone.**
+- **Changes from the design:** none.
+- **Also in this commit:** a test that is started by hand no longer sees a key of an AI provider that is set in the shell. One test (`test_cleaning_agent_failure`) could reach the real backup provider that way, with made-up data; `run_tests.py` had always removed the key.
+- **Risks:** a mistake here would show data to the wrong person; the next step puts the roles on top.

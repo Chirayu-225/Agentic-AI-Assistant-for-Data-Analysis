@@ -41,28 +41,28 @@ def fill(u):
     from storage import database
     i = {k: uuid.uuid4() for k in ("dataset", "version", "version2", "document", "question", "result", "derived")}
     with database.transaction(u) as c:
-        c.execute("INSERT INTO datasets (id, user_id, name, file_sha256, bytes, source) VALUES (%s,%s,'orders.csv',%s,10,'upload')",
+        c.execute("INSERT INTO datasets (id, workspace_id, name, file_sha256, bytes, source) VALUES (%s,%s,'orders.csv',%s,10,'upload')",
                   (i["dataset"], u, SHA))
         for n, v, parent in ((1, "version", None), (2, "version2", i["version"])):
-            c.execute("INSERT INTO dataset_versions (id, dataset_id, user_id, version_no, parent_version_id, kind, content_sha256, file_path) "
+            c.execute("INSERT INTO dataset_versions (id, dataset_id, workspace_id, version_no, parent_version_id, kind, content_sha256, file_path) "
                       "VALUES (%s,%s,%s,%s,%s,'upload',%s,%s)", (i[v], i["dataset"], u, n, parent, SHA, f"users/{u}/versions/{i[v]}.parquet"))
         c.execute("UPDATE datasets SET current_version_id = %s WHERE id = %s", (i["version2"], i["dataset"]))
-        c.execute("INSERT INTO documents (id, user_id, name, file_sha256, file_type, status) VALUES (%s,%s,'r.pdf',%s,'.pdf','ready')",
+        c.execute("INSERT INTO documents (id, workspace_id, name, file_sha256, file_type, status) VALUES (%s,%s,'r.pdf',%s,'.pdf','ready')",
                   (i["document"], u, SHA))
-        c.execute("INSERT INTO history (id, user_id, kind, dataset_id, version_id, question, response) VALUES (%s,%s,'question',%s,%s,'q','x')",
+        c.execute("INSERT INTO history (id, workspace_id, kind, dataset_id, version_id, question, response) VALUES (%s,%s,'question',%s,%s,'q','x')",
                   (i["question"], u, i["dataset"], i["version2"]))
-        c.execute("INSERT INTO history (user_id, kind, document_id, question, response) VALUES (%s,'document_question',%s,'q','x')", (u, i["document"]))
-        c.execute("INSERT INTO results (id, user_id, kind, response, file_path) VALUES (%s,%s,'join','x',%s)",
+        c.execute("INSERT INTO history (workspace_id, kind, document_id, question, response) VALUES (%s,'document_question',%s,'q','x')", (u, i["document"]))
+        c.execute("INSERT INTO results (id, workspace_id, kind, response, file_path) VALUES (%s,%s,'join','x',%s)",
                   (i["result"], u, f"users/{u}/results/{i['result']}.parquet"))
-        c.execute("INSERT INTO result_sources (result_id, dataset_id, version_id, user_id) VALUES (%s,%s,%s,%s)",
+        c.execute("INSERT INTO result_sources (result_id, dataset_id, version_id, workspace_id) VALUES (%s,%s,%s,%s)",
                   (i["result"], i["dataset"], i["version2"], u))
-        c.execute("INSERT INTO datasets (id, user_id, name, file_sha256, bytes, source, origin_result_id) "
+        c.execute("INSERT INTO datasets (id, workspace_id, name, file_sha256, bytes, source, origin_result_id) "
                   "VALUES (%s,%s,'join_result.csv',%s,5,'join',%s)", (i["derived"], u, SHA, i["result"]))
         c.execute("INSERT INTO usage_daily (user_id, day, calls) VALUES (%s, current_date, 3)", (u,))
-        c.execute("INSERT INTO jobs (user_id, kind, document_id) VALUES (%s, 'index_document', %s)", (u, i["document"]))
+        c.execute("INSERT INTO jobs (workspace_id, kind, document_id) VALUES (%s, 'index_document', %s)", (u, i["document"]))
         for thing, answer in (("dataset", "'x', NULL"), ("derived", f"NULL, '{i['result']}'")):         # an answer, and a saved report
-            job = c.execute("INSERT INTO jobs (user_id, kind, lane, retries, dataset_id) VALUES (%s, 'some_work', 'long', 0, %s) RETURNING id", (u, i[thing])).fetchone()[0]
-            c.execute(f"INSERT INTO job_results (job_id, user_id, response, result_id) VALUES (%s, %s, {answer})", (job, u))
+            job = c.execute("INSERT INTO jobs (workspace_id, kind, lane, retries, dataset_id) VALUES (%s, 'some_work', 'long', 0, %s) RETURNING id", (u, i[thing])).fetchone()[0]
+            c.execute(f"INSERT INTO job_results (job_id, workspace_id, response, result_id) VALUES (%s, %s, {answer})", (job, u))
     return i
 
 
@@ -85,38 +85,43 @@ def row_rules(a, b, mine, theirs, want):
 
     def insert_for(u, owner):
         with database.transaction(u) as c:
-            c.execute("INSERT INTO datasets (user_id, name, file_sha256, bytes, source) VALUES (%s,'planted',%s,1,'upload')", (owner, SHA))
+            c.execute("INSERT INTO datasets (workspace_id, name, file_sha256, bytes, source) VALUES (%s,'planted',%s,1,'upload')", (owner, SHA))
     check("writing a row for another user is refused", refused(lambda: insert_for(a, b)) == "InsufficientPrivilege", refused(lambda: insert_for(a, b)))
     check("... and without any user set too", refused(lambda: insert_for(None, b)) == "InsufficientPrivilege")
     with database.transaction(a) as c:
         n = c.execute("UPDATE datasets SET name = 'taken' WHERE id = %s", (theirs["dataset"],)).rowcount
     check("changing another user's row changes nothing", n == 0, n)
+    with database.transaction(a) as c:
+        spaces = c.execute("SELECT id, kind FROM workspaces").fetchall(), c.execute("SELECT workspace_id, user_id, role FROM workspace_members").fetchall()
+        makers = {t: c.execute(f"SELECT array_agg(DISTINCT created_by) FROM {t}").fetchone()[0] for t in ("datasets", "dataset_versions", "documents", "history", "results", "jobs")}
+    check("a user sees the personal workspace only, which has the id of the user", spaces == ([(a, "personal")], [(a, a, "owner")]), spaces)
+    check("every row says by itself who made it", all(m == [a] for m in makers.values()), makers)
 
     def link(dataset):
         with database.transaction(a) as c:
-            c.execute("INSERT INTO history (user_id, kind, dataset_id, question, response) VALUES (%s,'question',%s,'q','x')", (a, dataset))
+            c.execute("INSERT INTO history (workspace_id, kind, dataset_id, question, response) VALUES (%s,'question',%s,'q','x')", (a, dataset))
     check("a row cannot point at another user's dataset, with the same error as for one that does not exist",
           refused(lambda: link(theirs["dataset"])) == refused(lambda: link(uuid.uuid4())) == "ForeignKeyViolation")
 
     def queue(document):
         with database.transaction(a) as c:
-            c.execute("INSERT INTO jobs (user_id, kind, document_id) VALUES (%s, 'index_document', %s)", (a, document))
+            c.execute("INSERT INTO jobs (workspace_id, kind, document_id) VALUES (%s, 'index_document', %s)", (a, document))
     def answer(job_of):
         with database.transaction(job_of) as c:
-            job = c.execute("SELECT id FROM jobs WHERE user_id = %s AND document_id = %s", (job_of, theirs["document"])).fetchone()[0]
+            job = c.execute("SELECT id FROM jobs WHERE workspace_id = %s AND document_id = %s", (job_of, theirs["document"])).fetchone()[0]
         with database.transaction(a) as c:
-            c.execute("INSERT INTO job_results (job_id, user_id, response) VALUES (%s, %s, 'planted')", (job, a))
+            c.execute("INSERT INTO job_results (job_id, workspace_id, response) VALUES (%s, %s, 'planted')", (job, a))
     check("... nor an answer at another user's job", refused(lambda: answer(b)) == "ForeignKeyViolation", refused(lambda: answer(b)))
 
     def about(dataset):
         with database.transaction(a) as c:
-            c.execute("INSERT INTO jobs (user_id, kind, dataset_id) VALUES (%s, 'some_work', %s)", (a, dataset))
+            c.execute("INSERT INTO jobs (workspace_id, kind, dataset_id) VALUES (%s, 'some_work', %s)", (a, dataset))
     check("... nor a job at another user's dataset", refused(lambda: about(theirs["dataset"])) == refused(lambda: about(uuid.uuid4())) == "ForeignKeyViolation")
     check("... nor a job at another user's document", refused(lambda: queue(theirs["document"])) == refused(lambda: queue(uuid.uuid4())), (refused(lambda: queue(theirs["document"])), refused(lambda: queue(uuid.uuid4()))))
 
     def path(p):
         with database.transaction(a) as c:
-            c.execute("INSERT INTO results (user_id, kind, response, file_path) VALUES (%s,'join','x',%s)", (a, p))
+            c.execute("INSERT INTO results (workspace_id, kind, response, file_path) VALUES (%s,'join','x',%s)", (a, p))
     check("a file path outside the user's own folder is refused", all(refused(lambda p=p: path(p)) == "CheckViolation" for p in
           (f"users/{b}/results/x", f"users/{a}/../{b}/x", "C:/x", "/etc/x")))
     with database._get_pool().connection() as c:
@@ -131,7 +136,11 @@ def rights(db, a):
             return c.execute("SELECT has_table_privilege('ast_app', %s, %s)", (table, what)).fetchone()[0]
         tables = [r[0] for r in c.execute("SELECT tablename FROM pg_tables WHERE schemaname = 'public' ORDER BY 1")]
         check("no table of the design is missing", set(tables) == {*OWNED, "users", "identities", "sessions", "audit_entries", "erasures",
-                                                                  "schema_migrations", "usage_all", "request_counts"}, tables)
+                                                                  "schema_migrations", "usage_all", "request_counts",
+                                                                  "workspaces", "workspace_members", "workspace_invitations"}, tables)
+        check("... and the app only reads workspaces and members, and has no right on invitations", [t for t in tables if t.startswith("workspace") and right(t, "SELECT")] == ["workspace_members", "workspaces"]
+              and not [t for t in tables if t.startswith("workspace") for w in ("INSERT", "UPDATE", "DELETE") if right(t, w)]
+              and not c.execute("SELECT count(*) FROM information_schema.column_privileges WHERE grantee = 'ast_app' AND table_name LIKE 'workspace%' AND privilege_type <> 'SELECT'").fetchone()[0])
         check("DELETE only on the list of files still to remove", [t for t in tables if right(t, "DELETE")] == ["erasures"])
         check("TRUNCATE, REFERENCES and TRIGGER nowhere", not [t for t in tables for w in ("TRUNCATE", "REFERENCES", "TRIGGER") if right(t, w)])
         check("whole-row UPDATE nowhere: only named columns", not [t for t in tables if right(t, "UPDATE")])
@@ -170,6 +179,12 @@ def rights(db, a):
         return refused(go)
     for label, sql in {
         "deleting rows directly": "DELETE FROM datasets",
+        "saying that somebody else made a row": "INSERT INTO datasets (workspace_id, name, file_sha256, bytes, source, created_by) "
+                                                "SELECT id, 'x', repeat('b', 64), 1, 'upload', gen_random_uuid() FROM workspaces",
+        "changing who made a row": "UPDATE datasets SET created_by = NULL",
+        "making a workspace": "INSERT INTO workspaces (name, kind) VALUES ('x', 'team')",
+        "adding oneself to one": "INSERT INTO workspace_members (workspace_id, user_id, role) SELECT id, id, 'owner' FROM workspaces",
+        "reading the invitations": "SELECT * FROM workspace_invitations",
         "becoming an administrator": "UPDATE users SET is_admin = true",
         "being created as one": "INSERT INTO users (email, is_admin) VALUES ('x@y', true)",
         "raising one's own limit": "UPDATE users SET daily_call_limit = 9999",
@@ -177,7 +192,7 @@ def rights(db, a):
         "turning the rules off": "ALTER TABLE datasets DISABLE ROW LEVEL SECURITY",
         "taking the owner's role": "SET ROLE ast_owner",
         "creating a table": "CREATE TABLE mine (x int)",
-        "changing the owner of a row": "UPDATE datasets SET user_id = gen_random_uuid()",
+        "changing the owner of a row": "UPDATE datasets SET workspace_id = gen_random_uuid()",
         "rewriting a version": "UPDATE dataset_versions SET note = 'x'",
         "rewriting an answer": "UPDATE history SET question = 'x'",
         "reading the order of everybody's jobs": "SELECT * FROM ast_waiting_jobs('long')",

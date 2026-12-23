@@ -300,8 +300,8 @@ def main():
         history, opened_before = b.get("/api/history").json(), b.get(saved).json()
         check("no documents yet: an empty list", b.get("/api/documents").json() == {"success": True, "documents": [], "total": 0})
         with db.connect("ast_owner") as c:        # a document indexed earlier: its record, as indexing leaves it
-            doc = str(c.execute("INSERT INTO documents (user_id, name, file_sha256, file_type, status, chunk_count, pii_report, indexed_at) "
-                                "SELECT user_id, 'report.pdf', repeat('a', 64), 'pdf', 'ready', 249, '{\"risk\": \"high\"}', now() FROM datasets "
+            doc = str(c.execute("INSERT INTO documents (workspace_id, name, file_sha256, file_type, status, chunk_count, pii_report, indexed_at) "
+                                "SELECT workspace_id, 'report.pdf', repeat('a', 64), 'pdf', 'ready', 249, '{\"risk\": \"high\"}', now() FROM datasets "
                                 "WHERE name = 'repeats.csv' RETURNING id").fetchone()[0])
         documents_before = b.get("/api/documents").json()
         check("... then the document, with its passages and personal data", [(d["name"], d["passages"], d["personalData"], d["status"]) for d in documents_before["documents"]]

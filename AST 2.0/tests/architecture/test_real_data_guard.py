@@ -67,8 +67,9 @@ def main():
 
     rc, text = run("import os\nimport api\nfrom storage import database\n"
                    "print([n for n in ('DATABASE_URL', 'AST_DATABASE_URL', 'GROQ_API_KEY', 'GEMINI_API_KEY') if n in os.environ], "
-                   "database.configured())", AST_DATABASE_URL="postgresql://someone@127.0.0.1:9/real")
-    check("the .env file is not read, and a database named in the shell is dropped",
+                   "database.configured())", AST_DATABASE_URL="postgresql://someone@127.0.0.1:9/real",
+                   GROQ_API_KEY="planted", GEMINI_API_KEY="planted")
+    check("the .env file is not read, and a database or a key of an AI provider in the shell is dropped",
           rc == 0 and text.strip().splitlines()[-1] == "[] False", text[-300:])
 
     rc, text = run("print('fine')")

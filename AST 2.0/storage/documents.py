@@ -93,17 +93,17 @@ def claim(owner, sha256: str, name: str, again: bool, here: bool = False) -> tup
     document is ready and the user did not ask to index it again. `here`: the caller does the job, not a worker. Raises
     job_queue.TooMany, and then nothing was recorded."""
     with database.transaction(owner) as conn:
-        conn.execute("INSERT INTO documents (user_id, name, file_sha256, file_type, status, started_at) VALUES (%s, %s, %s, %s, 'indexing', now()) "
-                     "ON CONFLICT (user_id, file_sha256, file_type) DO NOTHING", (str(owner), clean_name(name), sha256, file_type(name)))
-        doc = _document(conn.execute(f"SELECT {_COLUMNS} FROM documents WHERE user_id = %s AND file_sha256 = %s AND file_type = %s FOR UPDATE",
+        conn.execute("INSERT INTO documents (workspace_id, name, file_sha256, file_type, status, started_at) VALUES (%s, %s, %s, %s, 'indexing', now()) "
+                     "ON CONFLICT (workspace_id, file_sha256, file_type) DO NOTHING", (str(owner), clean_name(name), sha256, file_type(name)))
+        doc = _document(conn.execute(f"SELECT {_COLUMNS} FROM documents WHERE workspace_id = %s AND file_sha256 = %s AND file_type = %s FOR UPDATE",
                                      (str(owner), sha256, file_type(name))).fetchone())
         if job_queue.is_open(conn, owner, doc.id):
             return doc, None
         if doc.status == "ready" and not again:
             if doc.name != clean_name(name):
-                conn.execute("UPDATE documents SET name = %s WHERE id = %s AND user_id = %s", (clean_name(name), doc.id, str(owner)))
+                conn.execute("UPDATE documents SET name = %s WHERE id = %s AND workspace_id = %s", (clean_name(name), doc.id, str(owner)))
             return doc, None
-        conn.execute("UPDATE documents SET status = 'indexing', started_at = now(), error = NULL, name = %s WHERE id = %s AND user_id = %s",
+        conn.execute("UPDATE documents SET status = 'indexing', started_at = now(), error = NULL, name = %s WHERE id = %s AND workspace_id = %s",
                      (clean_name(name), doc.id, str(owner)))
         job = job_queue.add(conn, owner, job_queue.INDEX, doc.id, here=here)
     if not here:
@@ -115,11 +115,11 @@ def finish(job: job_queue.Job, result: dict, tables: list, index_id: uuid.UUID) 
     """Ends the job, records its index and switches the document to it: (the document, the name of the index it had before).
     (None, None) when the job is not this attempt's any more: cancelled, deleted, or another worker has it."""
     with database.transaction(job.owner) as conn:
-        before = conn.execute(f"SELECT {_COLUMNS} FROM documents WHERE id = %s AND user_id = %s FOR UPDATE", (job.document_id, job.owner)).fetchone()
+        before = conn.execute(f"SELECT {_COLUMNS} FROM documents WHERE id = %s AND workspace_id = %s FOR UPDATE", (job.document_id, job.owner)).fetchone()
         if before is None or not job_queue.end(conn, job, "done"):
             return None, None
         row = conn.execute(f"UPDATE documents SET status = 'ready', chunk_count = %s, word_count = %s, char_count = %s, pii_report = %s, tables = %s, "
-                           f"indexed_at = clock_timestamp(), error = NULL, index_id = %s WHERE id = %s AND user_id = %s RETURNING {_COLUMNS}",
+                           f"indexed_at = clock_timestamp(), error = NULL, index_id = %s WHERE id = %s AND workspace_id = %s RETURNING {_COLUMNS}",
                            (result.get("chunk_count"), result.get("word_count"), result.get("char_count"),
                             json.dumps(result.get("piiReport")) if result.get("piiReport") is not None else None, json.dumps(tables),
                             index_id, job.document_id, job.owner)).fetchone()
@@ -130,18 +130,18 @@ def finish(job: job_queue.Job, result: dict, tables: list, index_id: uuid.UUID) 
 def take_index(owner, doc_id: uuid.UUID, index_id: uuid.UUID, instead_of: Optional[uuid.UUID]) -> bool:
     """Switches a ready document to a copy of the index it has. False when it was deleted or indexed again meanwhile."""
     with database.transaction(owner) as conn:
-        return conn.execute("UPDATE documents SET index_id = %s WHERE id = %s AND user_id = %s AND status = 'ready' AND index_id IS NOT DISTINCT FROM %s",
+        return conn.execute("UPDATE documents SET index_id = %s WHERE id = %s AND workspace_id = %s AND status = 'ready' AND index_id IS NOT DISTINCT FROM %s",
                             (index_id, doc_id, str(owner), instead_of)).rowcount == 1
 
 
-_ENDED = "UPDATE documents SET status = CASE WHEN index_id IS NULL THEN %s ELSE 'ready' END, error = %s WHERE id = %s AND user_id = %s"
+_ENDED = "UPDATE documents SET status = CASE WHEN index_id IS NULL THEN %s ELSE 'ready' END, error = %s WHERE id = %s AND workspace_id = %s"
 
 
 def fail(job: job_queue.Job, error: str) -> bool:
     """A document that had an index before goes on with it; why it could not be indexed again is kept too. False when the job is
     not this attempt's any more."""
     with database.transaction(job.owner) as conn:
-        conn.execute("SELECT 1 FROM documents WHERE id = %s AND user_id = %s FOR UPDATE", (job.document_id, job.owner))
+        conn.execute("SELECT 1 FROM documents WHERE id = %s AND workspace_id = %s FOR UPDATE", (job.document_id, job.owner))
         if not job_queue.end(conn, job, "failed"):
             return False
         conn.execute(_ENDED, ("failed", str(error or FAILED)[:500], job.document_id, job.owner))
@@ -151,7 +151,7 @@ def fail(job: job_queue.Job, error: str) -> bool:
 def cancel(owner, doc_id: uuid.UUID) -> bool:
     """Its user does not want it indexed now. False when there is no waiting or running job: it has just ended, say."""
     with database.transaction(owner) as conn:
-        conn.execute("SELECT 1 FROM documents WHERE id = %s AND user_id = %s FOR UPDATE", (doc_id, str(owner)))
+        conn.execute("SELECT 1 FROM documents WHERE id = %s AND workspace_id = %s FOR UPDATE", (doc_id, str(owner)))
         if not job_queue.cancel(conn, owner, doc_id):
             return False
         conn.execute(_ENDED, ("interrupted", CANCELLED, doc_id, str(owner)))
@@ -164,7 +164,7 @@ def get(owner, document_id) -> Optional[Document]:
     if wanted is None:
         return None
     with database.transaction(owner) as conn:
-        row = conn.execute(f"SELECT {_COLUMNS} FROM documents WHERE id = %s AND user_id = %s", (wanted, str(owner))).fetchone()
+        row = conn.execute(f"SELECT {_COLUMNS} FROM documents WHERE id = %s AND workspace_id = %s", (wanted, str(owner))).fetchone()
     return _document(row) if row else None
 
 
@@ -193,12 +193,12 @@ def forget_table(conn, owner, docs: list[Document], tables: list[datasets.Datase
     for doc in docs:
         kept = [t for t in doc.tables or [] if gone not in match_tables([replace(doc, tables=[t])], tables)[doc.id]]
         if len(kept) != len(doc.tables or []):
-            conn.execute("UPDATE documents SET tables = %s WHERE id = %s AND user_id = %s", (json.dumps(kept), doc.id, str(owner)))
+            conn.execute("UPDATE documents SET tables = %s WHERE id = %s AND workspace_id = %s", (json.dumps(kept), doc.id, str(owner)))
 
 
 def list_all(owner, search: str = "", limit: Optional[int] = LIST_LIMIT) -> tuple[list[Document], int]:
     """(this user's documents with the newest first, how many match)."""
-    where = " FROM documents WHERE user_id = %s AND position(lower(%s) IN lower(name)) > 0"
+    where = " FROM documents WHERE workspace_id = %s AND position(lower(%s) IN lower(name)) > 0"
     values = (str(owner), "".join(c for c in search if c.isprintable()).strip()[:200])
     with database.transaction(owner) as conn:
         total = conn.execute("SELECT count(*)" + where, values).fetchone()[0]

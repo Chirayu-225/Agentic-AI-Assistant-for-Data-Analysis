@@ -29,11 +29,11 @@ def _used(owner, dataset_ids: list) -> tuple[dict[str, int], list[str]]:
     """(how many versions, answers, reports and join results go with these datasets, the datasets made from those joins)."""
     ids = [str(i) for i in dataset_ids]
     with database.transaction(owner) as conn:
-        answers = conn.execute("SELECT count(*) FROM history WHERE user_id = %s AND dataset_id = ANY(%s::uuid[])", (str(owner), ids)).fetchone()[0]
-        kinds = conn.execute("SELECT kind, count(*) FROM results r WHERE user_id = %s AND EXISTS (SELECT 1 FROM result_sources s WHERE s.result_id = r.id "
-                             "AND s.user_id = r.user_id AND s.dataset_id = ANY(%s::uuid[])) GROUP BY kind", (str(owner), ids)).fetchall()
-        made = conn.execute("SELECT DISTINCT d.name FROM datasets d JOIN result_sources s ON s.result_id = d.origin_result_id AND s.user_id = d.user_id "
-                            "WHERE d.user_id = %s AND s.dataset_id = ANY(%s::uuid[]) AND d.id <> ALL(%s::uuid[]) ORDER BY d.name", (str(owner), ids, ids)).fetchall()
+        answers = conn.execute("SELECT count(*) FROM history WHERE workspace_id = %s AND dataset_id = ANY(%s::uuid[])", (str(owner), ids)).fetchone()[0]
+        kinds = conn.execute("SELECT kind, count(*) FROM results r WHERE workspace_id = %s AND EXISTS (SELECT 1 FROM result_sources s WHERE s.result_id = r.id "
+                             "AND s.workspace_id = r.workspace_id AND s.dataset_id = ANY(%s::uuid[])) GROUP BY kind", (str(owner), ids)).fetchall()
+        made = conn.execute("SELECT DISTINCT d.name FROM datasets d JOIN result_sources s ON s.result_id = d.origin_result_id AND s.workspace_id = d.workspace_id "
+                            "WHERE d.workspace_id = %s AND s.dataset_id = ANY(%s::uuid[]) AND d.id <> ALL(%s::uuid[]) ORDER BY d.name", (str(owner), ids, ids)).fetchall()
     kinds = dict(kinds)
     return {"answers": answers, "reports": kinds.get(saved.REPORT, 0), "joins": kinds.get(saved.JOIN, 0)}, [r[0] for r in made]
 
@@ -73,7 +73,7 @@ def document(owner, document_id: str) -> dict | None:
         return None
     ids = [str(d.id) for d in plan.documents]
     with database.transaction(owner) as conn:
-        answers = conn.execute("SELECT count(*) FROM history WHERE user_id = %s AND document_id = ANY(%s::uuid[])", (str(owner), ids)).fetchone()[0]
+        answers = conn.execute("SELECT count(*) FROM history WHERE workspace_id = %s AND document_id = ANY(%s::uuid[])", (str(owner), ids)).fetchone()[0]
     goes = [_and([f"its index ({_n(plan.document.chunk_count, 'passage')})" if plan.document.chunk_count else "its index", "its personal data report",
                   *([_n(answers, "saved answer")] if answers else [])])]
     made: list[str] = []
@@ -104,7 +104,7 @@ def result(owner, item_id: str) -> dict | None:
         return None
     if found.kind == saved.JOIN:
         with database.transaction(owner) as conn:
-            made = [r[0] for r in conn.execute("SELECT name FROM datasets WHERE user_id = %s AND origin_result_id = %s ORDER BY name", (str(owner), found.id)).fetchall()]
+            made = [r[0] for r in conn.execute("SELECT name FROM datasets WHERE workspace_id = %s AND origin_result_id = %s ORDER BY name", (str(owner), found.id)).fetchall()]
         return {"name": found.title, "goes": ["the saved join result" + (" with its whole table" if found.has_file else "")],
                 "stays": [f"{_and(found.names)}."] * bool(found.names) + _new_datasets(made)}
     follow_ups = len(found.body.get("followUps") or [])
@@ -115,7 +115,7 @@ def result(owner, item_id: str) -> dict | None:
 
 def everything(owner) -> dict:
     with database.transaction(owner) as conn:
-        count = lambda table: conn.execute(f"SELECT count(*) FROM {table} WHERE user_id = %s", (str(owner),)).fetchone()[0]
+        count = lambda table: conn.execute(f"SELECT count(*) FROM {table} WHERE workspace_id = %s", (str(owner),)).fetchone()[0]
         answers, docs, versions = count("history") + count("results"), count("documents"), count("dataset_versions")
         sign_ins = accounts.count_sign_ins(conn, owner)
     files, tables = datasets.document_files(owner), datasets.list_all(owner)[1]

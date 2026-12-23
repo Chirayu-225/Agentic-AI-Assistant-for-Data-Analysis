@@ -220,7 +220,7 @@ def main():
     got = attempts()
     check("he lists, renames, reads and adds to nothing of hers", got == wanted and d().name == "sales.csv", got)
     with database.transaction(ben) as c:
-        seen = [c.execute(f"SELECT count(*) FROM {t} WHERE user_id = %s", (asha,)).fetchone()[0] for t in ("datasets", "dataset_versions")]
+        seen = [c.execute(f"SELECT count(*) FROM {t} WHERE workspace_id = %s", (asha,)).fetchone()[0] for t in ("datasets", "dataset_versions")]
     check("the database's rules alone: a query that forgets the owner sees nothing of hers", seen == [0, 0], seen)
     with db.connect("ast_owner") as c:
         c.execute("ALTER TABLE datasets DISABLE ROW LEVEL SECURITY; ALTER TABLE dataset_versions DISABLE ROW LEVEL SECURITY")

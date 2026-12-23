@@ -55,8 +55,8 @@ def record(owner, sha256: str, name: str, size: int, source: str, origin: Option
     """The same file under the same name is one dataset, however often it is uploaded. `origin` is the saved join result it was
     made from."""
     with database.transaction(owner) as conn:
-        conn.execute("INSERT INTO datasets (user_id, name, file_sha256, bytes, source, origin_result_id) VALUES (%s, %s, %s, %s, %s, %s) "
-                     "ON CONFLICT (user_id, file_sha256, name) DO NOTHING", (str(owner), clean_name(name), sha256, size, source, origin))
+        conn.execute("INSERT INTO datasets (workspace_id, name, file_sha256, bytes, source, origin_result_id) VALUES (%s, %s, %s, %s, %s, %s) "
+                     "ON CONFLICT (workspace_id, file_sha256, name) DO NOTHING", (str(owner), clean_name(name), sha256, size, source, origin))
 
 
 def put_in_place(owner, writer: local_store.UploadWriter, name: str, source: str, origin: Optional[uuid.UUID] = None) -> str:
@@ -87,10 +87,10 @@ def save(owner, data: bytes, name: str, source: str, shape: Optional[tuple[int, 
 
 
 _COLUMNS = ("d.id, d.name, d.file_sha256, d.bytes, d.source, d.created_at, "
-            "(SELECT count(*) FROM dataset_versions n WHERE n.dataset_id = d.id AND n.user_id = d.user_id), "
-            "(SELECT min(created_at) FROM dataset_versions a WHERE a.dataset_id = d.id AND a.user_id = d.user_id AND a.kind = 'agent'), "
+            "(SELECT count(*) FROM dataset_versions n WHERE n.dataset_id = d.id AND n.workspace_id = d.workspace_id), "
+            "(SELECT min(created_at) FROM dataset_versions a WHERE a.dataset_id = d.id AND a.workspace_id = d.workspace_id AND a.kind = 'agent'), "
             + versions.COLUMNS)
-_FROM = " FROM datasets d LEFT JOIN dataset_versions v ON v.id = d.current_version_id AND v.user_id = d.user_id WHERE d.user_id = %s"
+_FROM = " FROM datasets d LEFT JOIN dataset_versions v ON v.id = d.current_version_id AND v.workspace_id = d.workspace_id WHERE d.workspace_id = %s"
 
 
 def _dataset(row) -> Dataset:
@@ -137,7 +137,7 @@ def files(owner) -> list[tuple[uuid.UUID, str, str]]:
     """(id, name, SHA-256 of the file) of every dataset, and of every uploaded document: those have a record here too, which no
     list of tables shows."""
     with database.transaction(owner) as conn:
-        return conn.execute("SELECT id, name, file_sha256 FROM datasets WHERE user_id = %s ORDER BY name", (str(owner),)).fetchall()
+        return conn.execute("SELECT id, name, file_sha256 FROM datasets WHERE workspace_id = %s ORDER BY name", (str(owner),)).fetchall()
 
 
 def document_files(owner) -> list[tuple[uuid.UUID, str, str]]:
@@ -148,8 +148,8 @@ def document_files(owner) -> list[tuple[uuid.UUID, str, str]]:
 def uses_upload(owner, content_id: str) -> bool:
     """Whether a dataset or a document of this user was made from this uploaded file."""
     with database.transaction(owner) as conn:
-        return conn.execute("SELECT EXISTS (SELECT 1 FROM datasets WHERE user_id = %(u)s AND left(file_sha256, 32) = %(f)s) "
-                            "OR EXISTS (SELECT 1 FROM documents WHERE user_id = %(u)s AND left(file_sha256, 32) = %(f)s)", {"u": str(owner), "f": content_id}).fetchone()[0]
+        return conn.execute("SELECT EXISTS (SELECT 1 FROM datasets WHERE workspace_id = %(u)s AND left(file_sha256, 32) = %(f)s) "
+                            "OR EXISTS (SELECT 1 FROM documents WHERE workspace_id = %(u)s AND left(file_sha256, 32) = %(f)s)", {"u": str(owner), "f": content_id}).fetchone()[0]
 
 
 def rename(owner, dataset: Dataset, name: str) -> str:
@@ -163,7 +163,7 @@ def rename(owner, dataset: Dataset, name: str) -> str:
         new = new[:200 - len(ending[0])].rstrip() + ending[0]
     try:
         with database.transaction(owner) as conn:
-            conn.execute("UPDATE datasets SET name = %s WHERE id = %s AND user_id = %s", (new, dataset.id, str(owner)))
+            conn.execute("UPDATE datasets SET name = %s WHERE id = %s AND workspace_id = %s", (new, dataset.id, str(owner)))
     except psycopg.errors.UniqueViolation:
         raise RenameRefused("You already have this file under that name.") from None
     return new
@@ -179,7 +179,7 @@ def sweep(is_user: Callable[[str], bool]) -> int:
             continue
         with database.transaction(owner) as conn:
             uploads = {local_store.content_id(r[0]) + ".bin" for r in
-                       conn.execute("SELECT file_sha256 FROM datasets WHERE user_id = %s UNION SELECT file_sha256 FROM documents WHERE user_id = %s", (owner, owner)).fetchall()}
+                       conn.execute("SELECT file_sha256 FROM datasets WHERE workspace_id = %s UNION SELECT file_sha256 FROM documents WHERE workspace_id = %s", (owner, owner)).fetchall()}
         kept, results = versions.recorded_files(owner), saved.recorded_files(owner)
         for folder, known, ending in ((local_store.upload_dir(owner), uploads, ".bin"), (versions.folder(owner), kept, versions.ENDING),
                                       (saved.folder(owner), results, versions.ENDING)):

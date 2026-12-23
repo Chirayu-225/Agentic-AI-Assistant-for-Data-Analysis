@@ -134,7 +134,7 @@ def main():
     fine = [g for g in got if isinstance(g, uuid.UUID)]
     refused = {g for g in got if isinstance(g, str)}
     check("twelve at the same moment: five wait, the others get a plain sentence and leave no record", len(fine) == 5 and refused == {"You already have 5 documents waiting to be indexed. Try again when one of them is done."}
-          and sql("SELECT count(*) FROM documents WHERE user_id = %s AND name LIKE 'many%%'", ben) == [(5,)], got)
+          and sql("SELECT count(*) FROM documents WHERE workspace_id = %s AND name LIKE 'many%%'", ben) == [(5,)], got)
     check("another user may still add one", add(cleo, "c2.txt") and documents.cancel(cleo, [d for d in names if names[d] == "c2.txt"][0]))
     check("Asha cannot see, count or cancel Ben's job", job_queue.of_document(asha, fine[0]) is None and documents.cancel(asha, fine[0]) is False and job_queue.of_document(ben, fine[0]).status == "waiting")
     with database.transaction(asha) as conn:
@@ -169,7 +169,7 @@ def main():
     check("a finished job is kept for a day", sql("SELECT count(*) FROM jobs WHERE id = %s", job.id) == [(0,)])
 
     print("\n== a kind of job nobody has thought of yet ==")
-    data = {who: sql_id("INSERT INTO datasets (user_id, name, file_sha256, bytes, source) VALUES (%s, 'My sales.csv', %s, 1, 'upload') RETURNING id", who, "c" * 64) for who in (asha, ben)}
+    data = {who: sql_id("INSERT INTO datasets (workspace_id, name, file_sha256, bytes, source) VALUES (%s, 'My sales.csv', %s, 1, 'upload') RETURNING id", who, "c" * 64) for who in (asha, ben)}
     job_queue.KINDS["watch_figures"] = job_queue.Kind("night", 2)
     first, new = job_queue.start(asha, "watch_figures", data[asha], {"metric": uuid.uuid4(), "limit": 2.5, "above": True, "every": "day"})
     check("it needs a line in KINDS and nothing else: queued with its settings", new and job_queue.get(asha, first).state.status == "waiting")
@@ -186,7 +186,7 @@ def main():
     check("one about nothing in particular works too", job_queue.take("night").id == alone)
     del job_queue.KINDS["watch_figures"]
     with database.transaction(ben) as conn:
-        conn.execute("INSERT INTO jobs (user_id, kind, lane) VALUES (%s, 'from_the_future', 'long')", (ben,))
+        conn.execute("INSERT INTO jobs (workspace_id, kind, lane) VALUES (%s, 'from_the_future', 'long')", (ben,))
     check("a kind this worker does not know is left for one that does", job_queue.take("long") is None)
     sql("DELETE FROM jobs WHERE kind = 'from_the_future'")
 
@@ -200,7 +200,7 @@ def main():
 
     def past_the_app(value):
         with database.transaction(asha) as conn:
-            conn.execute("INSERT INTO jobs (user_id, kind, settings) VALUES (%s, 'some_work', %s::jsonb)", (asha, json.dumps(value)))
+            conn.execute("INSERT INTO jobs (workspace_id, kind, settings) VALUES (%s, 'some_work', %s::jsonb)", (asha, json.dumps(value)))
     bad = {"a file name": {"file": "My sales.csv"}, "a question": {"q": "who sold most?"}, "a text in a list": {"x": ["day", "Jane Doe"]}, "a text deep inside": {"x": {"y": [{"z": "a@example.com"}]}},
            "a text as a key": {"Jane Doe": 1}, "a text as a deep key": {"x": [{"Jane Doe": 1}]}}
     for what, value in bad.items():
@@ -245,7 +245,7 @@ def main():
     job_queue.take("long")
     check("... until there is a newer one", job_queue.get(asha, two) is None and job_queue.get(asha, third).response == b"newer")
     for n in range(7):
-        extra = sql_id("INSERT INTO datasets (user_id, name, file_sha256, bytes, source) VALUES (%s, 'x', %s, 1, 'upload') RETURNING id", cleo, f"{n}" * 64)
+        extra = sql_id("INSERT INTO datasets (workspace_id, name, file_sha256, bytes, source) VALUES (%s, 'x', %s, 1, 'upload') RETURNING id", cleo, f"{n}" * 64)
         said = tries(lambda: job_queue.start(cleo, job_queue.REPORT, extra))
     check("five long ones of a user may wait, with a plain sentence for the sixth", said == "TooMany" and str(job_queue.TooMany()) == "You already have 5 jobs waiting. Try again when one of them is done."
           and tries(lambda: add(cleo, "still.txt")) == "accepted", said)

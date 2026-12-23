@@ -113,14 +113,14 @@ def stored(db, user_id) -> bytes:
     import zlib
     out = []
     with db.connect("ast_owner") as c:
-        for question, data in c.execute("SELECT question, response FROM history WHERE user_id = %s", (user_id,)).fetchall():
+        for question, data in c.execute("SELECT question, response FROM history WHERE workspace_id = %s", (user_id,)).fetchall():
             out.append(question.encode())
             part = bytes(data)
             while part:
                 d = zlib.decompressobj(31)
                 out.append(d.decompress(part))
                 part = d.unused_data
-        out += [json.dumps(r, default=str).encode() for r in c.execute("SELECT name, pii_report, tables, error FROM documents WHERE user_id = %s", (user_id,)).fetchall()]
+        out += [json.dumps(r, default=str).encode() for r in c.execute("SELECT name, pii_report, tables, error FROM documents WHERE workspace_id = %s", (user_id,)).fetchall()]
     return b"\n".join(out)
 
 
@@ -266,7 +266,7 @@ def main():
     print("\n== never more than it was ==")
     with db.connect("ast_owner") as c:
         head = gzip.compress(json.dumps({"status": "cross_checked"}).encode(), mtime=0) + gzip.compress(json.dumps({"success": True, "answer": "x", "verification": {"status": "verified"}}).encode(), mtime=0)
-        forged = c.execute("INSERT INTO history (user_id, kind, document_id, question, response) VALUES (%s, 'document_question', %s, 'forged', %s) RETURNING id",
+        forged = c.execute("INSERT INTO history (workspace_id, kind, document_id, question, response) VALUES (%s, 'document_question', %s, 'forged', %s) RETURNING id",
                            (asha.user_id, doc, head)).fetchone()[0]
     listed_status = {i["id"]: i["status"] for i in send(asha, "/history").json()["items"]}
     check("a document answer is BETA in the list and when opened, whatever is stored", listed_status[str(forged)] == "beta"
@@ -300,7 +300,7 @@ def main():
           and send(ben, "/documents?search=report").json()["total"] == 0)
     check("Ben's history has none of her answers", send(ben, "/history?kind=documents").json()["total"] == 0)
     with database.transaction(ben.user_id) as c:
-        seen = c.execute("SELECT count(*) FROM documents WHERE user_id = %s", (asha.user_id,)).fetchone()[0]
+        seen = c.execute("SELECT count(*) FROM documents WHERE workspace_id = %s", (asha.user_id,)).fetchone()[0]
     check("the database's rules alone: a query that forgets the owner sees nothing of hers", seen == 0)
     with db.connect("ast_owner") as c:
         c.execute("ALTER TABLE documents DISABLE ROW LEVEL SECURITY")

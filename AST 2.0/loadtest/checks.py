@@ -91,7 +91,7 @@ def _jobs(site, seen, rows, killed) -> list[str]:
     saved = rows("SELECT count(*) FROM results WHERE kind = 'auto_analyze'")[0][0]
     if done != saved:
         out.append(f"{done} reports are done and {saved} are saved")
-    twice = rows("SELECT count(*) FROM (SELECT 1 FROM documents WHERE status = 'ready' GROUP BY user_id, file_sha256 HAVING count(*) > 1) x")[0][0]
+    twice = rows("SELECT count(*) FROM (SELECT 1 FROM documents WHERE status = 'ready' GROUP BY workspace_id, file_sha256 HAVING count(*) > 1) x")[0][0]
     if twice:
         out.append(f"{twice} documents are there twice")
     return out
@@ -103,7 +103,7 @@ def _markers(site, rows) -> list[str]:
     from storage import saved
     out = []
     mine = {p["user"]: p["marker"] for p in site.people}
-    kept = {table: rows(f"SELECT user_id::text, {columns} FROM {table}") for table, columns in (
+    kept = {table: rows(f"SELECT workspace_id::text, {columns} FROM {table}") for table, columns in (
         ("datasets", "name, NULL"), ("documents", "name, NULL"), ("history", "question, response"), ("results", "title, response"))}
     for table, found in kept.items():
         for user, text, response in found:

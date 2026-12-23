@@ -63,7 +63,7 @@ def _end(conn, job: Job, status: str, **answer) -> None:
 
 def _version(conn, job: Job):
     row = conn.execute("SELECT v.id FROM datasets d JOIN dataset_versions v ON v.id = d.current_version_id AND v.version_no > 1 "
-                       "WHERE d.id = %s AND d.user_id = %s", (job.dataset_id, job.owner)).fetchone()
+                       "WHERE d.id = %s AND d.workspace_id = %s", (job.dataset_id, job.owner)).fetchone()
     return row and row[0]
 
 

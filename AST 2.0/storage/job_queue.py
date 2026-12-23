@@ -128,13 +128,13 @@ def add(conn, owner, kind: str, document_id: Optional[uuid.UUID] = None, dataset
     """`here`: the caller does the job itself, now, so it does not wait for a worker."""
     owner, about = str(owner), KINDS[kind]
     values = (owner, kind, document_id, dataset_id, about.lane, about.retries, _plain(settings))
-    columns = "user_id, kind, document_id, dataset_id, lane, retries, settings"
+    columns = "workspace_id, kind, document_id, dataset_id, lane, retries, settings"
     if here:
         row = conn.execute(f"INSERT INTO jobs ({columns}, status, attempt, started_at, lease_until) VALUES (%s, %s, %s, %s, %s, %s, %s, 'running', 1, "
                            "clock_timestamp(), clock_timestamp() + make_interval(secs => %s)) RETURNING id, attempt", (*values, LEASE_S)).fetchone()
     else:
         _lock(conn, owner)
-        if conn.execute("SELECT count(*) FROM jobs WHERE user_id = %s AND lane = %s AND status = 'waiting'", (owner, about.lane)).fetchone()[0] >= MAX_WAITING:
+        if conn.execute("SELECT count(*) FROM jobs WHERE workspace_id = %s AND lane = %s AND status = 'waiting'", (owner, about.lane)).fetchone()[0] >= MAX_WAITING:
             raise TooMany(about.too_many)
         row = conn.execute(f"INSERT INTO jobs ({columns}) VALUES (%s, %s, %s, %s, %s, %s, %s) RETURNING id, attempt", values).fetchone()
     return Job(row[0], owner, kind, document_id, row[1], dataset_id, settings or {})
@@ -146,9 +146,9 @@ def start(owner, kind: str, dataset_id: Optional[uuid.UUID] = None, settings: Op
     with database.transaction(owner) as conn:
         _lock(conn, owner)
         # One whose worker is gone and that is not started again: over, although no worker has looked after it yet.
-        conn.execute("UPDATE jobs SET status = 'interrupted', ended_at = clock_timestamp(), lease_until = NULL WHERE user_id = %s AND kind = %s "
+        conn.execute("UPDATE jobs SET status = 'interrupted', ended_at = clock_timestamp(), lease_until = NULL WHERE workspace_id = %s AND kind = %s "
                      "AND status = 'running' AND lease_until < clock_timestamp() AND crashes >= retries AND document_id IS NULL", (owner, kind))
-        row = conn.execute("SELECT id FROM jobs WHERE user_id = %s AND kind = %s AND dataset_id IS NOT DISTINCT FROM %s AND settings = %s::jsonb "
+        row = conn.execute("SELECT id FROM jobs WHERE workspace_id = %s AND kind = %s AND dataset_id IS NOT DISTINCT FROM %s AND settings = %s::jsonb "
                            "AND status IN ('waiting', 'running')", (owner, kind, dataset_id, _plain(settings))).fetchone()
         if row:
             return row[0], False
@@ -158,7 +158,7 @@ def start(owner, kind: str, dataset_id: Optional[uuid.UUID] = None, settings: Op
 
 
 def is_open(conn, owner, document_id: uuid.UUID) -> bool:
-    return conn.execute("SELECT EXISTS (SELECT 1 FROM jobs WHERE document_id = %s AND user_id = %s AND kind = %s AND status IN ('waiting', 'running'))",
+    return conn.execute("SELECT EXISTS (SELECT 1 FROM jobs WHERE document_id = %s AND workspace_id = %s AND kind = %s AND status IN ('waiting', 'running'))",
                         (document_id, str(owner), INDEX)).fetchone()[0]
 
 
@@ -176,7 +176,7 @@ def take(lane: str = SHORT) -> Optional[Job]:
     return Job(row[0], str(row[1]), *row[2:]) if row else None
 
 
-_OURS = " WHERE id = %s AND user_id = %s AND attempt = %s AND status = 'running'"
+_OURS = " WHERE id = %s AND workspace_id = %s AND attempt = %s AND status = 'running'"
 
 
 def renew(job: Job, stage: Optional[str] = None, done: Optional[int] = None, total: Optional[int] = None) -> bool:
@@ -204,7 +204,7 @@ def end(conn, job: Job, status: str, response: Optional[bytes] = None, result_id
                     (status, job.id, job.owner, job.attempt)).rowcount != 1:
         return False
     if response is not None or result_id is not None:
-        conn.execute("INSERT INTO job_results (job_id, user_id, response, result_id) VALUES (%s, %s, %s, %s)", (job.id, job.owner, response, result_id))
+        conn.execute("INSERT INTO job_results (job_id, workspace_id, response, result_id) VALUES (%s, %s, %s, %s)", (job.id, job.owner, response, result_id))
     return True
 
 
@@ -213,13 +213,13 @@ def end(conn, job: Job, status: str, response: Optional[bytes] = None, result_id
 def cancel(conn, owner, document_id: uuid.UUID) -> bool:
     """The job of a document; the caller changes the document's record with it."""
     return conn.execute("UPDATE jobs SET status = 'cancelled', ended_at = clock_timestamp(), lease_until = NULL "
-                        "WHERE document_id = %s AND user_id = %s AND status IN ('waiting', 'running')", (document_id, str(owner))).rowcount == 1
+                        "WHERE document_id = %s AND workspace_id = %s AND status IN ('waiting', 'running')", (document_id, str(owner))).rowcount == 1
 
 
 def cancel_job(owner, job_id) -> bool:
     """False when it is over, or is saving its result just now."""
     with database.transaction(owner) as conn:
-        return conn.execute("UPDATE jobs SET status = 'cancelled', ended_at = clock_timestamp(), lease_until = NULL WHERE id = %s AND user_id = %s "
+        return conn.execute("UPDATE jobs SET status = 'cancelled', ended_at = clock_timestamp(), lease_until = NULL WHERE id = %s AND workspace_id = %s "
                             "AND document_id IS NULL AND status IN ('waiting', 'running') AND stage IS DISTINCT FROM %s", (job_id, str(owner), FINISHING)).rowcount == 1
 
 
@@ -234,7 +234,7 @@ def of_document(owner, document_id: uuid.UUID) -> Optional[State]:
     """The latest job of this document. One whose worker is gone is shown as waiting: that is what becomes of it."""
     with database.transaction(owner) as conn:
         row = conn.execute("SELECT j.id, CASE WHEN j.status = 'running' AND j.lease_until < clock_timestamp() THEN 'waiting' ELSE j.status END, "
-                           f"j.stage, j.stage_done, j.stage_total, {_SECONDS} FROM jobs j WHERE j.document_id = %s AND j.user_id = %s AND j.kind = %s "
+                           f"j.stage, j.stage_done, j.stage_total, {_SECONDS} FROM jobs j WHERE j.document_id = %s AND j.workspace_id = %s AND j.kind = %s "
                            "ORDER BY j.created_at DESC, j.id LIMIT 1", (document_id, str(owner), INDEX)).fetchone()
         if row is None:
             return None
@@ -246,7 +246,7 @@ def of_document(owner, document_id: uuid.UUID) -> Optional[State]:
 _FOUND = ("SELECT j.id, j.kind, j.dataset_id, CASE WHEN j.status = 'running' AND j.lease_until < clock_timestamp() "
           "THEN CASE WHEN j.crashes < j.retries THEN 'waiting' ELSE 'interrupted' END ELSE j.status END, "
           f"j.stage, j.stage_done, j.stage_total, {_SECONDS}, j.ended_at, a.response, a.result_id "
-          "FROM jobs j LEFT JOIN job_results a ON a.job_id = j.id AND a.user_id = j.user_id WHERE j.user_id = %s AND j.document_id IS NULL")
+          "FROM jobs j LEFT JOIN job_results a ON a.job_id = j.id AND a.workspace_id = j.workspace_id WHERE j.workspace_id = %s AND j.document_id IS NULL")
 
 
 def _found(conn, row) -> Found:

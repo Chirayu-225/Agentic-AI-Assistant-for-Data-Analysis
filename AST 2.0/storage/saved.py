@@ -94,7 +94,7 @@ def save_answer(owner, kind: str, source: Source, question: str, body: str) -> u
         raise ValueError(kind)
     data = _pack(marks(kind, json.loads(body)), body)
     with database.transaction(owner) as conn:
-        return conn.execute("INSERT INTO history (user_id, kind, dataset_id, version_id, question, response) VALUES (%s, %s, %s, %s, %s, %s) RETURNING id",
+        return conn.execute("INSERT INTO history (workspace_id, kind, dataset_id, version_id, question, response) VALUES (%s, %s, %s, %s, %s, %s) RETURNING id",
                             (str(owner), kind, source.dataset_id, source.version_id, question, data)).fetchone()[0]
 
 
@@ -104,7 +104,7 @@ def save_document_answer(owner, kind: str, document_id: uuid.UUID, indexed_at: O
         raise ValueError(kind)
     head = marks(kind, {}) | {"indexedAt": indexed_at.isoformat() if indexed_at else None}
     with database.transaction(owner) as conn:
-        return conn.execute("INSERT INTO history (user_id, kind, document_id, question, response) VALUES (%s, %s, %s, %s, %s) RETURNING id",
+        return conn.execute("INSERT INTO history (workspace_id, kind, document_id, question, response) VALUES (%s, %s, %s, %s, %s) RETURNING id",
                             (str(owner), kind, document_id, question, _pack(head, body))).fetchone()[0]
 
 
@@ -119,10 +119,10 @@ def save_result(owner, result_id: uuid.UUID, kind: str, title: str, body: str, s
         path = f"users/{uuid.UUID(str(owner))}/results/{result_id}{versions.ENDING}"
     try:
         with database.transaction(owner) as conn:
-            conn.execute("INSERT INTO results (id, user_id, kind, title, response, file_path) VALUES (%s, %s, %s, %s, %s, %s)",
+            conn.execute("INSERT INTO results (id, workspace_id, kind, title, response, file_path) VALUES (%s, %s, %s, %s, %s, %s)",
                          (result_id, str(owner), kind, title[:300], _pack(head, body), path))
             for s in {s.dataset_id: s for s in sources}.values():
-                conn.execute("INSERT INTO result_sources (result_id, dataset_id, version_id, user_id) VALUES (%s, %s, %s, %s)",
+                conn.execute("INSERT INTO result_sources (result_id, dataset_id, version_id, workspace_id) VALUES (%s, %s, %s, %s)",
                              (result_id, s.dataset_id, s.version_id, str(owner)))
             also(conn)
     except psycopg.errors.ForeignKeyViolation:          # one of its datasets was deleted meanwhile: so is what was made from it
@@ -137,18 +137,18 @@ def change_report(owner, report_id: str, source: Source, change: Callable[[dict,
     belong in the report."""
     wanted = _uuid(report_id)
     with database.transaction(owner) as conn:
-        row = wanted and conn.execute("SELECT response, redo_counts FROM results WHERE id = %s AND user_id = %s AND kind = %s FOR UPDATE", (wanted, str(owner), REPORT)).fetchone()
+        row = wanted and conn.execute("SELECT response, redo_counts FROM results WHERE id = %s AND workspace_id = %s AND kind = %s FOR UPDATE", (wanted, str(owner), REPORT)).fetchone()
         if not row:
             return False
         made_from = conn.execute("SELECT s.dataset_id, coalesce(v.version_no, 1) FROM result_sources s LEFT JOIN dataset_versions v ON v.id = s.version_id "
-                                 "WHERE s.result_id = %s AND s.user_id = %s", (wanted, str(owner))).fetchall()
+                                 "WHERE s.result_id = %s AND s.workspace_id = %s", (wanted, str(owner))).fetchall()
         if made_from != [(source.dataset_id, source.version_no)]:
             return False
         body, redos = _body(row[0]), dict(row[1])
         text = change(body, redos)
         if text is None:
             return False
-        conn.execute("UPDATE results SET response = %s, redo_counts = %s WHERE id = %s AND user_id = %s",
+        conn.execute("UPDATE results SET response = %s, redo_counts = %s WHERE id = %s AND workspace_id = %s",
                      (_pack(marks(REPORT, json.loads(text)), text), json.dumps(redos), wanted, str(owner)))
         return True
 
@@ -156,7 +156,7 @@ def change_report(owner, report_id: str, source: Source, change: Callable[[dict,
 def remove_from_report(conn, owner, body: dict, question: str) -> None:
     """A deleted follow-up is also taken out of the report it was added to. In the caller's transaction."""
     wanted = _uuid(body.get("reportId"))
-    row = wanted and conn.execute("SELECT response FROM results WHERE id = %s AND user_id = %s AND kind = %s FOR UPDATE", (wanted, str(owner), REPORT)).fetchone()
+    row = wanted and conn.execute("SELECT response FROM results WHERE id = %s AND workspace_id = %s AND kind = %s FOR UPDATE", (wanted, str(owner), REPORT)).fetchone()
     if not row:
         return
     report = _body(row[0])
@@ -164,7 +164,7 @@ def remove_from_report(conn, owner, body: dict, question: str) -> None:
     at = next((i for i, p in enumerate(pairs) if p.get("answer") == body.get("answer") and str(p.get("question"))[:4000] == question), None)
     if at is not None:
         text = json.dumps({**report, "followUps": pairs[:at] + pairs[at + 1:]}, ensure_ascii=False)
-        conn.execute("UPDATE results SET response = %s WHERE id = %s AND user_id = %s", (_pack(marks(REPORT, json.loads(text)), text), wanted, str(owner)))
+        conn.execute("UPDATE results SET response = %s WHERE id = %s AND workspace_id = %s", (_pack(marks(REPORT, json.loads(text)), text), wanted, str(owner)))
 
 
 # ── reading ──────────────────────────────────────────────────────────────────
@@ -228,15 +228,15 @@ class Saved:
 # A version_id of NULL means the original file, before it was recorded as version 1. The same holds for a dataset without a
 # current version.
 _USED = """(SELECT coalesce(json_agg(json_build_array(d.id, d.name, d.file_sha256, coalesce(v.version_no, 1), coalesce(c.version_no, 1)) ORDER BY d.name), '[]')
-           FROM {source} JOIN datasets d ON d.id = s.dataset_id AND d.user_id = s.user_id
-           LEFT JOIN dataset_versions v ON v.id = s.version_id AND v.user_id = s.user_id
-           LEFT JOIN dataset_versions c ON c.id = d.current_version_id AND c.user_id = s.user_id
-           WHERE s.user_id = %(me)s {match})"""
+           FROM {source} JOIN datasets d ON d.id = s.dataset_id AND d.workspace_id = s.workspace_id
+           LEFT JOIN dataset_versions v ON v.id = s.version_id AND v.workspace_id = s.workspace_id
+           LEFT JOIN dataset_versions c ON c.id = d.current_version_id AND c.workspace_id = s.workspace_id
+           WHERE s.workspace_id = %(me)s {match})"""
 _HISTORY = ("SELECT s.id, 'history' AS place, s.kind, s.question AS title, s.created_at, substring(s.response FROM 1 FOR " + str(_HEAD_BYTES) + ") AS head, "
             + _USED.format(source="(SELECT s.*) s", match="") + " AS used, (SELECT json_build_array(d.id, d.name, d.file_sha256, d.indexed_at, d.status) "
-            "FROM documents d WHERE d.id = s.document_id AND d.user_id = s.user_id) AS doc FROM history s WHERE s.user_id = %(me)s")
+            "FROM documents d WHERE d.id = s.document_id AND d.workspace_id = s.workspace_id) AS doc FROM history s WHERE s.workspace_id = %(me)s")
 _RESULTS = ("SELECT r.id, 'results' AS place, r.kind, r.title, r.created_at, substring(r.response FROM 1 FOR " + str(_HEAD_BYTES) + ") AS head, "
-            + _USED.format(source="result_sources s", match="AND s.result_id = r.id") + " AS used, NULL::json AS doc FROM results r WHERE r.user_id = %(me)s")
+            + _USED.format(source="result_sources s", match="AND s.result_id = r.id") + " AS used, NULL::json AS doc FROM results r WHERE r.workspace_id = %(me)s")
 
 
 def _uuid(text) -> Optional[uuid.UUID]:
@@ -286,7 +286,7 @@ def _open(owner, item_id: str, rows_of: str, extra: str, table: str) -> Optional
         row = conn.execute(f"SELECT * FROM ({rows_of}) x WHERE x.id = %(id)s", {"me": str(owner), "id": wanted}).fetchone()
         if row is None:
             return None
-        data, *rest = conn.execute(f"SELECT response{extra} FROM {table} WHERE id = %s AND user_id = %s", (wanted, str(owner))).fetchone()
+        data, *rest = conn.execute(f"SELECT response{extra} FROM {table} WHERE id = %s AND workspace_id = %s", (wanted, str(owner))).fetchone()
     body = _body(data)
     return Saved(*row[:5], marks=marks(row[2], body), used=_used(row[6]), body=body,
                  redos=rest[0] if rest else {}, has_file=bool(rest and rest[1]), document=_document(row[7], _head(data)[0]))
@@ -323,7 +323,7 @@ def load_table(owner, result_id: str) -> Optional[pd.DataFrame]:
     if wanted is None:
         return None
     with database.transaction(owner) as conn:
-        row = conn.execute(f"SELECT substring(response FROM 1 FOR {_HEAD_BYTES}), file_path FROM results WHERE id = %s AND user_id = %s AND kind = %s",
+        row = conn.execute(f"SELECT substring(response FROM 1 FOR {_HEAD_BYTES}), file_path FROM results WHERE id = %s AND workspace_id = %s AND kind = %s",
                            (wanted, str(owner), JOIN)).fetchone()
     if row is None or row[1] is None:
         return None
@@ -335,5 +335,5 @@ def load_table(owner, result_id: str) -> Optional[pd.DataFrame]:
 
 def recorded_files(owner) -> set[str]:
     with database.transaction(owner) as conn:
-        rows = conn.execute("SELECT file_path FROM results WHERE user_id = %s AND file_path IS NOT NULL", (str(owner),)).fetchall()
+        rows = conn.execute("SELECT file_path FROM results WHERE workspace_id = %s AND file_path IS NOT NULL", (str(owner),)).fetchall()
     return {r[0].rsplit("/", 1)[-1] for r in rows}

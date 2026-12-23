@@ -419,7 +419,7 @@ def main():
 
 def rows_url(rows, user, ending="sales.csv") -> str:
     """The address of the file with this name."""
-    return "local://" + rows("SELECT file_sha256 FROM datasets WHERE user_id = %s AND name = %s", user["who"][0], f"{user['mark']} {ending}")[0][0][:32]
+    return "local://" + rows("SELECT file_sha256 FROM datasets WHERE workspace_id = %s AND name = %s", user["who"][0], f"{user['mark']} {ending}")[0][0][:32]
 
 
 if __name__ == "__main__":

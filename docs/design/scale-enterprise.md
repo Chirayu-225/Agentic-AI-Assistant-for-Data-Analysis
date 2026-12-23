@@ -301,7 +301,7 @@ Each step is one commit and leaves the app working. Every step also runs the ful
 | **S5** (built) | Auto-Analyze and the cleaning agent as jobs | Same results as today; closed page; a crash spends no call twice; limits count for the right person | M, 600 |
 | **S6** (built) | Several backends: start command, start-up that leaves others' work alone | The restart, isolation and deletion tests again with 2 backends and a worker; clean in A, ask in B: the new version is used | M, 400 |
 | **S7** (built) | Locust load test with the fake model | The rules of 3.6; a try to reach a real address fails | M, 500 |
-| **A1** | Tables for workspaces, renamed columns, personal workspaces | Migration on a copy of a filled test database: every row, file and hash is the same afterwards | L, 900 |
+| **A1** (built) | Tables for workspaces, renamed columns, personal workspaces | Migration on a copy of a filled test database: every row, file and hash is the same afterwards | L, 900 |
 | **A2** | Person and workspace apart in the code; roles in the row rules | Every route for owner, editor, viewer, former member and stranger; the row rules with the app's checks switched off | L, 1,200 |
 | **A3** | Pages: switch, members, invitations | Wrong, unverified and expired invitation; two tabs with two workspaces; last owner | M, 800 |
 | **A4** | Deleting with workspaces | Every row of 4.4; stop at each point; the audit chain; other teams unchanged | L, 900 |

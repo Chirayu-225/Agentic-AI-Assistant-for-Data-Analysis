@@ -44,13 +44,16 @@ def go(site: Site, seconds: float, flood: bool = False) -> dict:
         about = json.load(f)
     seen, end, threads = person.Seen(), time.monotonic() + seconds, []
 
+    def refused():
+        return any(step == "ask" and how == "too many requests" for step, how, _ in seen.as_dict()["answers"])
+
     def live(who, busy):
         me = person.Person(requests.Session(), about, who, seen, sleep=lambda s: time.sleep(min(s, 0.5)))
         me.arrive()
         if not busy:
             me.index(), me.ask()
             me.seen.jobs[me.send("start report", "POST", "/auto-analyze/start", me.file)["jobId"]] = "report"      # and the page is closed
-        while time.monotonic() < end:
+        while time.monotonic() < end or (busy and not refused() and time.monotonic() < end + 38):     # a busy computer needs longer for 21 questions
             me.ask() if busy else me.something()
             time.sleep(0 if busy else 0.3)
     people = about["people"]
@@ -102,14 +105,14 @@ def main():
             check("two AI calls more for one person than for everybody", sees("the calls of everybody are") and sees("AI calls were counted"))
             conn.execute("UPDATE usage_daily SET calls = 101 WHERE user_id = %s", (somebody,))
             check("a person over the limit", sees("over the limit of 100"))
-            conn.execute("UPDATE datasets SET name = %s WHERE id = (SELECT id FROM datasets WHERE user_id = %s LIMIT 1)", (f"{other} x.csv", somebody))
+            conn.execute("UPDATE datasets SET name = %s WHERE id = (SELECT id FROM datasets WHERE workspace_id = %s LIMIT 1)", (f"{other} x.csv", somebody))
             check("a row with the marker of somebody else", sees("a row in datasets of MARK000X has ['MARK001X']"))
             job, report = conn.execute("SELECT id, kind = 'auto_analyze' FROM jobs WHERE status = 'done' LIMIT 1").fetchone()
             site.log.append(f"[worker] job {job} done (0.1 s)\n")
             check("a job that ended twice", sees("ended 2 times"))
             from storage import saved
-            failed, of = conn.execute("SELECT id, user_id FROM jobs WHERE status = 'done' AND kind = 'index_document' LIMIT 1").fetchone()
-            why = lambda error: conn.execute("INSERT INTO job_results (job_id, user_id, response) VALUES (%s, %s, %s) ON CONFLICT (job_id) DO UPDATE SET response = EXCLUDED.response",
+            failed, of = conn.execute("SELECT id, workspace_id FROM jobs WHERE status = 'done' AND kind = 'index_document' LIMIT 1").fetchone()
+            why = lambda error: conn.execute("INSERT INTO job_results (job_id, workspace_id, response) VALUES (%s, %s, %s) ON CONFLICT (job_id) DO UPDATE SET response = EXCLUDED.response",
                                              (failed, of, saved.pack({}, json.dumps({"error": error}))))
             conn.execute("UPDATE jobs SET status = 'failed' WHERE id = %s", (failed,))
             why("The daily AI usage limit is reached.")

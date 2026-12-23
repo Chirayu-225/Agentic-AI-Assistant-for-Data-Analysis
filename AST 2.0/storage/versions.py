@@ -200,7 +200,7 @@ def record_original(owner, dataset_id, rows: Optional[int] = None, columns: Opti
 def _first_and_current(conn, owner, dataset_id, rows=None, columns=None) -> tuple[uuid.UUID, uuid.UUID]:
     """The ids of version 1, made now if need be, and of the current one. Holds the dataset for this transaction, so two
     changes at once take turns."""
-    row = conn.execute("SELECT current_version_id, file_sha256 FROM datasets WHERE id = %s AND user_id = %s FOR UPDATE", (dataset_id, str(owner))).fetchone()
+    row = conn.execute("SELECT current_version_id, file_sha256 FROM datasets WHERE id = %s AND workspace_id = %s FOR UPDATE", (dataset_id, str(owner))).fetchone()
     if row is None:
         raise Gone("This dataset is not there any more, so nothing was changed.")
     now, file_sha = row
@@ -208,19 +208,19 @@ def _first_and_current(conn, owner, dataset_id, rows=None, columns=None) -> tupl
         now = uuid.uuid4()
         path = f"users/{uuid.UUID(str(owner))}/uploads/{local_store.content_id(file_sha)}.bin"
         _insert(conn, owner, dataset_id, now, 1, None, ORIGINAL, file_sha, rows, columns, path)
-    first = conn.execute("SELECT id FROM dataset_versions WHERE dataset_id = %s AND user_id = %s AND version_no = 1", (dataset_id, str(owner))).fetchone()[0]
+    first = conn.execute("SELECT id FROM dataset_versions WHERE dataset_id = %s AND workspace_id = %s AND version_no = 1", (dataset_id, str(owner))).fetchone()[0]
     return first, now
 
 
 def _insert(conn, owner, dataset_id, version_id, number, parent, kind, sha, rows, columns, path) -> None:
-    conn.execute("INSERT INTO dataset_versions (id, dataset_id, user_id, version_no, parent_version_id, kind, content_sha256, row_count, col_count, file_path) "
+    conn.execute("INSERT INTO dataset_versions (id, dataset_id, workspace_id, version_no, parent_version_id, kind, content_sha256, row_count, col_count, file_path) "
                  "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
                  (version_id, dataset_id, str(owner), number, parent, kind, sha, rows, columns, path))
     _make_current(conn, owner, dataset_id, version_id)
 
 
 def _make_current(conn, owner, dataset_id, version_id) -> None:
-    conn.execute("UPDATE datasets SET current_version_id = %s WHERE id = %s AND user_id = %s", (version_id, dataset_id, str(owner)))
+    conn.execute("UPDATE datasets SET current_version_id = %s WHERE id = %s AND workspace_id = %s", (version_id, dataset_id, str(owner)))
 
 
 def add(owner, dataset_id, df: pd.DataFrame, kind: str, from_original: bool = False, also: Callable = lambda conn: None) -> uuid.UUID:
@@ -234,10 +234,10 @@ def add(owner, dataset_id, df: pd.DataFrame, kind: str, from_original: bool = Fa
         with database.transaction(owner) as conn:
             first, now = _first_and_current(conn, owner, dataset_id)
             parent = first if from_original else now
-            known = conn.execute("SELECT id FROM dataset_versions WHERE dataset_id = %s AND user_id = %s AND content_sha256 = %s AND kind = %s "
+            known = conn.execute("SELECT id FROM dataset_versions WHERE dataset_id = %s AND workspace_id = %s AND content_sha256 = %s AND kind = %s "
                                  "AND (parent_version_id = %s OR id = %s)", (dataset_id, str(owner), sha, kind, parent, now)).fetchone()
             if known is None:
-                number = conn.execute("SELECT max(version_no) + 1 FROM dataset_versions WHERE dataset_id = %s AND user_id = %s", (dataset_id, str(owner))).fetchone()[0]
+                number = conn.execute("SELECT max(version_no) + 1 FROM dataset_versions WHERE dataset_id = %s AND workspace_id = %s", (dataset_id, str(owner))).fetchone()[0]
                 _insert(conn, owner, dataset_id, version_id, number, parent, kind, sha, len(df), len(df.columns), path)
             else:
                 _repair(owner, known[0], version_id, sha)
@@ -269,19 +269,19 @@ def _repair(owner, known: uuid.UUID, same: uuid.UUID, sha: str) -> None:
 def current(owner, dataset_id) -> Optional[Version]:
     with database.transaction(owner) as conn:
         row = conn.execute(f"SELECT {COLUMNS} FROM dataset_versions v JOIN datasets d ON d.current_version_id = v.id "
-                           "WHERE d.id = %s AND d.user_id = %s AND v.user_id = %s", (dataset_id, str(owner), str(owner))).fetchone()
+                           "WHERE d.id = %s AND d.workspace_id = %s AND v.workspace_id = %s", (dataset_id, str(owner), str(owner))).fetchone()
     return Version(*row) if row else None
 
 
 def history(owner, dataset_id) -> list[Version]:
     """Every version, the first one first."""
     with database.transaction(owner) as conn:
-        rows = conn.execute(f"SELECT {COLUMNS} FROM dataset_versions v WHERE v.dataset_id = %s AND v.user_id = %s ORDER BY v.version_no",
+        rows = conn.execute(f"SELECT {COLUMNS} FROM dataset_versions v WHERE v.dataset_id = %s AND v.workspace_id = %s ORDER BY v.version_no",
                             (dataset_id, str(owner))).fetchall()
     return [Version(*r) for r in rows]
 
 
 def recorded_files(owner) -> set[str]:
     with database.transaction(owner) as conn:
-        rows = conn.execute("SELECT file_path FROM dataset_versions WHERE user_id = %s", (str(owner),)).fetchall()
+        rows = conn.execute("SELECT file_path FROM dataset_versions WHERE workspace_id = %s", (str(owner),)).fetchall()
     return {r[0].rsplit("/", 1)[-1] for r in rows}

@@ -133,6 +133,13 @@ Short sections for the project report, one for each feature. "Tested" means an a
 **Mistakes found on the way.** There were two in the app. On the first calls of a new day, a person could be told that the AI calls of all users were used up, although they were not. It happened when two processes made the first call at the same moment. No limit was ever passed. And the backends closed a connection after five quiet seconds. With 40 people, two requests were sent at the very moment their connection was closed, and got no answer. It now stays open for 75 seconds. Both are corrected and have a test of their own.
 **Limits.** The numbers are for one computer that also plays the people. The AI and the embedding model are stand-ins, so real answers take as long as the provider needs.
 
+## Workspaces in the database
+
+**What it does.** Nothing a user can see yet. It prepares the database so that several people can share data later.
+**How it works.** Every dataset, document, answer and result used to belong to a user. Now it belongs to a workspace, and a second column says who added it. Everybody gets a personal workspace with the same id as their account. So no row and no file has to move.
+**How it was tested.** `test_workspaces_migration.py` fills a throwaway database and folder with the older version, notes every row, file and hash, runs the migration and compares: all are the same. The audit chain still verifies.
+**Limits.** The migration cannot be undone. A copy of the database and the data folder is the only way back.
+
 ## Clean-up of old data
 
 **What it does.** A command lists data left from before accounts and removes it only when asked.
