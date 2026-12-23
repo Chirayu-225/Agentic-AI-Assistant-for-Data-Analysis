@@ -39,7 +39,7 @@ def wants_chart(question: str) -> bool:
 
 
 def build_plan_prompt(schema_text: str, question: str, error: str | None = None,
-                      previous: str | None = None) -> str:
+                      previous: str | None = None, metrics: str = "") -> str:
     repair = ""
     if error:
         repair = (
@@ -52,7 +52,7 @@ def build_plan_prompt(schema_text: str, question: str, error: str | None = None,
 
 Table columns and value spellings (use ONLY these column names, exactly):
 {schema_text}
-
+{metrics}
 Question:
 {question}
 {repair}
@@ -106,24 +106,28 @@ def _unsupported(raw: str) -> bool:
 
 
 def answer_with_plan(df: pd.DataFrame, question: str, schema_text: str,
-                     llm: Callable, session_id: str = "", mask: Optional[QuestionMask] = None) -> PlanAttempt:
-    """`question` stays here; the model gets the masked one."""
+                     llm: Callable, session_id: str = "", mask: Optional[QuestionMask] = None, metrics=None) -> PlanAttempt:
+    """`question` stays here; the model gets the masked one. `metrics`: saved metrics that the question names (metrics/in_questions.py)."""
     mask = mask or QuestionMask(question, {"": df})
     fill = masked_question.plan_filler(mask, df)
+    known = metrics.prompt() if metrics else ""
+    if known:                                       # the filters of a metric hold real values, so they come after the names are put back
+        put_back = fill
+        fill = lambda plan: metrics.fill(put_back(plan))
     if not plan_path_enabled():
         return PlanAttempt(None, 0, "plan route disabled")
     if wants_chart(question):
         return PlanAttempt(None, 0, "chart request")
 
-    kinds = gate.QUESTION, *sending.table_kinds()
-    raw = llm(gate.says(build_plan_prompt(schema_text, mask.question), *kinds), temperature=0.0, session_id=session_id)
+    kinds = gate.QUESTION, *sending.table_kinds(), *([gate.METRICS] if known else [])
+    raw = llm(gate.says(build_plan_prompt(schema_text, mask.question, metrics=known), *kinds), temperature=0.0, session_id=session_id)
     calls, retried = 1, False
     if _unsupported(raw):
         return PlanAttempt(None, calls, "model reported the question is outside the plan language")
     try:
         plan = qp.parse_plan(raw, df, fill)
     except qp.PlanError as first_error:
-        raw2 = llm(gate.says(build_plan_prompt(schema_text, mask.question, error=for_the_ai(mask.hide(first_error), raw, [df]), previous=raw), *kinds),
+        raw2 = llm(gate.says(build_plan_prompt(schema_text, mask.question, error=for_the_ai(mask.hide(first_error), raw, [df]), previous=raw, metrics=known), *kinds),
                    temperature=0.0, session_id=session_id)
         calls, retried = 2, True
         if _unsupported(raw2):
@@ -134,9 +138,10 @@ def answer_with_plan(df: pd.DataFrame, question: str, schema_text: str,
         except qp.PlanError as second_error:
             return PlanAttempt(None, calls, f"invalid plan after repair: {second_error}", True)
 
-    if answer_guard.plan_is_substitute(plan, question, qp.DEFAULT_LIMIT):
-        return PlanAttempt(None, calls, "the plan did not answer the question", retried, unmappable=True)
-    plan = answer_guard.honest_plan(plan, question, df)
+    if not (known and metrics.used):                # the name and the calculation of a saved metric are a person's own
+        if answer_guard.plan_is_substitute(plan, question, qp.DEFAULT_LIMIT):
+            return PlanAttempt(None, calls, "the plan did not answer the question", retried, unmappable=True)
+        plan = answer_guard.honest_plan(plan, question, df)
 
     try:
         result = qp.execute_plan(plan, df)

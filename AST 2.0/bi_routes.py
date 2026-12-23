@@ -10,8 +10,12 @@ from typing import Annotated, Literal, Optional
 
 from pydantic import BaseModel, Field
 
+from agents import metric_specialist
 from audit import audit_log
 from erasure import goes_with
+from jobs import dataset as dataset_work
+from jobs import privacy
+from llm.resilience import UserFacingError
 from metrics import catalogue, definition, periods, source, values
 from monitoring import arrivals
 from storage import datasets, feeds, metric_rows
@@ -20,7 +24,7 @@ NO_SUCH_FEED = {"success": False, "error": "This regular table is not available.
 NO_SUCH_METRIC = {"success": False, "error": "This metric is not available. Reload the page to see your list."}
 NO_SUCH_FILE = {"success": False, "error": "This dataset is not available. Reload the page to see your list."}
 IN_PATH = "feeds|metrics"                       # the first parts of these addresses, for the log, which leaves the ids out
-SAID = (feeds.Refused, arrivals.Refused, catalogue.Refused, source.NotReadable, definition.Unusable)        # their text is written for the user
+SAID = (UserFacingError, metric_specialist.Refused, feeds.Refused, arrivals.Refused, catalogue.Refused, source.NotReadable, definition.Unusable)        # their text is written for the user
 
 Id = Annotated[str, Field(max_length=64)]
 
@@ -52,6 +56,15 @@ class Previewed(BaseModel):
     feedId: Id
     definition: dict
     period: Literal["day", "week", "month"] = "week"
+
+
+class MetricWords(BaseModel):
+    feedId: Id
+    text: Annotated[str, Field(max_length=metric_specialist.MOST_TEXT)]
+
+
+class FeedRef(BaseModel):
+    feedId: Id
 
 
 class NewMetric(BaseModel):
@@ -99,6 +112,11 @@ def _series(s: catalogue.Series, period: str) -> dict:
 def _last(s: Optional[catalogue.Series], period: str) -> Optional[dict]:
     """For a list: the last two periods. None: nothing was computed for this file yet."""
     return s and _series(catalogue.Series(s.values[-2:], s.complete_to, s.without_date, s.open_rows, s.problem), period)
+
+
+def _written(w: metric_specialist.Written) -> dict:
+    note = " ".join(f"No row has “{value}” in {column}: check the spelling." for column, value in w.unknown[:3])
+    return {"name": w.name, "definition": w.definition.to_dict(), "sentence": definition.sentence(w.definition), "note": note}
 
 
 def add(app, tools: SimpleNamespace) -> None:
@@ -235,6 +253,32 @@ def add(app, tools: SimpleNamespace) -> None:
             said, values_now = catalogue.preview(space, found, req.definition, req.period)
             return {"success": True, "sentence": said, "last": _last(values_now, req.period)}
         return answer(work)
+
+    def with_ai(space, feed_id: str, work) -> dict:
+        """A step about the current file of a regular table that may ask the AI, under the privacy rules for that file."""
+        limit("medium", space.person)
+
+        def asked():
+            found = feeds.get(space, feed_id)
+            if found is None:
+                return NO_SUCH_FEED
+            d, _ = catalogue.current(space, found)
+            about(d)
+            with privacy.about(space, [dataset_work.Open(space, d.url, d.name, d)]):
+                return {"success": True, **work(found)}
+        return answer(asked)
+
+    @app.post("/metrics/from-words")
+    def metric_from_words(req: MetricWords, space: Changes):
+        """Words to a definition, for the form. Nothing is saved."""
+        return with_ai(space, req.feedId, lambda feed: {"written": _written(metric_specialist.from_words(space, feed, req.text))})
+
+    @app.post("/metrics/suggestions")
+    def suggest_metrics(req: FeedRef, space: Changes):
+        def work(feed):
+            taken = [m.name for m in metric_rows.list_all(space, feed.id)]
+            return {"suggestions": [_written(w) for w in metric_specialist.suggest(space, feed, taken)]}
+        return with_ai(space, req.feedId, work)
 
     @app.post("/metrics")
     def make_metric(req: NewMetric, space: Changes):

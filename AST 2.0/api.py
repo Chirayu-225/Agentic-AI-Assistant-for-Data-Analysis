@@ -71,6 +71,7 @@ from analysis.auto_analyze_service import run_auto_analyze, answer_followup, red
 from analysis.multi_table_service import run_multi_table_query
 from analysis.join_export import export_result
 import bi_routes
+from metrics import in_questions
 from storage import added_by
 from storage import versions
 from storage import working_table
@@ -1175,8 +1176,10 @@ def analyze(req: AnalyzeRequest, space: Changes):
         if err is not None:
             return {**err, "resultType": "error", "resultData": None}
         with privacy.about(space, [this]):
-            out = run_analysis(content, req.filename, req.query, this.owner, file_url=this.key) if cached is None else \
-                run_analysis_from_cleaned_df(cached.cleaned_df, req.query, this.owner)
+            meant = in_questions.named(space, this.dataset.id, req.query) if this.dataset is not None else None
+            out = run_analysis(content, req.filename, req.query, this.owner, file_url=this.key, metrics=meant) if cached is None else \
+                run_analysis_from_cleaned_df(cached.cleaned_df, req.query, this.owner, metrics=meant)
+            out = meant.said(out) if meant else out
         if this.dataset is not None and isinstance(out, dict):      # which data the answer was computed from
             now = this.dataset.version
             out["datasetVersion"] = {"datasetId": str(this.dataset.id), "versionId": str(now.id) if now else None, "versionNo": now.number if now else 1}

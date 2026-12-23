@@ -66,6 +66,14 @@ def get(space, metric_id) -> Optional[Metric]:
     return Metric(*row) if row else None
 
 
+def of_dataset(space, dataset_id) -> list[Metric]:
+    """The metrics of the regular tables that this dataset is or was the data of."""
+    with database.transaction(space) as conn:
+        rows = conn.execute(f"SELECT {_COLUMNS} FROM {_NEWEST} WHERE m.workspace_id = %s AND EXISTS (SELECT 1 FROM feed_files x WHERE x.feed_id = m.feed_id AND x.workspace_id = m.workspace_id "
+                            "AND x.dataset_id = %s AND x.state <> 'held') ORDER BY m.name", (str(space), dataset_id)).fetchall()
+    return [Metric(*r) for r in rows]
+
+
 def versions_of(space, metric_id) -> list[tuple[int, dict, datetime]]:
     with database.transaction(space) as conn:
         return conn.execute("SELECT version_no, definition, created_at FROM metric_versions WHERE metric_id = %s AND workspace_id = %s ORDER BY version_no DESC", (metric_id, str(space))).fetchall()

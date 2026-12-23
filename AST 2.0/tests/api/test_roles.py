@@ -33,7 +33,7 @@ DOWNLOADS = {("POST", "/clean/audit/csv"), ("POST", "/multi-table/result")}
 CHANGES = {("POST", p) for p in ("/upload", "/connect/google-drive", "/connect/mysql", "/connect/postgres", "/analyze", "/auto-analyze", "/auto-analyze/start", "/auto-analyze/chart",
                                  "/auto-analyze/follow-up", "/clean/agent", "/clean/agent/start", "/clean/fill", "/clean/scale", "/clean/duplicates", "/jobs/cancel", "/rag/index",
                                  "/rag/index/start", "/rag/index/cancel", "/rag/query", "/rag/insights", "/multi-table/query", "/privacy/column", "/privacy/allow",
-                                 "/feeds", "/feeds/offer", FEED + "/files", FEED + "/leave-out", "/metrics", "/metrics/preview")} \
+                                 "/feeds", "/feeds/offer", FEED + "/files", FEED + "/leave-out", "/metrics", "/metrics/preview", "/metrics/from-words", "/metrics/suggestions")} \
     | {("PATCH", DATA), ("PATCH", FEED), ("PATCH", METRIC)} | {(m, p + d) for p in (DATA, DOC, ITEM, RESULT, FEED, METRIC) for m, d in (("GET", "/deletion"), ("DELETE", ""))}
 TEAM = {("POST", "/workspace/" + p) for p in ("rename", "invite", "withdraw", "role", "remove", "delete")} | {("GET", "/workspace/deletion"), ("POST", "/privacy")}          # who may do what there: tests/api/test_teams.py, test_privacy_levels.py
 PERSON = {("GET", "/workspaces"), ("POST", "/workspaces"), ("POST", "/invitations/answer"), ("GET", "/me"), ("GET", "/me/deletion"), ("POST", "/me/delete"), ("GET", "/my-activity"), ("POST", "/auth/sign-out"), ("GET", "/admin/stats"),
@@ -108,7 +108,7 @@ class Things:
                    "/rag/index/status": {"jobId": self.doc}, "/rag/index/cancel": {"jobId": self.doc}, "/jobs/status": {"jobId": self.long}, "/jobs/cancel": {"jobId": self.long},
                    "/rag/query": {"docId": self.doc, "filename": "contract.txt", "query": "the notice period?"}, "/rag/insights": {"docId": self.doc, "filename": "contract.txt"},
                    "/connect/google-drive": {"link": "x"}, "/connect/mysql": {}, "/connect/postgres": {}, DATA: {"name": "renamed.csv"}, "/feeds": self.regular(str(uuid.uuid4())), FEED: {"name": self.prefix + "Zanzibar sales"},
-                   FEED + "/files": {"datasetId": self.dataset, "completeTo": "2026-11-21"}, FEED + "/leave-out": {"datasetId": self.dataset}, "/metrics": self.measured(str(uuid.uuid4())), "/metrics/preview": self.measured("x"),
+                   FEED + "/files": {"datasetId": self.dataset, "completeTo": "2026-11-21"}, FEED + "/leave-out": {"datasetId": self.dataset}, "/metrics": self.measured(str(uuid.uuid4())), "/metrics/preview": self.measured("x"), "/metrics/from-words": {"feedId": self.feed, "text": "number of orders"}, "/metrics/suggestions": {"feedId": self.feed},
                    METRIC: {**self.measured(self.prefix + "Zanzibar rows"), "version": 1}}
         return special.get(path, self.file())
 

@@ -37,7 +37,7 @@ def _imported(b: dict) -> str:
     return f"Imported {what} from {_SOURCES.get(b.get('source'), 'another place')}"
 
 
-_SENT = {"question": "the question", "columns": "column names", "values": "values from the table", "results": "calculated results", "document": "text of the document"}
+_SENT = {"question": "the question", "columns": "column names", "values": "values from the table", "results": "calculated results", "document": "text of the document", "metrics": "definitions of saved metrics"}
 
 
 def _sent(b: dict) -> str:
@@ -101,6 +101,8 @@ REQUESTS = {
     "/auto-analyze/follow-up": "Asked a follow-up question",
     "/auto-analyze/chart": "Asked for another chart",
     "/multi-table/query": "Asked a question across several datasets",
+    "/metrics/from-words": "Described a metric in words",
+    "/metrics/suggestions": "Asked for suggestions for metrics",
     "/clean/agent": "Ran the Data Quality Agent",
     "/clean/agent/start": "Started the Data Quality Agent",
     "/jobs/cancel": "Cancelled Auto-Analyze or the Data Quality Agent",

@@ -18,7 +18,7 @@ interface Offered {
 
 export const BI = {
   feeds: { what: "regular table", list: ["GET", "POST"], actions: ["offer"], item: ["GET", "PATCH"], steps: { columns: "GET", files: "POST", "leave-out": "POST" } },
-  metrics: { what: "metric", list: ["GET", "POST"], actions: ["preview"], item: ["GET", "PATCH"], steps: {} },
+  metrics: { what: "metric", list: ["GET", "POST"], actions: ["preview", "from-words", "suggestions"], item: ["GET", "PATCH"], steps: {} },
 } satisfies Record<string, Offered>;
 
 export type BiKind = keyof typeof BI;
@@ -111,3 +111,11 @@ export interface Series {
 
 export type Period = "day" | "week" | "month";
 export const PERIODS: Period[] = ["day", "week", "month"];
+
+/** A definition that the AI wrote and the service checked. Not saved. */
+export interface WrittenMetric {
+  name: string;
+  definition: MetricDefinition;
+  sentence: string;
+  note: string;
+}

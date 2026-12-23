@@ -3,10 +3,11 @@
 import { useCallback, useEffect, useState } from "react";
 import { Button, Note, Problem, Section, Waiting } from "@/components/BiParts";
 import MetricForm from "@/components/MetricForm";
+import MetricWords from "@/components/MetricWords";
 import { useWorkspace, WorkspaceLink } from "@/components/OpenWorkspace";
 import RegularTables from "@/components/RegularTables";
 import { askBi } from "@/lib/askBi";
-import type { Feed, Metric, Series } from "@/lib/bi";
+import type { Feed, Metric, Series, WrittenMetric } from "@/lib/bi";
 import { change, figure } from "@/lib/figures";
 import { plainError } from "@/lib/plainError";
 
@@ -49,7 +50,7 @@ export default function MetricsHome() {
   const { mayChange } = useWorkspace();
   const [metrics, setMetrics] = useState<ListedMetric[] | null>(null);
   const [feeds, setFeeds] = useState<Feed[]>([]);
-  const [defining, setDefining] = useState(false);
+  const [defining, setDefining] = useState<{ given?: { feedId: string } & WrittenMetric } | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
 
   const read = useCallback(async () => {
@@ -67,9 +68,11 @@ export default function MetricsHome() {
 
   return (
     <div className="flex flex-col gap-10">
-      <Section title="METRICS" aside={mayChange && ready && !defining && <Button onClick={() => setDefining(true)}>Define a metric</Button>}>
+      <Section title="METRICS" aside={mayChange && ready && !defining && <Button onClick={() => setDefining({})}>Define a metric</Button>}>
         <Problem>{problem}</Problem>
-        {defining && <MetricForm feeds={feeds} onCancel={() => setDefining(false)} onSaved={() => (setDefining(false), void read())} />}
+        {mayChange && ready && !defining && <MetricWords feeds={feeds} onOpen={(feedId, w) => setDefining({ given: { feedId, ...w } })} />}
+        {defining?.given?.note && <Note>{defining.given.note}</Note>}
+        {defining && <MetricForm feeds={feeds} given={defining.given} onCancel={() => setDefining(null)} onSaved={() => (setDefining(null), void read())} />}
         {!metrics && !problem && <Waiting>Loading your metrics...</Waiting>}
         {metrics?.length === 0 && !defining && <Note>A metric is a calculation with a name, such as Net revenue. {ready ? "It is computed by code, twice, and never by the AI." : "It needs a regular table first."}</Note>}
         {metrics && metrics.length > 0 && <MetricRows metrics={metrics} />}

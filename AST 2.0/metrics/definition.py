@@ -168,13 +168,16 @@ def _part_words(part: Part) -> str:
     return WORDS[part.agg].format(part.column)
 
 
-def filter_words(column: str, op: str, value) -> str:
+def filter_words(column: str, op: str, value, show: bool = True) -> str:
+    if not show and op not in ("is_null", "not_null"):
+        return f"{column} has certain values"
     many = [_value(v) for v in value] if isinstance(value, tuple) else [_value(value)]
     return f"{column} " + OPS[op].format(" and ".join(many) if op == "between" else ", ".join(many))
 
 
-def sentence(definition: Definition) -> str:
+def sentence(definition: Definition, show=lambda column: True) -> str:
+    """`show`: whether the values of a filter on this column may be written, for a text that goes to the AI."""
     out = _part_words(definition.calculation) + (f", divided by the {_part_words(definition.below)}" if definition.below else "")
     if definition.filters:
-        out += ", only rows where " + " and ".join(filter_words(*f) for f in definition.filters)
+        out += ", only rows where " + " and ".join(filter_words(*f, show(f[0])) for f in definition.filters)
     return out[0].upper() + out[1:] + f", by {definition.date}."

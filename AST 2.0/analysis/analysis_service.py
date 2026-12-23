@@ -23,6 +23,7 @@ WHAT THIS DOES NOT DO (yet)
 
 from __future__ import annotations
 
+import dataclasses
 import math
 import io
 import json
@@ -301,7 +302,7 @@ def what_is_sent(csv_bytes: bytes, filename: str, table: pd.DataFrame | None = N
     return Sent("\n".join(line for _, line, _ in lines), [str(c) for c, _, _ in lines], of("withheld"), of("listed"), of("dates"))
 
 
-def _execute_query_against_df(df: pd.DataFrame, query: str, session_id: str) -> dict:
+def _execute_query_against_df(df: pd.DataFrame, query: str, session_id: str, metrics=None) -> dict:
     """The second half of the pipeline — route query (shortcut or LLM) ->
     sandboxed exec -> shape result — split out from run_analysis() so a
     session_cache hit can jump straight here with an already-cleaned
@@ -351,7 +352,8 @@ def _execute_query_against_df(df: pd.DataFrame, query: str, session_id: str) -> 
         mask = QuestionMask(query, {"": df})
 
         # A shortcut answers for the whole table, so it is wrong for a question about one person.
-        shortcut_code = None if mask else detect_shortcut(query, df)
+        # ... and for a saved metric, whose name may be the name of a column.
+        shortcut_code = None if mask or (metrics and metrics.open(df, mask.hide)) else detect_shortcut(query, df)
         shortcut_used = shortcut_code is not None
         # Column names PLUS value spellings / date ranges, so generated
         # filters match the data (see query_engine.describe_schema). It's
@@ -365,7 +367,7 @@ def _execute_query_against_df(df: pd.DataFrame, query: str, session_id: str) -> 
             # Preferred route for ordinary questions: the model proposes DATA (a plan),
             # code validates and compiles it. See analysis/plan_service.py.
             from analysis import plan_service
-            attempt = plan_service.answer_with_plan(df, query, schema_text, llm_with_fallback, session_id, mask)
+            attempt = plan_service.answer_with_plan(df, query, schema_text, llm_with_fallback, session_id, mask, metrics)
             if attempt.unmappable:
                 # Never swap in a different computation, and do not try the code route either.
                 return answer_guard.unmappable_response(df)
@@ -378,7 +380,9 @@ def _execute_query_against_df(df: pd.DataFrame, query: str, session_id: str) -> 
                 verification = plan_verify.verify(res.plan, df, res.frame)
                 # A plan that both engines agree on can still have ignored part of
                 # the question. Where that is detectable, do not claim a cross-check.
-                dropped = plan_verify.dropped_condition(query, res.plan) or attempt.ignored
+                of_a_metric = bool(metrics and metrics.used)
+                asked = dataclasses.replace(res.plan, filters=metrics.asked_filters(res.plan)) if of_a_metric else res.plan
+                dropped = plan_verify.dropped_condition(metrics.rest() if of_a_metric else query, asked) or attempt.ignored
                 if verification.status == "verified" and dropped:
                     verification = plan_verify.Verification("unverified", [dropped], verification.checks)
                 if verification.status == "disagreement":
@@ -401,8 +405,9 @@ def _execute_query_against_df(df: pd.DataFrame, query: str, session_id: str) -> 
                         "plan": res.plan.to_dict(),
                         "sql": res.sql,
                     }
-                shaped = _shape_result(res.frame)
-                basis = _describe_basis(res.frame, "query_plan", len(df))
+                shown = metrics.finish(res.frame) if of_a_metric else res.frame
+                shaped = _shape_result(shown)
+                basis = _describe_basis(shown, "query_plan", len(df))
                 if verification.status == "verified":
                     basis["basis"] = ("Computed from a validated query plan, run as parameterised SQL and "
                                       "cross-checked by an independent second computation")
@@ -521,7 +526,7 @@ def _within_deadline(fn) -> dict:
     return resilience.run_with_deadline(fn)
 
 
-def run_analysis_from_cleaned_df(cleaned_df: pd.DataFrame, query: str, session_id: str) -> dict:
+def run_analysis_from_cleaned_df(cleaned_df: pd.DataFrame, query: str, session_id: str, metrics=None) -> dict:
     """The cache-hit fast path: session_cache already has this exact
     (session, file) pair's cleaned DataFrame from a previous request, so
     there's nothing to fetch or parse or clean this time — just route
@@ -529,10 +534,10 @@ def run_analysis_from_cleaned_df(cleaned_df: pd.DataFrame, query: str, session_i
     run_analysis() whenever session_cache.get() returns a hit, skipping
     the Blob fetch entirely on its side too. Which version of the dataset that
     is, api.py knows and adds to the answer."""
-    return _within_deadline(lambda: _execute_query_against_df(cleaned_df, query, session_id))
+    return _within_deadline(lambda: _execute_query_against_df(cleaned_df, query, session_id, metrics))
 
 
-def run_analysis(csv_bytes: bytes, filename: str, query: str, session_id: str, file_url: str | None = None) -> dict:
+def run_analysis(csv_bytes: bytes, filename: str, query: str, session_id: str, file_url: str | None = None, metrics=None) -> dict:
     """
     The full pipeline: parse CSV -> clean -> route query (shortcut or LLM)
     -> sandboxed exec -> shape result.
@@ -577,4 +582,4 @@ def run_analysis(csv_bytes: bytes, filename: str, query: str, session_id: str, f
         from storage import session_cache
         session_cache.put(session_id, file_url, filename, csv_bytes, df)
 
-    return _within_deadline(lambda: _execute_query_against_df(df, query, session_id))
+    return _within_deadline(lambda: _execute_query_against_df(df, query, session_id, metrics))

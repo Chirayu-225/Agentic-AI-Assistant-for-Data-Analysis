@@ -23,6 +23,7 @@ Layers, lowest first (a package may use the ones above it in this list, never be
   analysis                       question answering; uses everything below it
   metrics                        figures that are defined once: periods, values, where a change is, forecast. Asks no AI
   monitoring                     regular tables, checks and alerts. Uses metrics; asks no AI
+  agents                         specialists with a fixed job. They ask the AI about metrics; the caller sets the privacy rules
   rag                            document questions; uses ingestion, llm, security, storage (each user's folder)
   erasure                        deletes one item or a whole account, so it reaches into every place that keeps something of a user
   jobs                           what a worker process does: indexing, Auto-Analyze and the cleaning agent. Follows the signals of a deletion, so it uses erasure
@@ -36,10 +37,11 @@ import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-PACKAGES = ["analysis", "audit", "auth", "data_cleaning", "erasure", "evaluation", "execution",
+PACKAGES = ["agents", "analysis", "audit", "auth", "data_cleaning", "erasure", "evaluation", "execution",
             "ingestion", "jobs", "llm", "metrics", "monitoring", "rag", "security", "storage"]
 
 ALLOWED = {
+    "agents": {"analysis", "llm", "metrics", "security"},
     "audit": {"storage"},
     "llm": set(),
     "storage": set(),
@@ -55,7 +57,7 @@ ALLOWED = {
     "erasure": {"analysis", "audit", "auth", "llm", "rag", "security", "storage"},
     "jobs": {"analysis", "audit", "auth", "data_cleaning", "erasure", "ingestion", "llm", "rag", "security", "storage"},
     "evaluation": {"analysis", "data_cleaning", "execution", "ingestion", "rag"},
-    "api": {"analysis", "audit", "auth", "data_cleaning", "erasure", "execution", "ingestion", "jobs", "llm", "metrics", "monitoring", "rag",
+    "api": {"agents", "analysis", "audit", "auth", "data_cleaning", "erasure", "execution", "ingestion", "jobs", "llm", "metrics", "monitoring", "rag",
             "security", "storage"},
 }
 

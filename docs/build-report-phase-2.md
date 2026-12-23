@@ -44,8 +44,17 @@ One section for each step of section 13 in [the design](design/phase-2.md), in t
 
 ## M2: metrics
 
+- **Commit:** `8ae5925`
 - **Checks:** suite 177 of 178 in the full run; the eval gate (47 of 47 correct), the type check and the build passed. `test_long_jobs` passed after the correction named under P2.
 - **Safeguards broken:** 10, all caught.
 - **Migration:** `0032_metrics.sql`
 - **Changes from the design:** one more table (`metric_runs`) keeps the end of each computation. There is no archive of metrics: one is changed or deleted. The whole history is computed again with a new version. Every metric uses the date column of its regular table.
 - **Risks:** files over 50 MB cannot be used.
+
+## M3: metrics from words and in questions
+
+- **Checks:** suite 180 of 180; the eval gate (47 of 47 correct), the type check and the build passed.
+- **Safeguards broken:** 6, all caught.
+- **Migration:** none.
+- **Changes from the design:** a question uses one metric at a time, without another calculation beside it, and only when its name stands in the question. Questions about very large files do not use metrics.
+- **Risks:** a real model was not tried, so how often it writes a usable definition is not known.

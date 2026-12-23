@@ -29,6 +29,7 @@ process.stdout.write(JSON.stringify({
   values: page({}), problem: page({ values: [], problem: "Two ways differ." }), nothing: page({ values: [] }), one: page({ values: [v("only", 7)] }),
   chart: out(h(load("components/SeriesChart").default, { title: "Net", unit: "₹", points: [v("one", 1), v("two", null), v("three", 3), { name: "four", value: 4, expected: true, low: 2, high: 6 }] })),
   preview: out(h(load("components/MetricForm").Preview, { sentence: "Sum of <b>.", unit: "₹", last: series({ withoutDate: 12 }) })),
+  suggested: out(h(load("components/MetricWords").Suggestions, { onOpen() {}, found: [{ name: "Net <i>x</i>", sentence: "Sum of amount.", note: "No row has “Paid” in status: check the spelling.", definition: {} }] })),
   figures: [[0, "₹"], [null, "₹"], [-1234.567, "₹"], [0.0123, ""], [12.5, "%"], [3, "kg"]].map((a) => fig.figure(...a)),
   changes: [[100, 112.5], [0, 5], [-10, 5], [100, 100], [null, 5], [200, 100]].map((a) => fig.change(...a, "₹")),
   ticks: [fig.ticks(0, 97), fig.ticks(-40, 1200), fig.ticks(0, 0), fig.ticks(0, 0.07)],
@@ -70,6 +71,7 @@ def main():
     check("a single week has no comparison", "against" not in w["one"] and "₹7" in w["one"], w["one"])
     check("the chart: a missing value is a gap, a forecast is dashed with its range", o["chart"].count('stroke-dasharray="6 4"') == 1 and "NaN" not in o["chart"] and o["chart"].count("M") >= 4 and "Show as a table" in w["chart"], o["chart"][:600])
     check("before saving: the definition as text, the values, and rows without a date", all(x in w["preview"] for x in ("Sum of <b>.", "₹290", "12 rows have no date")), w["preview"])
+    check("suggestions: said to be the AI's and not saved, with the sentence made by code and a warning", all(x in w["suggested"] for x in ("Suggested by the AI", "Nothing is saved until you check", "Net <i>x</i>", "Sum of amount.", "check the spelling")), w["suggested"])
     print("\n== figures ==")
     check("how they are written", o["figures"] == ["₹0", "not available", "−₹1,234.57", "0.0123", "12.5%", "3 kg"], o["figures"])
     check("a change from 0 or from below 0 is a difference, not a percentage", o["changes"] == ["+12.5%", "+₹5", "+₹15", "no change", "", "−50%"], o["changes"])

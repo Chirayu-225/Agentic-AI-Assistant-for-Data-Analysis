@@ -55,6 +55,11 @@ def current(space, feed: feeds.Feed) -> tuple[datasets.Dataset, feeds.File]:
     return dataset, feed.current
 
 
+def opened(space, feed: feeds.Feed) -> tuple[datasets.Dataset, pd.DataFrame]:
+    dataset, _ = current(space, feed)
+    return dataset, source.read(space, dataset)
+
+
 def columns(space, feed: feeds.Feed) -> list[dict]:
     dataset, _ = current(space, feed)
     table = source.read(space, dataset)
@@ -71,7 +76,7 @@ def columns(space, feed: feeds.Feed) -> list[dict]:
     return out
 
 
-def _checked(space, feed: feeds.Feed, raw, table: pd.DataFrame, dataset: datasets.Dataset) -> Definition:
+def checked(space, feed: feeds.Feed, raw, table: pd.DataFrame, dataset: datasets.Dataset) -> Definition:
     wanted = defs.read({**raw, "date": feed.date_column} if isinstance(raw, dict) else raw)         # every metric of a regular table counts by the same date
     defs.fits(wanted, table)
     private = personal(space, dataset, table.columns)
@@ -94,14 +99,14 @@ def _computed(table: pd.DataFrame, wanted: Definition, period: str, complete_to:
 def preview(space, feed: feeds.Feed, raw, period: str = periods.WEEK) -> tuple[str, Series]:
     dataset, file = current(space, feed)
     table = source.read(space, dataset)
-    wanted = _checked(space, feed, raw, table, dataset)
+    wanted = checked(space, feed, raw, table, dataset)
     return defs.sentence(wanted), _computed(table, wanted, period, file.complete_to)
 
 
 def make(space, feed: feeds.Feed, name: str, description: str, raw) -> Optional[metric_rows.Metric]:
     dataset, _ = current(space, feed)
     table = source.read(space, dataset)
-    wanted = _checked(space, feed, raw, table, dataset)
+    wanted = checked(space, feed, raw, table, dataset)
     made = metric_rows.make(space, feed.id, name, description, wanted.to_dict(), defs.types(wanted, table))
     if made is None:
         return None
@@ -119,7 +124,7 @@ def change(space, feed: feeds.Feed, metric: metric_rows.Metric, seen: int, name:
         return metric_rows.get(space, metric.id) if metric_rows.change(space, metric, name, description, None, None) else None
     dataset, _ = current(space, feed)
     table = source.read(space, dataset)
-    wanted = _checked(space, feed, raw, table, dataset)
+    wanted = checked(space, feed, raw, table, dataset)
     new = wanted.to_dict() != metric.definition
     if not metric_rows.change(space, metric, name, description, wanted.to_dict() if new else None, defs.types(wanted, table)):
         return None
