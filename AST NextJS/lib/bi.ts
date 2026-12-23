@@ -18,7 +18,7 @@ interface Offered {
 
 export const BI = {
   feeds: { what: "regular table", list: ["GET", "POST"], actions: ["offer"], item: ["GET", "PATCH"], steps: { columns: "GET", files: "POST", "leave-out": "POST", daily: "POST" } },
-  metrics: { what: "metric", list: ["GET", "POST"], actions: ["preview", "from-words", "suggestions"], item: ["GET", "PATCH"], steps: {} },
+  metrics: { what: "metric", list: ["GET", "POST"], actions: ["preview", "from-words", "suggestions"], item: ["GET", "PATCH"], steps: { why: "GET", forecast: "GET" } },
   kpis: { what: "watched figure", list: ["GET", "POST"], actions: [], item: ["GET", "PATCH"], steps: {} },
   alerts: { what: "alert", list: ["GET"], actions: [], item: ["GET", "PATCH"], steps: {} },
   schedules: { what: "schedule", list: ["GET"], actions: [], item: ["GET"], steps: {} },
@@ -174,3 +174,47 @@ export interface Schedule {
 
 const moment = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
 export const momentWords = (iso: string): string => moment.format(new Date(iso));
+
+export interface WhyGroup {
+  name: string;
+  before: number | null;
+  after: number | null;
+  part: number | null; // of the change. null: such parts do not add up
+  itself: number | null; // of an average or a ratio: what the group changed itself ...
+  size: number | null; // ... and what comes from its size
+  state: "both" | "new" | "ended";
+}
+
+export interface WhySplit {
+  column: string;
+  withheld?: string; // why it is not shown
+  addsUp?: boolean;
+  groups?: WhyGroup[];
+  others?: { count: number; part: number | null } | null;
+  sentence?: string;
+}
+
+interface Side {
+  start: string;
+  name: string;
+  value: number | null;
+  rows: number;
+}
+
+/** Where one change is. Computed and checked by the service, without AI. */
+export interface Why {
+  sentence: string;
+  unit: string;
+  before: Side;
+  after: Side;
+  data: { code: string; text: string }[];
+  splits: WhySplit[];
+  note: string;
+}
+
+export interface Outlook {
+  why?: string; // there is none, and why
+  steps?: { start: string; name: string; value: number; low: number; high: number }[];
+  sentence?: string;
+  assumes?: string;
+}

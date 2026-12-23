@@ -81,8 +81,17 @@ One section for each step of section 13 in [the design](design/phase-2.md), in t
 
 ## M4: daily sheet
 
+- **Commit:** `5fee6b8`
 - **Checks:** suite 183 of 183; the eval gate (56 of 56 correct), the type check and the build passed.
 - **Safeguards broken:** 5. Four were caught. The fifth changed a function that nothing used, so the function was removed.
 - **Migration:** `0035_daily_sheet.sql`
 - **Changes from the design:** none.
 - **Risks:** anybody with the link can read the sheet. Each changed file is kept as a dataset. A fetched file that is deleted comes back with the next fetch. No real Google address was used.
+
+## W1: why did it change, and forecast
+
+- **Checks:** suite 184 of 184; the eval gate (56 of 56 correct), the type check and the build passed.
+- **Safeguards broken:** 4, all caught.
+- **Migration:** none.
+- **Changes from the design:** none.
+- **Risks:** it shows where a change is, not its cause. New spellings are found only in tables that were changed in the app.

@@ -8,8 +8,9 @@ import KpiForm from "@/components/KpiForm";
 import MetricForm from "@/components/MetricForm";
 import { useWorkspace, WorkspaceLink } from "@/components/OpenWorkspace";
 import SeriesChart from "@/components/SeriesChart";
+import WhyPanel from "@/components/WhyPanel";
 import { askBi } from "@/lib/askBi";
-import { dayWords, PERIODS, type Metric, type Period, type Series } from "@/lib/bi";
+import { dayWords, PERIODS, type Metric, type Outlook, type Period, type Series } from "@/lib/bi";
 import { change, figure } from "@/lib/figures";
 import { plainError } from "@/lib/plainError";
 import { inWorkspace } from "@/lib/workspaceAddress";
@@ -23,7 +24,7 @@ export interface OneMetric {
 const plural = (n: number, one: string, many: string) => `${n.toLocaleString("en-US")} ${n === 1 ? one : many}`;
 
 /** The values of one metric, with everything that has to be said about them. */
-export function MetricValues({ shown }: { shown: OneMetric }) {
+export function MetricValues({ shown, outlook }: { shown: OneMetric; outlook?: Outlook | null }) {
   const { metric, series } = shown;
   const values = series.values;
   const now = values[values.length - 1];
@@ -41,7 +42,12 @@ export function MetricValues({ shown }: { shown: OneMetric }) {
           </p>
         </div>
       )}
-      {values.length > 0 && <SeriesChart points={values} unit={metric.unit} title={metric.name} />}
+      {values.length > 0 && <SeriesChart points={[...values, ...(outlook?.steps ?? []).map((s) => ({ ...s, expected: true }))]} unit={metric.unit} title={metric.name} />}
+      {outlook && (
+        <p className="text-base text-text break-words">
+          {outlook.why ? `No forecast. ${outlook.why}` : `${outlook.sentence} ${outlook.assumes} The range holds about 8 of 10 values.`}
+        </p>
+      )}
       <p className="text-sm text-muted">
         Complete up to {dayWords(series.completeTo)}. Computed twice, in two ways that agree.
         {series.withoutDate > 0 && ` ${plural(series.withoutDate, "row has no date and is", "rows have no date and are")} in no ${series.period}.`}
@@ -59,6 +65,8 @@ export default function MetricPage({ id }: { id: string }) {
   const [problem, setProblem] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
   const [watching, setWatching] = useState(false);
+  const [why, setWhy] = useState(false);
+  const [outlook, setOutlook] = useState<Outlook | null>(null);
   const [deleting, setDeleting] = useState(false);
 
   const read = useCallback(async () => {
@@ -69,7 +77,19 @@ export default function MetricPage({ id }: { id: string }) {
       setProblem(plainError(err));
     }
   }, [id, period]);
-  useEffect(() => void read(), [read]);
+  useEffect(() => {
+    setOutlook(null);
+    void read();
+  }, [read]);
+
+  async function look() {
+    if (outlook) return setOutlook(null);
+    try {
+      setOutlook((await askBi<{ forecast: Outlook }>(`metrics/${id}/forecast?period=${period}`)).forecast);
+    } catch (err) {
+      setProblem(plainError(err));
+    }
+  }
 
   return (
     <div className="flex flex-col gap-6">
@@ -102,7 +122,14 @@ export default function MetricPage({ id }: { id: string }) {
               </Button>
             ))}
           </div>
-          <MetricValues shown={shown} />
+          <MetricValues shown={shown} outlook={outlook} />
+          {shown.series.values.length > 0 && !shown.series.problem && (
+            <div className="flex flex-wrap gap-3">
+              <Button aria-expanded={why} onClick={() => setWhy((w) => !w)}>Why did it change?</Button>
+              <Button aria-pressed={!!outlook} onClick={() => void look()}>{outlook ? "Hide the forecast" : "Show a forecast"}</Button>
+            </div>
+          )}
+          {why && !shown.series.problem && <WhyPanel key={`${period} ${shown.series.period} ${shown.metric.version}`} metricId={id} period={shown.series.period} series={shown.series} />}
           {shown.versions.length > 1 && (
             <Section title="EARLIER DEFINITIONS">
               <ul className="border border-border rounded-lg bg-panel divide-y divide-border">

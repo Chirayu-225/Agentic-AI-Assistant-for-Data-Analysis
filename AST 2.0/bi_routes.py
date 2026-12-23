@@ -17,7 +17,7 @@ from jobs import dataset as dataset_work
 from jobs import privacy
 from llm.resilience import UserFacingError
 from metrics import catalogue, definition, periods, source, values
-from monitoring import arrivals, rules, sheet, words
+from monitoring import arrivals, rules, sheet, why, words
 from auth import workspaces
 from storage import checks, datasets, feeds, job_queue, kpi_rows, metric_rows, schedules
 
@@ -28,7 +28,7 @@ NO_SUCH_KPI = {"success": False, "error": "This figure is not watched any more. 
 NO_SUCH_ALERT = {"success": False, "error": "This alert is not available. Reload the page to see your list."}
 NO_SUCH_FILE = {"success": False, "error": "This dataset is not available. Reload the page to see your list."}
 IN_PATH = "feeds|metrics|kpis|alerts|schedules"                       # the first parts of these addresses, for the log, which leaves the ids out
-SAID = (sheet.Refused, job_queue.TooMany, UserFacingError, rules.Refused, metric_specialist.Refused, feeds.Refused, arrivals.Refused, catalogue.Refused, source.NotReadable, definition.Unusable)        # their text is written for the user
+SAID = (why.Refused, sheet.Refused, job_queue.TooMany, UserFacingError, rules.Refused, metric_specialist.Refused, feeds.Refused, arrivals.Refused, catalogue.Refused, source.NotReadable, definition.Unusable)        # their text is written for the user
 
 Id = Annotated[str, Field(max_length=64)]
 
@@ -388,6 +388,27 @@ def add(app, tools: SimpleNamespace) -> None:
             shown = catalogue.series(space, found, m, period)
             return {"success": True, "metric": {**_metric(m), "feed": found.name}, "series": _series(shown, period),
                     "versions": [{"version": n, "sentence": definition.sentence(definition.read(d)), "at": at.isoformat(timespec="seconds")} for n, d, at in metric_rows.versions_of(space, m.id)]}
+        return answer(work)
+
+    @app.get("/metrics/{metric_id}/why")
+    def why_changed(metric_id: str, space: Reads, period: Literal["day", "week", "month"] = "week", start: Optional[date] = None, against: Literal["before", "year"] = "before"):
+        """Where a change is. Reads only, and asks no AI."""
+        limit("medium", f"{space.person}:metrics")
+
+        def work():
+            m = metric_rows.get(space, metric_id)
+            found = m and feeds.get(space, m.feed_id)
+            return {"success": True, "why": why.where(space, found, m, period, start, against)} if found else NO_SUCH_METRIC
+        return answer(work)
+
+    @app.get("/metrics/{metric_id}/forecast")
+    def metric_forecast(metric_id: str, space: Reads, period: Literal["day", "week", "month"] = "week"):
+        limit("medium", f"{space.person}:metrics")
+
+        def work():
+            m = metric_rows.get(space, metric_id)
+            found = m and feeds.get(space, m.feed_id)
+            return {"success": True, "forecast": why.outlook(catalogue.series(space, found, m, period), m, period)} if found else NO_SUCH_METRIC
         return answer(work)
 
     @app.patch("/metrics/{metric_id}")

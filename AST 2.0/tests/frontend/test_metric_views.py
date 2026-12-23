@@ -16,6 +16,10 @@ const offer = (o) => ({ datasetId: "d", dates: [{ column: "day", first: "2026-10
 const form = (o) => out(h(newer.NewerDataForm, { offer: offer(o), busy: false, onSend() {} }));
 const fig = load("lib/figures"), mf = load("lib/metricForm");
 const kf = load("lib/kpiForm");
+const side = (name, value) => ({ start: name, name, value, rows: 1 });
+const why = (o) => ({ sentence: "Net fell by 27.5%.", unit: "₹", before: side("week A", 400), after: side("week B", 290), note: "This shows where the change is, not what caused it.", data: [{ code: "rows", text: "Few <i>rows</i>." }],
+  splits: [{ column: "region", addsUp: true, sentence: "By region, the largest part is South.", others: { count: 12, part: 5 }, groups: [{ name: "South", before: 200, after: 90, part: -110, itself: null, size: null, state: "both" }, { name: "East", before: 0, after: 25, part: 25, itself: null, size: null, state: "new" }] },
+    { column: "shop", withheld: "The groups do not add up." }], ...o });
 const plan = (o) => ({ id: "s", kind: "fetch", feedId: "f", weekday: null, time: "06:00", timeZone: "UTC", enabled: true, nextDue: null, runAs: "asha@example.com", stopped: "", hasLink: true, lastTry: "2026-12-14T06:00:00Z", lastState: "same", lastSaid: "", ...o });
 const kpi = (o) => ({ id: "k", metric: metric({}), period: "week", target: 300, rules: [{ kind: "unusual", settings: {}, enabled: true, why: "There are fewer than 12." }, { kind: "limit", settings: {}, enabled: false, why: "hidden" }], last: series({}), ...o });
 const v = (name, value) => ({ start: "2026-12-01", name, value, rows: 3 });
@@ -38,6 +42,9 @@ process.stdout.write(JSON.stringify({
   line: [[1, null, 3, 2], [1], [null, null], [2, 2]].map((values) => out(h(load("components/SmallLine").default, { values, target: null }))),
   kpiForm: [kf.toKpi({ ...kf.NEW_KPI, target: "1,200.5", below: "−3", percent: "20", direction: "down" }), kf.toKpi({ ...kf.NEW_KPI, unusual: false }), kf.fromKpi(5, kf.toKpi({ ...kf.NEW_KPI, above: "7", percent: "12" }).rules), ["abc", "1e5", "1.2.3"].map((above) => { try { kf.toKpi({ ...kf.NEW_KPI, above }); return ""; } catch (e) { return e.message; } })],
   targets: [[5, 5, "higher"], [4, 5, "higher"], [4, 5, "lower"], [6, 5, "lower"], [5, 5, "neither"], [null, 5, "higher"], [5, null, "higher"]].map((a) => kf.onTarget(...a)),
+  why: out(h(load("components/WhyPanel").WhyFacts, { why: why({}) })), whyNone: out(h(load("components/WhyPanel").WhyFacts, { why: why({ data: [], splits: [] }) })),
+  whyRate: out(h(load("components/WhyPanel").WhyFacts, { why: why({ splits: [{ column: "product", addsUp: true, sentence: "s", others: null, groups: [{ name: "pen", before: 2, after: 2, part: -1, itself: 0, size: -1, state: "both" }] }] }) })),
+  outlook: [{ why: "At least 23 are needed." }, { steps: [{ start: "x", name: "week of 14 Dec 2026", value: 5, low: 1, high: 9 }], sentence: "It may be about 5.", assumes: "This assumes it." }].map((outlook) => out(h(load("components/MetricPage").MetricValues, { shown: { metric: metric({}), series: series({}), versions: [] }, outlook }))),
   daily: [[null, true], [null, false], [plan({}), false], [plan({ enabled: false, stopped: "It switched itself off." }), true], [plan({ lastState: "failed", lastSaid: "Google asked for <b>a sign-in</b>." }), true]].map(([schedule, mayChange]) => out(h(load("components/DailySheet").default, { feedId: "f", schedule, mayChange, onChanged() {} }))),
   figures: [[0, "₹"], [null, "₹"], [-1234.567, "₹"], [0.0123, ""], [12.5, "%"], [3, "kg"]].map((a) => fig.figure(...a)),
   changes: [[100, 112.5], [0, 5], [-10, 5], [100, 100], [null, 5], [200, 100]].map((a) => fig.change(...a, "₹")),
@@ -93,6 +100,12 @@ def main():
     d = o["daily"]
     check("the daily sheet: offered to an owner, nothing for others while there is none", "Read a shared sheet every day" in d[0] and d[1] == "" and "Switch" not in d[2] and "every day at 06:00, for asha@example.com" in d[2] and "It had not changed." in d[2], d[:3])
     check("... why it stopped, and what the last try said, as text", "It switched itself off." in d[3] and "Switch on" in d[3] and "&lt;b&gt;a sign-in" in d[4] and "Switch off" in d[4], d[3:])
+    print("\n== why, and what next ==")
+    check("the parts with their sign, what is new, the others, and a split that is withheld", all(x in w["why"] for x in ("−₹110", "+₹25", "East (new)", "12 others", "+₹5", "By shop: not shown. The groups do not add up.", "not what caused it", "Few <i>rows</i>.")) and "<i>" not in o["why"] and "From its size" not in w["why"], w["why"])
+    check("nothing wrong in the data, and no column to split by: both are said", "Nothing unusual was found" in w["whyNone"] and "no columns to split by" in w["whyNone"], w["whyNone"])
+    check("an average shows what comes from the group and what from its size", "From the group itself" in w["whyRate"] and "From its size" in w["whyRate"] and "−₹1" in w["whyRate"], w["whyRate"])
+    a, b = o["outlook"]
+    check("no forecast: the reason; a forecast: the sentence, the assumption, a dashed line and a band", "No forecast. At least 23 are needed." in a and "stroke-dasharray" not in a.lower() and all(x in b for x in ("It may be about 5.", "This assumes it.", "8 of 10")) and 'stroke-dasharray="6 4"' in b.lower() and 'opacity="0.12"' in b, b[-600:])
     print("\n== figures ==")
     check("how they are written", o["figures"] == ["₹0", "not available", "−₹1,234.57", "0.0123", "12.5%", "3 kg"], o["figures"])
     check("a change from 0 or from below 0 is a difference, not a percentage", o["changes"] == ["+12.5%", "+₹5", "+₹15", "no change", "", "−50%"], o["changes"])
