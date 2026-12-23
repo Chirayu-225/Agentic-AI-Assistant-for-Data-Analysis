@@ -7,6 +7,7 @@ import DeleteDialog, { DeleteButton } from "@/components/DeleteDialog";
 import KpiForm from "@/components/KpiForm";
 import MetricForm from "@/components/MetricForm";
 import { useWorkspace, WorkspaceLink } from "@/components/OpenWorkspace";
+import PinTo from "@/components/PinTo";
 import SeriesChart from "@/components/SeriesChart";
 import WhyPanel from "@/components/WhyPanel";
 import { askBi } from "@/lib/askBi";
@@ -127,6 +128,7 @@ export default function MetricPage({ id }: { id: string }) {
             <div className="flex flex-wrap gap-3">
               <Button aria-expanded={why} onClick={() => setWhy((w) => !w)}>Why did it change?</Button>
               <Button aria-pressed={!!outlook} onClick={() => void look()}>{outlook ? "Hide the forecast" : "Show a forecast"}</Button>
+              <PinTo key={`${period} ${!!outlook}`} what="metric" id={id} period={shown.series.period} forecast={!!outlook?.steps} />
             </div>
           )}
           {why && !shown.series.problem && <WhyPanel key={`${period} ${shown.series.period} ${shown.metric.version}`} metricId={id} period={shown.series.period} series={shown.series} />}

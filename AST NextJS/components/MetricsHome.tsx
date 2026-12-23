@@ -64,6 +64,16 @@ export default function MetricsHome() {
     }
   }, []);
   useEffect(() => void read(), [read]);
+  useEffect(() => {
+    // "Turn into a metric" on a saved answer: its calculation, filled into the form. Nothing is saved until somebody does.
+    const from = new URLSearchParams(window.location.search).get("from");
+    if (!from) return;
+    window.history.replaceState(null, "", window.location.pathname);
+    askBi<{ feedId: string; written: WrittenMetric }>("metrics/from-answer", "POST", { answerId: from }).then(
+      (r) => setDefining({ given: { feedId: r.feedId, ...r.written } }),
+      (err) => setProblem(plainError(err)),
+    );
+  }, []);
   const ready = feeds.some((f) => f.current);
 
   return (

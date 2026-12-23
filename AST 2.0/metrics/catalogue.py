@@ -3,6 +3,7 @@ catalogue.py - the metrics of a workspace: defined on a regular table, computed 
 
     columns(space, feed)                       what can be chosen in the form
     preview(space, feed, raw)                  the definition in words and its last values. Nothing is saved
+    from_answer(space, dataset, plan)          the calculation of a saved answer as a definition
     make, change                               saved, and computed at once
     series(space, metric, period)              its values: the kept ones, or computed now. Never writes, so a viewer may ask
     compute(space, feed, metrics, periods)     computes and keeps what is not there yet
@@ -101,6 +102,17 @@ def preview(space, feed: feeds.Feed, raw, period: str = periods.WEEK) -> tuple[s
     table = source.read(space, dataset)
     wanted = checked(space, feed, raw, table, dataset)
     return defs.sentence(wanted), _computed(table, wanted, period, file.complete_to)
+
+
+def from_answer(space, dataset_id, plan) -> tuple[feeds.Feed, Definition]:
+    """The calculation of an answer as a definition on the regular table that uses its file. Splits that a metric may not have are left out."""
+    raw = defs.from_plan(plan)
+    feed = next((f for f in feeds.list_all(space) if any(x.dataset_id == dataset_id for x in f.files) and f.current), None)
+    if feed is None:
+        raise Refused("A metric needs a regular table. Use this file for one first, on the analysis page.")
+    may = {c["name"] for c in columns(space, feed) if c["maySplit"]}
+    dataset, table = opened(space, feed)
+    return feed, checked(space, feed, {**raw, "splits": [c for c in raw["splits"] if c in may]}, table, dataset)
 
 
 def make(space, feed: feeds.Feed, name: str, description: str, raw) -> Optional[metric_rows.Metric]:

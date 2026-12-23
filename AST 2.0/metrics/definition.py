@@ -3,6 +3,7 @@ definition.py - what a metric is: a calculation, or one divided by another, with
 
     read(raw)                 the checked form of what the page or the AI sent. Raises Unusable
     fits(definition, table)   whether this table can be used for it: its columns, their types, the splits. Raises Unusable
+    from_plan(plan)           the definition behind an answer, for "Turn into a metric". Raises Unusable
     sentence(definition)      the definition in words, always made here, so that what is read is what is computed
 
 Unusable says why in words for the user.
@@ -181,3 +182,21 @@ def sentence(definition: Definition, show=lambda column: True) -> str:
     if definition.filters:
         out += ", only rows where " + " and ".join(filter_words(*f, show(f[0])) for f in definition.filters)
     return out[0].upper() + out[1:] + f", by {definition.date}."
+
+
+def from_plan(plan: Any) -> dict:
+    """The raw form of the calculation an answer was computed with. Its groups become splits. What a metric cannot say, such as the ten
+    largest rows, is refused, so that a metric never means something else than the answer did."""
+    if not isinstance(plan, dict) or not isinstance(plan.get("select"), list):
+        raise Unusable("This answer was not saved with its calculation, so it cannot be turned into a metric. Ask the question again.")
+    figures = [i for i in plan["select"] if i.get("agg")]
+    if len(figures) != 1:
+        raise Unusable("Only an answer with exactly one calculated figure can be turned into a metric.")
+    what = figures[0]
+    if what["agg"] not in WORDS:
+        raise Unusable("A metric cannot be calculated in this way.")
+    if what["agg"] == COUNT and what.get("column"):         # counts the rows where it is filled in
+        filters = [*(plan.get("filters") or []), {"column": what["column"], "op": "not_null"}]
+    else:
+        filters = list(plan.get("filters") or [])
+    return {"calculation": {"agg": what["agg"], "column": None if what["agg"] == COUNT else what.get("column")}, "filters": filters, "splits": [c for c in plan.get("group_by") or [] if isinstance(c, str)][:MAX_SPLITS]}

@@ -45,6 +45,9 @@ process.stdout.write(JSON.stringify({
   why: out(h(load("components/WhyPanel").WhyFacts, { why: why({}) })), whyNone: out(h(load("components/WhyPanel").WhyFacts, { why: why({ data: [], splits: [] }) })),
   whyRate: out(h(load("components/WhyPanel").WhyFacts, { why: why({ splits: [{ column: "product", addsUp: true, sentence: "s", others: null, groups: [{ name: "pen", before: 2, after: 2, part: -1, itself: 0, size: -1, state: "both" }] }] }) })),
   outlook: [{ why: "At least 23 are needed." }, { steps: [{ start: "x", name: "week of 14 Dec 2026", value: 5, low: 1, high: 9 }], sentence: "It may be about 5.", assumes: "This assumes it." }].map((outlook) => out(h(load("components/MetricPage").MetricValues, { shown: { metric: metric({}), series: series({}), versions: [] }, outlook }))),
+  tile: [{}, { why: "It is not computed yet for the current data.", series: null }, { forecast: { why: "At least 23." } }].map((o) => out(h(load("components/DashboardTile").MetricTile, { tile: { id: "t", what: "metric", itemId: "m", title: "Net", metric: metric({}), series: series({}), why: "", ...o } }))),
+  frame: [true, false].map((mayChange) => out(h(load("components/DashboardTile").default, { tile: { id: "t", what: "metric", itemId: "m", title: "Net <b>x</b>", why: "w", series: null }, first: true, last: false, busy: false, onMove() {}, onRemove() {} }))),
+  picture: out(h(load("components/DashboardTile").PictureNote, { data: { success: true, item: { id: "a", kind: "question", title: "q", savedAt: "2026-12-14T00:00:00Z" }, sources: [{ id: "d", name: "one.csv", versionNo: 1, currentVersionNo: 2, changed: true }] } })),
   daily: [[null, true], [null, false], [plan({}), false], [plan({ enabled: false, stopped: "It switched itself off." }), true], [plan({ lastState: "failed", lastSaid: "Google asked for <b>a sign-in</b>." }), true]].map(([schedule, mayChange]) => out(h(load("components/DailySheet").default, { feedId: "f", schedule, mayChange, onChanged() {} }))),
   figures: [[0, "₹"], [null, "₹"], [-1234.567, "₹"], [0.0123, ""], [12.5, "%"], [3, "kg"]].map((a) => fig.figure(...a)),
   changes: [[100, 112.5], [0, 5], [-10, 5], [100, 100], [null, 5], [200, 100]].map((a) => fig.change(...a, "₹")),
@@ -106,6 +109,12 @@ def main():
     check("an average shows what comes from the group and what from its size", "From the group itself" in w["whyRate"] and "From its size" in w["whyRate"] and "−₹1" in w["whyRate"], w["whyRate"])
     a, b = o["outlook"]
     check("no forecast: the reason; a forecast: the sentence, the assumption, a dashed line and a band", "No forecast. At least 23 are needed." in a and "stroke-dasharray" not in a.lower() and all(x in b for x in ("It may be about 5.", "This assumes it.", "8 of 10")) and 'stroke-dasharray="6 4"' in b.lower() and 'opacity="0.12"' in b, b[-600:])
+    print("\n== dashboards ==")
+    a, b, c = (views.words(x) for x in o["tile"])
+    check("a tile: value, change and up to when the data is complete", all(x in a for x in ("₹290", "−27.5% against", "Complete up to")), a)
+    check("... without a figure the reason stands alone, and without a forecast its reason", "not computed yet" in b and "₹" not in b and "No forecast. At least 23." in c, (b, c))
+    check("the name of a tile is text, and the first one cannot move forward", "Net <b>x</b>" in views.words(o["frame"][0]) and "Net <b>" not in o["frame"][0] and "disabled" in o["frame"][0] and "Take off" in o["frame"][0])
+    check("a pinned answer says its day and version, that it does not change, and that the file did", all(x in w["picture"] for x in ("Saved 14 Dec 2026, version 1", "does not change with newer data", "one.csv is on version 2 now")), w["picture"])
     print("\n== figures ==")
     check("how they are written", o["figures"] == ["₹0", "not available", "−₹1,234.57", "0.0123", "12.5%", "3 kg"], o["figures"])
     check("a change from 0 or from below 0 is a difference, not a percentage", o["changes"] == ["+12.5%", "+₹5", "+₹15", "no change", "", "−50%"], o["changes"])

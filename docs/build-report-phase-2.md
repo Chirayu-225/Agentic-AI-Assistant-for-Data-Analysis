@@ -90,8 +90,17 @@ One section for each step of section 13 in [the design](design/phase-2.md), in t
 
 ## W1: why did it change, and forecast
 
+- **Commit:** `caf8508`
 - **Checks:** suite 184 of 184; the eval gate (56 of 56 correct), the type check and the build passed.
 - **Safeguards broken:** 4, all caught.
 - **Migration:** none.
 - **Changes from the design:** none.
 - **Risks:** it shows where a change is, not its cause. New spellings are found only in tables that were changed in the app.
+
+## D1: dashboards
+
+- **Checks:** suite 185 of 185; the eval gate (56 of 56 correct), the type check and the build passed.
+- **Safeguards broken:** 3, all caught.
+- **Migration:** `0036_dashboards.sql`
+- **Changes from the design:** whole Auto-Analyze reports cannot be pinned. An editor deletes a page only when they made it and everything on it. The order and the limit of an answer do not become part of a metric.
+- **Risks:** a tile with a saved answer shows the answer as it was, with a note when the data has changed.

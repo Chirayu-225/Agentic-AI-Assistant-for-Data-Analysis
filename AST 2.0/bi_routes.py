@@ -19,15 +19,16 @@ from llm.resilience import UserFacingError
 from metrics import catalogue, definition, periods, source, values
 from monitoring import arrivals, rules, sheet, why, words
 from auth import workspaces
-from storage import checks, datasets, feeds, job_queue, kpi_rows, metric_rows, schedules
+from storage import checks, dashboards, datasets, feeds, job_queue, kpi_rows, metric_rows, saved, schedules
 
 NO_SUCH_FEED = {"success": False, "error": "This regular table is not available. Reload the page to see your list."}
 NO_SUCH_METRIC = {"success": False, "error": "This metric is not available. Reload the page to see your list."}
+NO_SUCH_DASHBOARD = {"success": False, "error": "This dashboard is not available. Reload the page."}
 NO_SUCH_SCHEDULE = {"success": False, "error": "This is not available. Reload the page."}
 NO_SUCH_KPI = {"success": False, "error": "This figure is not watched any more. Reload the page to see your list."}
 NO_SUCH_ALERT = {"success": False, "error": "This alert is not available. Reload the page to see your list."}
 NO_SUCH_FILE = {"success": False, "error": "This dataset is not available. Reload the page to see your list."}
-IN_PATH = "feeds|metrics|kpis|alerts|schedules"                       # the first parts of these addresses, for the log, which leaves the ids out
+IN_PATH = "feeds|metrics|kpis|alerts|schedules|dashboards"                       # the first parts of these addresses, for the log, which leaves the ids out
 SAID = (why.Refused, sheet.Refused, job_queue.TooMany, UserFacingError, rules.Refused, metric_specialist.Refused, feeds.Refused, arrivals.Refused, catalogue.Refused, source.NotReadable, definition.Unusable)        # their text is written for the user
 
 Id = Annotated[str, Field(max_length=64)]
@@ -115,6 +116,30 @@ class DailySheet(BaseModel):
     enabled: bool = True
 
 
+class DashboardName(BaseModel):
+    name: Annotated[str, Field(max_length=200)]
+
+
+class DashboardChange(BaseModel):
+    name: Annotated[Optional[str], Field(max_length=200)] = None
+    order: Annotated[Optional[list[Id]], Field(max_length=dashboards.MOST_TILES)] = None
+
+
+class Pinned(BaseModel):
+    what: Literal["metric", "answer", "result"]
+    id: Id
+    period: Literal["day", "week", "month"] = "week"
+    forecast: bool = False
+
+
+class TileRef(BaseModel):
+    tileId: Id
+
+
+class AnswerRef(BaseModel):
+    answerId: Id
+
+
 class HeldFile(BaseModel):
     datasetId: Id
 
@@ -155,6 +180,32 @@ def _schedule(s: schedules.Schedule, names: dict) -> dict:
             "hasLink": s.has_link, "lastTry": s.last_try.isoformat(timespec="seconds") if s.last_try else None, "lastState": s.last_state, "lastSaid": s.last_said}
 
 
+NO_VALUES = "It is not computed yet for the current data."
+
+
+def _tile(space, t: dashboards.Tile, tables: dict, all_metrics: dict) -> dict:
+    """A figure of the current data, or a picture of the day it was asked. What cannot be shown says why, and never shows an older figure."""
+    base = {"id": str(t.id), "what": t.what, "itemId": str(t.item_id)}
+    if t.what != dashboards.METRIC:
+        found = (saved.get_answer if t.what == dashboards.ANSWER else saved.get_result)(space, str(t.item_id))
+        return {**base, "title": found.title if found else "", "savedAt": found.created_at.isoformat(timespec="seconds") if found else None}
+    m = all_metrics.get(t.item_id)
+    feed = m and tables.get(m.feed_id)
+    if not feed:
+        return {**base, "title": "", "why": "This metric is not available any more."}
+    base |= {"title": m.name, "period": t.period, "metric": _metric(m), "forecast": None, "series": None}
+    if feed.current is None:
+        return {**base, "why": f"The regular table {feed.name} is waiting for a file."}
+    found = catalogue.kept(space, feed, m, t.period)
+    if found is None:
+        return {**base, "why": NO_VALUES}
+    if found.problem:
+        return {**base, "why": found.problem}
+    short = catalogue.Series(found.values[-SHOWN_ON_TILE:], found.complete_to, found.without_date, found.open_rows, found.problem)
+    return {**base, "why": "" if found.values else f"No {t.period} is finished in this data yet.", "series": _series(short, t.period), "forecast": why.outlook(found, m, t.period) if t.forecast else None}
+
+
+SHOWN_ON_TILE = 26
 SHOWN = 13                      # so many periods are in the small line of a watched figure
 
 
@@ -530,4 +581,87 @@ def add(app, tools: SimpleNamespace) -> None:
         def work():
             found = schedules.get(space, schedule_id)
             return {"success": True, "schedule": _schedule(found, workspaces.names(space) if space.team else {})} if found else NO_SUCH_SCHEDULE
+        return answer(work)
+
+    # ── dashboards ───────────────────────────────────────────────────────────
+    def opened(space, dashboard_id) -> dict:
+        found = dashboards.get(space, dashboard_id)
+        if found is None:
+            return NO_SUCH_DASHBOARD
+        tables, every = {f.id: f for f in feeds.list_all(space)}, {m.id: m for m in metric_rows.list_all(space)}
+        return {"success": True, "dashboard": {"id": str(found.id), "name": found.name, "checking": bool(checks.running(space)), "tiles": [_tile(space, t, tables, every) for t in found.tiles]}}
+
+    @app.get("/dashboards")
+    def list_dashboards(space: Reads):
+        return answer(lambda: {"success": True, "dashboards": [{"id": str(d.id), "name": d.name, "tiles": len(d.tiles)} for d in dashboards.list_all(space)]})
+
+    @app.post("/dashboards")
+    def make_dashboard(req: DashboardName, space: Changes):
+        def work():
+            made = dashboards.make(space, req.name)
+            audit_log.record("dashboard_made")
+            return opened(space, made)
+        return answer(work)
+
+    @app.get("/dashboards/{dashboard_id}")
+    def one_dashboard(dashboard_id: str, space: Reads):
+        limit("medium", f"{space.person}:metrics")
+        return answer(lambda: opened(space, dashboard_id))
+
+    @app.patch("/dashboards/{dashboard_id}")
+    def change_dashboard(dashboard_id: str, req: DashboardChange, space: Changes):
+        def work():
+            wanted = feeds.as_id(dashboard_id)
+            if wanted is None or not dashboards.change(space, wanted, req.name, req.order):
+                return NO_SUCH_DASHBOARD
+            audit_log.record("dashboard_changed")
+            return opened(space, wanted)
+        return answer(work)
+
+    @app.post("/dashboards/{dashboard_id}/pin")
+    def pin(dashboard_id: str, req: Pinned, space: Changes):
+        def work():
+            wanted, item = feeds.as_id(dashboard_id), feeds.as_id(req.id)
+            if req.what == dashboards.RESULT:
+                found = saved.get_result(space, req.id)
+                if found is not None and found.kind == saved.REPORT:
+                    raise feeds.Refused("A whole report does not fit on a tile. Pin one of its follow-ups, or a metric.")
+            made = dashboards.pin(space, wanted, req.what, item, req.period, req.forecast) if wanted and item else None
+            if made is None:
+                return NO_SUCH_DASHBOARD
+            audit_log.record("dashboard_changed")
+            return opened(space, wanted)
+        return answer(work)
+
+    @app.post("/dashboards/{dashboard_id}/unpin")
+    def unpin(dashboard_id: str, req: TileRef, space: Changes):
+        def work():
+            found, tile = dashboards.get(space, dashboard_id), feeds.as_id(req.tileId)
+            if found is None or not any(t.id == tile for t in found.tiles) or not dashboards.unpin(space, tile):
+                return NO_SUCH_DASHBOARD
+            audit_log.record("dashboard_changed")
+            return opened(space, found.id)
+        return answer(work)
+
+    @app.get("/dashboards/{dashboard_id}/deletion")
+    def dashboard_deletion(dashboard_id: str, space: Changes):
+        return answer(lambda: tools.goes_with(goes_with.dashboard(space, dashboard_id), NO_SUCH_DASHBOARD))
+
+    @app.delete("/dashboards/{dashboard_id}")
+    def delete_dashboard(dashboard_id: str, space: Changes):
+        def work():
+            return goes_with.dashboard(space, dashboard_id) is not None and dashboards.erase(space, feeds.as_id(dashboard_id))
+        return deleted(space, "dashboard_deleted", NO_SUCH_DASHBOARD, work)
+
+    @app.post("/metrics/from-answer")
+    def metric_from_answer(req: AnswerRef, space: Changes):
+        """The calculation of a saved answer, filled into the form of a metric. No AI, and nothing is saved."""
+        limit("medium", f"{space.person}:metrics")
+
+        def work():
+            found = saved.get_answer(space, req.answerId)
+            if found is None or not found.used:
+                return {"success": False, "error": "This answer is not available, or is not about a dataset."}
+            feed, wanted = catalogue.from_answer(space, found.used[0].dataset_id, found.body.get("plan"))
+            return {"success": True, "feedId": str(feed.id), "written": {"name": found.title[:80], "definition": wanted.to_dict(), "sentence": definition.sentence(wanted), "note": ""}}
         return answer(work)

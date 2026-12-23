@@ -18,10 +18,11 @@ interface Offered {
 
 export const BI = {
   feeds: { what: "regular table", list: ["GET", "POST"], actions: ["offer"], item: ["GET", "PATCH"], steps: { columns: "GET", files: "POST", "leave-out": "POST", daily: "POST" } },
-  metrics: { what: "metric", list: ["GET", "POST"], actions: ["preview", "from-words", "suggestions"], item: ["GET", "PATCH"], steps: { why: "GET", forecast: "GET" } },
+  metrics: { what: "metric", list: ["GET", "POST"], actions: ["preview", "from-words", "suggestions", "from-answer"], item: ["GET", "PATCH"], steps: { why: "GET", forecast: "GET" } },
   kpis: { what: "watched figure", list: ["GET", "POST"], actions: [], item: ["GET", "PATCH"], steps: {} },
   alerts: { what: "alert", list: ["GET"], actions: [], item: ["GET", "PATCH"], steps: {} },
   schedules: { what: "schedule", list: ["GET"], actions: [], item: ["GET"], steps: {} },
+  dashboards: { what: "dashboard", list: ["GET", "POST"], actions: [], item: ["GET", "PATCH"], steps: { pin: "POST", unpin: "POST" } },
 } satisfies Record<string, Offered>;
 
 export type BiKind = keyof typeof BI;
@@ -217,4 +218,24 @@ export interface Outlook {
   steps?: { start: string; name: string; value: number; low: number; high: number }[];
   sentence?: string;
   assumes?: string;
+}
+
+export interface Tile {
+  id: string;
+  what: "metric" | "answer" | "result";
+  itemId: string;
+  title: string;
+  savedAt?: string | null; // of a pinned answer
+  why?: string; // why there is no figure
+  period?: Period;
+  metric?: Metric;
+  series?: Series | null;
+  forecast?: Outlook | null;
+}
+
+export interface Dashboard {
+  id: string;
+  name: string;
+  checking: boolean;
+  tiles: Tile[];
 }

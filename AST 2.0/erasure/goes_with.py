@@ -12,7 +12,7 @@ from datetime import datetime
 
 from auth import accounts, workspaces
 from erasure import erase
-from storage import added_by, database, datasets, documents, feeds, kpi_rows, metric_rows, saved, schedules
+from storage import added_by, dashboards, database, datasets, documents, feeds, kpi_rows, metric_rows, saved, schedules
 from storage.space import Space, personal
 
 
@@ -67,13 +67,27 @@ def dataset(owner, dataset_id: str) -> dict | None:
         return None
     erase.refuse_if_not_allowed(owner, "dataset", found.id)
     used, made = _used(owner, [found.id])
-    return {"name": found.name, "goes": [_and([_n(found.version_count, "version"), *_made_from(used)]), *_alerts(owner, "dataset", found.id), *_current_file(owner, [found.id])],
+    return {"name": found.name, "goes": [_and([_n(found.version_count, "version"), *_made_from(used)]), *_alerts(owner, "dataset", found.id), *_tiles(owner, "dataset", found.id), *_current_file(owner, [found.id])],
             "stays": _new_datasets(made) + _shared(owner, {found.file_sha256}, {found.id})}
 
 
 def _alerts(owner, what: str, item_id) -> list[str]:
     count = kpi_rows.count_for(owner, what, item_id)
     return [_n(count, "alert") + (" that came from it" if what == "dataset" else " of it")] if count else []
+
+
+def _tiles(owner, what: str, item_id) -> list[str]:
+    count = dashboards.tiles_of(owner, what, item_id)
+    return [_n(count, "tile") + " on a dashboard"] if count else []
+
+
+def dashboard(owner, dashboard_id: str) -> dict | None:
+    found = dashboards.get(owner, dashboard_id)
+    if found is None:
+        return None
+    if not dashboards.may_erase(owner, found.id):
+        raise erase.NotYours()
+    return {"name": found.name, "goes": ["the dashboard with the places of its tiles"], "stays": ["Every metric and answer on it."] * bool(found.tiles)}
 
 
 def _current_file(owner, dataset_ids: list) -> list[str]:
@@ -89,7 +103,7 @@ def feed(owner, feed_id: str) -> dict | None:
         raise erase.NotYours()
     count, watched = len(metric_rows.list_all(owner, found.id)), len(kpi_rows.list_all(owner, found.id))
     return {"name": found.name, "goes": ["the regular table"] + ([f"{_n(count, 'metric')} of it, with every computed value"] if count else [])
-            + ([_n(watched, "watched figure") + " on the Monitor page"] if watched else []) + _alerts(owner, "feed", found.id) + (["the link of its daily sheet"] if any(s.feed_id == found.id and s.has_link for s in schedules.list_all(owner)) else []), "stays": ["Every file that was used for it: those are datasets of their own."] * bool(found.files)}
+            + ([_n(watched, "watched figure") + " on the Monitor page"] if watched else []) + _alerts(owner, "feed", found.id) + _tiles(owner, "feed", found.id) + (["the link of its daily sheet"] if any(s.feed_id == found.id and s.has_link for s in schedules.list_all(owner)) else []), "stays": ["Every file that was used for it: those are datasets of their own."] * bool(found.files)}
 
 
 def metric(owner, metric_id: str) -> dict | None:
@@ -99,7 +113,7 @@ def metric(owner, metric_id: str) -> dict | None:
     if not metric_rows.may_erase(owner, found.id):
         raise erase.NotYours()
     return {"name": found.name, "goes": [f"the metric with {_n(found.version_no, 'version')} of its definition", "every value computed with it",
-            *(["its place on the Monitor page"] if any(k.metric_id == found.id for k in kpi_rows.list_all(owner, found.feed_id)) else []), *_alerts(owner, "metric", found.id)], "stays": ["The regular table and its files."]}
+            *(["its place on the Monitor page"] if any(k.metric_id == found.id for k in kpi_rows.list_all(owner, found.feed_id)) else []), *_alerts(owner, "metric", found.id), *_tiles(owner, "metric", found.id)], "stays": ["The regular table and its files."]}
 
 
 def kpi(owner, kpi_id: str) -> dict | None:
@@ -124,6 +138,9 @@ def document(owner, document_id: str) -> dict | None:
     goes = [_and([f"its index ({_n(plan.document.chunk_count, 'passage')})" if plan.document.chunk_count else "its index", "its personal data report",
                   *([_n(answers, "saved answer")] if answers else [])])]
     made: list[str] = []
+    pinned = sum(dashboards.tiles_of(owner, "document", i) for i in ids) + sum(dashboards.tiles_of(owner, "dataset", t.id) for t in plan.tables)
+    if pinned:
+        goes.append(_n(pinned, "tile") + " on a dashboard")
     if plan.older:
         goes.append(f"{_n(len(plan.older), 'older document')} with the same name, added on {_and([_day(d.created_at) for d in plan.older[:3]])}"
                     f"{' and before' if len(plan.older) > 3 else ''}")
@@ -142,7 +159,7 @@ def answer(owner, item_id: str) -> dict | None:
         return None
     erase.refuse_if_not_allowed(owner, "history", found.id)
     in_report = found.kind == "follow_up" and found.body.get("reportId")
-    return {"name": found.title, "goes": ["the saved question and its answer", *(["its copy in the Auto-Analyze report it was asked about"] if in_report else [])],
+    return {"name": found.title, "goes": ["the saved question and its answer", *(["its copy in the Auto-Analyze report it was asked about"] if in_report else []), *_tiles(owner, "answer", found.id)],
             "stays": [f"{_and(found.names)}, and every other answer about it."] if found.names else []}
 
 
@@ -154,7 +171,7 @@ def result(owner, item_id: str) -> dict | None:
     if found.kind == saved.JOIN:
         with database.transaction(owner) as conn:
             made = [r[0] for r in conn.execute("SELECT name FROM datasets WHERE workspace_id = %s AND origin_result_id = %s ORDER BY name", (str(owner), found.id)).fetchall()]
-        return {"name": found.title, "goes": ["the saved join result" + (" with its whole table" if found.has_file else "")],
+        return {"name": found.title, "goes": ["the saved join result" + (" with its whole table" if found.has_file else ""), *_tiles(owner, "result", found.id)],
                 "stays": [f"{_and(found.names)}."] * bool(found.names) + _new_datasets(made)}
     follow_ups = len(found.body.get("followUps") or [])
     return {"name": found.title, "goes": ["the report with its findings and charts" + (f", and {_n(follow_ups, 'follow-up')} in it" if follow_ups else "")],
@@ -179,7 +196,7 @@ def _counts(owner: Space) -> dict[str, int]:
 
 def _regular(space) -> list[str]:
     """What only some workspaces have, so it is named only when it is there."""
-    counts = (len(feeds.list_all(space)), "regular table"), (len(metric_rows.list_all(space)), "metric")
+    counts = (len(feeds.list_all(space)), "regular table"), (len(metric_rows.list_all(space)), "metric"), (len(dashboards.list_all(space)), "dashboard")
     return [_n(count, what) for count, what in counts if count]
 
 

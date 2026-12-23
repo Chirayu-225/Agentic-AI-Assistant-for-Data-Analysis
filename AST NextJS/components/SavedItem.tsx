@@ -10,6 +10,7 @@ import { StatusLabel } from "@/components/HistoryList";
 import JoinResult from "@/components/JoinResult";
 import MiniMarkdown from "@/components/MiniMarkdown";
 import { useOpenFile } from "@/components/OpenFile";
+import PinTo from "@/components/PinTo";
 import RagResultDisplay from "@/components/RagResultDisplay";
 import ResultDisplay from "@/components/ResultDisplay";
 import { plainError } from "@/lib/plainError";
@@ -210,6 +211,16 @@ export default function SavedItem({ type, id }: { type: "answer" | "result"; id:
             <p className="mt-2">
               <StatusLabel item={item} />
             </p>
+            {item.kind !== "auto_analyze" && (
+              <div className="flex flex-wrap gap-3 mt-4">
+                <PinTo what={type} id={id} />
+                {workspace.mayChange && !!(data.response as { plan?: unknown })?.plan && (
+                  <WorkspaceLink href={`/metrics?from=${id}`} className="px-4 py-2 rounded-md border border-border bg-canvas font-mono text-sm text-accent hover:bg-border self-start">
+                    Turn into a metric
+                  </WorkspaceLink>
+                )}
+              </div>
+            )}
           </div>
           <DocumentChanged document={data.document} onAgain={askAgain} />
           <VersionChanged
