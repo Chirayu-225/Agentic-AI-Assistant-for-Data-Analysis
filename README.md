@@ -13,7 +13,7 @@ Ask plain-English questions about a spreadsheet and get numbers you can check. T
 
 | | |
 |---|---|
-| Automated test modules | **163**, all offline (no network, no API key) |
+| Automated test modules | **164**, all offline (no network, no API key) |
 | Eval gate | **56** hand-checked questions over 4 datasets: 56 correct, **0 wrong answers shown as verified** |
 | Adversarial suite | **92** attack checks: query-plan, sandbox, prompt injection, hijacked model, cross-session, resource |
 | Double computation | **10 of 10** injected engine faults caught; no false alarms over **2,500** random plans |
@@ -152,7 +152,7 @@ Every calculated spreadsheet answer has a **"How this was computed"** panel with
 - **Each user's data apart**: uploads, imports and join results go to `AST 2.0/data/users/<user id>/uploads/` and document indexes to `.../index/`, two files for each document. Nothing expires; it stays until its owner deletes it. Two people with the same file have two copies.
 - **My datasets**: every uploaded or imported table is listed with its source, rows, versions and date, and opens again without an upload. Each change that cleaning makes (the Data Quality Agent, a fill, a divide by 1000, removed repeats) is saved as a new version, never changed, and deleted only by its owner. Questions, Auto-Analyze, joins, the profile and the audit trail all use the current version, also after a restart. Every spreadsheet answer names the version it was computed from.
 - **History**: answers, follow-ups, answers about documents, Auto-Analyze reports and join results are saved as they were shown, with the dataset version or the document's index they were computed from, and open again without a model call. A saved answer keeps its status: cross-checked only if it was, BETA for joins and documents. When the data has changed or the document was indexed again since, the page says so and offers to ask again. Keys, tokens and passwords are taken out before saving. If saving fails, the answer is still shown, with a note.
-- **Deleting**: every dataset, document, saved answer, report and join result has a Delete button. The confirmation first lists what goes with it and what stays. Files go too: an upload once nothing else uses it, and a document's text, by building the user's index folder again from the documents that are left. *Delete my data* on the Account page removes the account with everything in it. If the app is stopped halfway, the next start finishes the deletion. What was done stays in the audit log without names, file names or contents, and its chain still verifies.
+- **Deleting**: every dataset, document, saved answer, report and join result has a Delete button. The confirmation first lists what goes with it and what stays. Files go too: an upload once nothing else uses it, and a document's text, by building the user's index folder again from the documents that are left. An editor deletes what they added, as long as no colleague has saved an answer, a result or a cleaned version of it. An owner deletes everything. An owner can delete a whole team by typing its name. *Delete my data* on the Account page removes the account with the personal workspace and the teams where nobody else is. For a team with others and no second owner, the page asks who shall take it over, or whether it goes too. What the person added to other teams stays, shown as added by a former member. If the app is stopped halfway, the next start finishes the deletion. What was done stays in the audit log without names, file names or contents, and its chain still verifies.
 - **What deleting cannot reach**: text that was already sent to the AI provider, your own backups of the computer or the database, files you downloaded, and places on the disk that were freed but not yet written over.
 - **Resilience**: a circuit breaker per provider (opens after 3 failures in a row, 60 s cooldown, one trial call), automatic failover from Groq to Gemini, and one time budget per request that caps every model call (120 s; 180 s for the cleaning agent, 300 s for Auto-Analyze). The Groq client's own retries are off; at most two retries on a short outage are ours, and none starts that could not finish inside the request's time. The backup call gets one short retry on a 502/503/504 or a 429 that asks for a brief wait, never more. When both fail, every feature shows one plain sentence that names the real cause for each provider (a used-up daily quota, a per-minute limit, a busy model) and never raw HTTP text. Every model-backed endpoint marks an answer from the second provider with `llmFallbackUsed`, and the web app shows "Answered by the backup model, so this may be slower or less detailed". Backup calls count against the daily cap like any other.
 
@@ -478,7 +478,7 @@ From the `AST 2.0` folder, in PowerShell (the whole suite takes several minutes)
 .\astfs\Scripts\python.exe run_tests.py
 ```
 
-That runs all 163 test modules, offline. Words after it run only the modules whose name contains them:
+That runs all 164 test modules, offline. Words after it run only the modules whose name contains them:
 
 ```powershell
 .\astfs\Scripts\python.exe run_tests.py storage llm
@@ -597,6 +597,7 @@ All routes are `POST` unless noted, take JSON, and require the `X-Service-Secret
 | `GET /me/deletion`, `POST /me/delete` | What the account holds, counted; delete the account with everything in it |
 | `GET` and `POST /workspaces`, `/invitations/answer` | The person's workspaces and invitations, a new team, accept or decline |
 | `GET /workspace`, `/workspace/rename`, `/workspace/invite`, `/workspace/withdraw`, `/workspace/role`, `/workspace/remove` | The open team: members and invitations, and changing them. Leaving is removing oneself |
+| `GET /workspace/deletion`, `POST /workspace/delete` | What goes with a team; delete it, for an owner who types its name |
 | `/analyze` | Answer a question (shortcut → plan → Python fallback) |
 | `/auto-analyze/start`, `/clean/agent/start` | Put Auto-Analyze or the Data Quality Agent into the queue; the answer is an id |
 | `/jobs/status`, `/jobs/cancel`, `/jobs/latest` | How such a job is going and what it answered; cancel it; what runs or was finished for one dataset |

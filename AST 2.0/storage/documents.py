@@ -101,9 +101,11 @@ def claim(owner, sha256: str, name: str, again: bool, here: bool = False) -> tup
             return doc, None
         if doc.status == "ready" and not again:
             if doc.name != clean_name(name):
-                conn.execute("UPDATE documents SET name = %s WHERE id = %s AND workspace_id = %s", (clean_name(name), doc.id, str(owner)))
+                # The name of a colleague's document stays, whatever name the same file is sent under
+                conn.execute("UPDATE documents SET name = %s WHERE id = %s AND workspace_id = %s AND created_by = ast_current_user()", (clean_name(name), doc.id, str(owner)))
             return doc, None
-        conn.execute("UPDATE documents SET status = 'indexing', started_at = now(), error = NULL, name = %s WHERE id = %s AND workspace_id = %s",
+        conn.execute("UPDATE documents SET status = 'indexing', started_at = now(), error = NULL, name = CASE WHEN created_by = ast_current_user() THEN %s ELSE name END "
+                     "WHERE id = %s AND workspace_id = %s",
                      (clean_name(name), doc.id, str(owner)))
         job = job_queue.add(conn, owner, job_queue.INDEX, doc.id, here=here)
     if not here:

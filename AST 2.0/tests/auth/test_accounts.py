@@ -105,7 +105,7 @@ def main():
               "Sign in the way you did before.") and totals() == before, r)
 
         print("\n== an account being deleted ==")
-        with database.transaction() as c:
+        with db.connect("ast_owner") as c:
             c.execute("UPDATE users SET erasing = true WHERE id = %s", (cleo,))
         check("no sign-in, known or new", github("h7", ("cleo@example.org", True, True))[0] == google("g8", "cleo@example.org")[0] == "being_deleted")
 

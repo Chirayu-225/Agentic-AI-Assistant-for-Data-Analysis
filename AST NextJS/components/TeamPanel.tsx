@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState, type ReactNode } from "react";
+import DeleteTeam from "@/components/DeleteTeam";
 import { useWorkspace } from "@/components/OpenWorkspace";
 import { ask } from "@/lib/ask";
 import { plainError } from "@/lib/plainError";
@@ -135,6 +136,7 @@ export function TeamView({ team, busy, onChange }: { team: OpenWorkspace; busy: 
             </ul>
           )}
           <TextForm key={`name-${team.name}`} label="Name of the team" action="Rename" placeholder="Finance" maxLength={80} first={team.name} busy={busy} onDone={(name) => onChange("rename", { name })} />
+          <DeleteTeam />
         </div>
       )}
     </div>

@@ -154,6 +154,13 @@ Short sections for the project report, one for each feature. "Tested" means an a
 **How it was tested.** `test_teams.py` tries a wrong, an unverified and an expired invitation, and the last owner who wants to leave. `test_two_workspaces.py` uses the real pages with a stand-in for the sign-in, with two workspaces open at the same time.
 **Limits.** An owner can remove another owner. Somebody who takes over an old email address could see an invitation meant for the person before.
 
+## Deleting with teams
+
+**What it does.** It makes deleting correct when several people share data.
+**How it works.** An editor deletes what they added, but not if colleagues have saved answers, results or cleaned versions of it, because those would go too. An owner deletes everything. A team is deleted by typing its name. When a person deletes their account, their personal workspace goes. A team where nobody else is goes too. For a team that would have no owner, the page asks: give it to another member, or delete it. In other teams the items stay, shown as added by a former member.
+**How it was tested.** `test_deleting_teams.py` goes through every case with marker texts and looks for them afterwards in every table and file. `test_delete_resume.py` stops the app at 16 points and starts it again: each time the deletion was finished. Other teams were unchanged and the audit chain verified. A second reviewer tried again to reach the data of others. Nobody from outside could. One real mistake was found: an owner who had been removed could come back with an invitation sent earlier to a second address of their own. Such invitations now end with the rights of the person who made them. Two smaller mistakes about deleting were corrected as well, and each has a test.
+**Limits.** What was already sent to the AI, backups and downloaded files cannot be deleted by the app.
+
 ## Clean-up of old data
 
 **What it does.** A command lists data left from before accounts and removes it only when asked.

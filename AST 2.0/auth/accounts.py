@@ -13,17 +13,27 @@ The provider's answer is passed on as it is, verified or not, and judged here: t
 """
 from __future__ import annotations
 
+import json
 import uuid
 from dataclasses import dataclass
 from typing import Optional
 
 from storage import database, in_use
-from storage.space import Place
+from storage.space import Person, Place
 
 
-def start_erasing(conn, user_id) -> None:
-    """From now on every session and sign-in of this account is refused (sessions.check, sign_in)."""
-    conn.execute("UPDATE users SET erasing = true WHERE id = %s", (user_id,))
+def start_erasing(person: Person, teams: dict[str, str]) -> bool:
+    """From now on every session and sign-in of this account is refused (sessions.check, sign_in). `teams` says for each team that would
+    be left without an owner who takes over (a person's id) or "delete". False: a choice is missing, and nothing was changed."""
+    teams = {k: v for k, v in teams.items() if (k + v).isprintable()}
+    with database.transaction(person) as conn:
+        return conn.execute("SELECT ast_begin_erase_user(%s::jsonb)", (json.dumps({str(k).lower(): v for k, v in teams.items()}),)).fetchone()[0] != "choose"
+
+
+def teams_to_settle(person: Person) -> list[dict]:
+    """Those teams, with the members who could take over."""
+    with database.transaction(person) as conn:
+        return [{"id": str(i), "name": name, "members": others} for i, name, others in conn.execute("SELECT team, name, others FROM ast_teams_to_settle()").fetchall()]
 
 
 def exists(conn, user_id) -> bool:
@@ -39,9 +49,10 @@ def count_sign_ins(conn, user_id) -> int:
     return conn.execute("SELECT count(*) FROM identities WHERE user_id = %s", (user_id,)).fetchone()[0]
 
 
-def being_erased(conn) -> list[str]:
-    """Accounts whose deletion has begun and whose rows are still there."""
-    return [str(r[0]) for r in conn.execute("SELECT id FROM users WHERE erasing ORDER BY id").fetchall()]
+def being_erased(conn) -> list[Place]:
+    """Accounts (as the place of their personal workspace) and teams whose deletion has begun and whose rows are still there."""
+    return [Place(r[0], team=False) for r in conn.execute("SELECT id FROM users WHERE erasing ORDER BY id").fetchall()] \
+        + [Place(r[0], team=True) for r in conn.execute("SELECT ast_teams_being_erased()").fetchall()]
 
 
 def is_there(key: str) -> bool:

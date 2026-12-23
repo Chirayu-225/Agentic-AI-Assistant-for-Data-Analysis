@@ -3,16 +3,17 @@ goes_with.py - what a deletion takes with it, in words, for the confirmation the
 
     dataset, document, answer, result    {"name", "goes": [sentences], "stays": [sentences]}, or None: no such item. Raises
                                          erase.NotYours when this person may not delete it
-    everything(user_id)                  the same for the whole account, with real counts
+    team(space)                          the same for the open team, for an owner of it
+    everything(user_id)                  the same for the whole account, with real counts, and the teams it has to settle first
 """
 from __future__ import annotations
 
 from datetime import datetime
 
-from auth import accounts
+from auth import accounts, workspaces
 from erasure import erase
-from storage import database, datasets, documents, saved
-from storage.space import personal
+from storage import added_by, database, datasets, documents, saved
+from storage.space import Space, personal
 
 
 def _n(count: int, one: str, many: str = "") -> str:
@@ -120,12 +121,39 @@ def result(owner, item_id: str) -> dict | None:
             + (["The follow-ups you asked: each is also a saved answer of its own in History. Delete them there."] if follow_ups else [])}
 
 
-def everything(user_id) -> dict:
-    owner = personal(user_id)
+def for_everybody(space: Space, what: dict | None, place: str, item_id: str) -> dict | None:
+    """In a team the confirmation says that it is gone for everybody, and who added it."""
+    if what is None or not space.team:
+        return what
+    by = added_by.who(space, place, [item_id]).get(str(item_id).lower())
+    who = "You" if by == str(space.person) else workspaces.names(space).get(by or "", workspaces.FORMER.capitalize())
+    return {**what, "forEverybody": f"This is deleted for everybody in the team. {who} added it."}
+
+
+def _counts(owner: Space) -> dict[str, int]:
     with database.transaction(owner) as conn:
         count = lambda table: conn.execute(f"SELECT count(*) FROM {table} WHERE workspace_id = %s", (str(owner),)).fetchone()[0]
-        answers, docs, versions = count("history") + count("results"), count("documents"), count("dataset_versions")
+        return {"answers": count("history") + count("results"), "documents": count("documents"), "versions": count("dataset_versions")}
+
+
+def team(space: Space) -> dict | None:
+    """None: not an owner, or not a team."""
+    if not space.team or space.role != "owner":
+        return None
+    about, counts, tables = workspaces.about(space), _counts(space), datasets.list_all(space)[1]
+    others = len(about["members"]) - 1
+    return {"name": about["name"], "goes": [_n(tables, "dataset"), _n(counts["documents"], "document"), _n(counts["answers"], "saved answer")],
+            "members": [f"{_n(others, 'other member')} {'loses' if others == 1 else 'lose'} it too."] if others else []}
+
+
+def everything(user_id) -> dict:
+    owner = personal(user_id)
+    in_teams = workspaces.mine(owner.person)["workspaces"]
+    settle = accounts.teams_to_settle(owner.person)
+    alone = [w["name"] for w in in_teams if w["kind"] == "team" and w["role"] == "owner" and len(workspaces.names(Space(w["id"], owner.person, "owner"))) == 1]
+    with database.transaction(owner) as conn:
         sign_ins = accounts.count_sign_ins(conn, str(owner))
+    answers, docs, versions = (_counts(owner)[k] for k in ("answers", "documents", "versions"))
     files, tables = datasets.document_files(owner), datasets.list_all(owner)[1]
     known = {(d.file_sha256, d.file_type) for d in documents.list_all(owner, limit=None)[0]}
     never = sum((sha, documents.file_type(name)) not in known for _, name, sha in files)
@@ -133,4 +161,9 @@ def everything(user_id) -> dict:
     goes = ["your account", _n(sign_ins, "linked sign-in"), _n(tables, "dataset"), _n(docs, "document"), _n(answers, "saved answer")]
     if never:
         goes.append(f"{_n(never, 'uploaded document')} that {'was' if never == 1 else 'were'} never indexed")
-    return {"counts": counts, "goes": goes}
+    if alone:
+        goes.append(f"{_n(len(alone), 'team')} with nobody else in {'it' if len(alone) == 1 else 'them'}, and everything in {'it' if len(alone) == 1 else 'them'} ({_and(alone[:3])}"
+                    + (f" and {len(alone) - 3} more" if len(alone) > 3 else "") + ")")
+    stays = ["What you added to teams with other members stays there, from “a former member”. Delete it there first if it should go."] \
+        if any(w["kind"] == "team" and w["name"] not in alone for w in in_teams) else []
+    return {"counts": counts, "goes": goes, "stays": stays, "teams": settle}

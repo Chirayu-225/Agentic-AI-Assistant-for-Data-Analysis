@@ -13,8 +13,8 @@
 import { NextResponse } from "next/server";
 import { fetchAs, type SignedIn } from "@/lib/auth/backend";
 import { DATABASE_DOWN, SIGNED_OUT, tooManyRequests } from "@/lib/auth/messages";
-import type { Deletion, DeletionKind } from "@/lib/deletion";
-import type { MyWorkspaces, OpenWorkspace, TeamAnswer, TeamChange } from "@/lib/teams";
+import type { Deletion, DeletionKind, TeamChoices, TeamToSettle } from "@/lib/deletion";
+import type { TeamDeletion, MyWorkspaces, OpenWorkspace, TeamAnswer, TeamChange } from "@/lib/teams";
 
 if (!process.env.PYTHON_SERVICE_URL || !process.env.PYTHON_SERVICE_SECRET) {
   // Fails loudly at import time in dev rather than silently 500ing later.
@@ -1219,6 +1219,8 @@ export async function deleteItem(who: SignedIn, kind: DeletionKind, id: string):
 export interface AccountDeletionResponse {
   success: boolean;
   goes?: string[]; // what is removed, with counts
+  stays?: string[];
+  teams?: TeamToSettle[];
   finished?: boolean; // false: some files are still in use and are removed later
   message?: string; // from this app, once it is done: a key of lib/auth/messages.ts
   error?: string;
@@ -1228,8 +1230,16 @@ export async function getAccountDeletion(who: SignedIn): Promise<AccountDeletion
   return (await send(who, "GET", "/me/deletion", null, FETCH_TIMEOUT_MS)).json();
 }
 
-export function deleteAccount(who: SignedIn, confirm: string): Promise<AccountDeletionResponse> {
-  return callPythonService<AccountDeletionResponse>(who, "/me/delete", { confirm }, FILE_READ_TIMEOUT_MS);
+export function deleteAccount(who: SignedIn, confirm: string, teams: TeamChoices): Promise<AccountDeletionResponse> {
+  return callPythonService<AccountDeletionResponse>(who, "/me/delete", { confirm, teams }, FILE_READ_TIMEOUT_MS);
+}
+
+export async function getTeamDeletion(who: SignedIn): Promise<TeamDeletion> {
+  return (await send(who, "GET", "/workspace/deletion", null, FETCH_TIMEOUT_MS)).json();
+}
+
+export function deleteTeam(who: SignedIn, name: string): Promise<TeamDeletion> {
+  return callPythonService<TeamDeletion>(who, "/workspace/delete", { name }, FILE_READ_TIMEOUT_MS);
 }
 
 // ── Data connectors (Join SQL Analysis: Google Drive / MySQL) ────────────────

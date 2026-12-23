@@ -61,6 +61,7 @@ SENTENCES = {
     "result_deleted": lambda b: "Deleted a saved report or join result",
     "team_created": lambda b: "Created a team",
     "team_renamed": lambda b: "Renamed a team",
+    "team_deleted": lambda b: "Deleted a team",
     "team_left": lambda b: "Left a team",
     "member_invited": lambda b: f"Invited somebody to a team as {b.get('role') or 'a member'}",
     "invitation_withdrawn": lambda b: "Withdrew an invitation to a team",

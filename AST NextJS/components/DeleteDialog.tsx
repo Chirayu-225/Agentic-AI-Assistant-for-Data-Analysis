@@ -14,9 +14,10 @@ export interface ToDelete {
 const small = "font-mono text-[13px] text-muted tracking-widest mb-1.5";
 
 /** What goes, what stays and what no deletion can reach. */
-export function DeletionText({ goes, stays }: { goes: string[]; stays: string[] }) {
+export function DeletionText({ goes, stays, forEverybody }: { goes: string[]; stays: string[]; forEverybody?: string }) {
   return (
     <div className="flex flex-col gap-4 text-base text-text">
+      {forEverybody && <p className="break-words">{forEverybody}</p>}
       <div>
         <p className={small}>THIS ALSO DELETES</p>
         <ul className="list-disc pl-5 flex flex-col gap-1">
@@ -113,7 +114,7 @@ export default function DeleteDialog({ item, onClose, onDeleted }: { item: ToDel
         Delete the {KINDS[item.kind]} “{item.name}”?
       </h2>
       {!found && !problem && <p className="font-mono text-base text-accent animate-pulse">▸ Looking up what goes with it...</p>}
-      {found && <DeletionText goes={found.goes ?? []} stays={found.stays ?? []} />}
+      {found && <DeletionText goes={found.goes ?? []} stays={found.stays ?? []} forEverybody={found.forEverybody} />}
       {problem && (
         <p role="alert" className="border border-danger-border bg-danger-bg/30 rounded-lg p-4 mt-4 text-danger-soft text-base">
           {problem}

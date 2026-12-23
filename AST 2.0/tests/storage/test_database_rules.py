@@ -150,7 +150,7 @@ def rights(db, a):
         updatable = {(r[0], r[1]) for r in c.execute("SELECT table_name, column_name FROM information_schema.column_privileges "
                                                      "WHERE grantee = 'ast_app' AND privilege_type = 'UPDATE'")}
         check("the columns the app may change are the intended ones", updatable == {
-            ("users", "display_name"), ("users", "erasing"), ("identities", "email"), ("identities", "verified_emails"),
+            ("users", "display_name"), ("identities", "email"), ("identities", "verified_emails"),
             ("sessions", "last_seen"), ("sessions", "ended_at"), ("datasets", "name"), ("datasets", "current_version_id"),
             ("results", "title"), ("results", "response"), ("results", "redo_counts"), ("documents", "name"), ("documents", "status"),
             ("documents", "chunk_count"), ("documents", "pii_report"), ("documents", "tables"), ("usage_daily", "calls"),

@@ -55,3 +55,13 @@ export const ROLES: { role: Role; label: string; may: string }[] = [
 /** What an owner or a member can do to a team, each a path of the backend: /workspace/<change>. */
 export const TEAM_CHANGES = ["rename", "invite", "withdraw", "role", "remove"] as const;
 export type TeamChange = (typeof TEAM_CHANGES)[number];
+
+/** What deleting the open team removes, and later whether it is done. */
+export interface TeamDeletion {
+  success: boolean;
+  name?: string;
+  goes?: string[];
+  members?: string[]; // who else loses it, as a sentence
+  finished?: boolean; // false: some files are still in use and are removed later
+  error?: string;
+}

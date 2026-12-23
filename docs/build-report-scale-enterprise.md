@@ -65,10 +65,25 @@ One section for each step of section 8 in [the design](design/scale-enterprise.m
 
 ## A3: pages for teams
 
-- **Commit:** the one with this section
+- **Commit:** `1279863`
 - **Checks:** backend suite 163 of 163, eval gate 56/56 with 0 verified-wrong, type check and build pass. Afterwards one sentence on the sign-in page was corrected (it said that nobody else sees your files, which is not so in a team), and the four test modules about it passed again.
 - **Safeguards broken:** 14 of 14 caught. One was tried against the wrong test module at first.
 - **Migration:** `0014_invitations.sql`
 - **Changes from the design:** the design did not say what happens to an invitation when the owner who made it leaves or loses the role. A review showed that a removed owner could come back with one sent to a second address of their own. Now such invitations end at once, and an answer is only taken while the one who invited is still an owner. An address with coded letters, such as `/%61pi/`, is refused, because the checks look at the address as it is written.
 - **Older bug found by the load test:** while the same file was uploaded a second time, Windows did not let a question read it for an instant, and the app said that the file was gone. Without the correction 1,312 of 4,230 reads failed in a test made for it, with it none.
 - **Risks:** no email is sent, so the owner must tell people that they are invited.
+
+## A4: deleting with workspaces
+
+- **Commit:** the one with this section
+- **Checks:** backend suite: 163 of 164 in the full run. `test_multi_table_service` reached a 10-second limit while the computer was busy with other tests, and passed when run again by itself. Eval gate 56/56 with 0 verified-wrong, type check and build pass.
+- **Safeguards broken:** 17 of 17 caught.
+- **Migration:** `0015_deleting_teams.sql`
+- **Changes from the design:** the design says that an editor deletes "what they added". It did not say what happens when colleagues have worked with it. Until now their answers and join results would have gone too. The safe choice was taken: an editor is refused then, by the page and by the database, and an owner can still delete it.
+- **Second review, by somebody who did not write the code** (about 4,000 checks over every route and 57 database functions). No stranger, former member or owner of another team could read, change or delete anything of a team. Found and corrected, each with a test:
+  - A removed or demoted owner could come back with an invitation they had made themselves (corrected in A3).
+  - Deleting an account also deleted an invitation meant for somebody else with the same verified address.
+  - An editor could erase the detail of a colleague's audit entry by using the same file name. For this they renamed the colleague's document by sending the same file again, which is no longer possible either.
+  - Uploads during the deletion of a team, and odd characters in an invitation or a choice, gave a general error instead of a proper sentence.
+- **Left as it is:** a former member still sees the names of files in their own entries in My activity
+- **Risks:** there is no undo.

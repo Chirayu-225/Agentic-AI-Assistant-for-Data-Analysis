@@ -785,7 +785,10 @@ async def upload(request: Request, space: Changes, x_filename: str = Header(defa
     if declared and declared.isdigit() and int(declared) > local_store.max_upload_bytes():
         return JSONResponse({"success": False, "error": "File is larger than the upload limit."}, status_code=413)
 
-    writer = local_store.UploadWriter(space)
+    try:
+        writer = local_store.UploadWriter(space)
+    except in_use.BeingDeleted as e:
+        return JSONResponse({"success": False, "error": str(e)}, status_code=409)
     try:
         async for chunk in request.stream():
             if chunk:
@@ -810,6 +813,9 @@ async def upload(request: Request, space: Changes, x_filename: str = Header(defa
         await run_in_threadpool(_count_rows, space, url, name, writer.size, found)
     except local_store.UploadTooLarge as e:
         return JSONResponse({"success": False, "error": str(e)}, status_code=413)
+    except in_use.BeingDeleted as e:
+        writer.abort()
+        return JSONResponse({"success": False, "error": str(e)}, status_code=409)
     except database.DatabaseUnavailable as e:
         return JSONResponse({"success": False, "error": str(e)}, status_code=503)
     except ValueError as e:
@@ -1007,6 +1013,26 @@ def withdraw_invitation(req: InvitationId, space: Reads):
 @app.post("/workspace/role")
 def change_role(req: MemberRole, space: Reads):
     return _team_route(space, "member_role_changed", lambda: workspaces.set_role(space, req.person, req.role), role=req.role)
+
+
+@app.get("/workspace/deletion")
+def team_deletion(space: Reads):
+    """What deleting the open team removes. For its owners."""
+    return _dataset_route(lambda: _goes_with(goes_with.team(space), {"success": False, "error": "Only an owner of this team can delete it."}))
+
+
+@app.post("/workspace/delete")
+def delete_team(req: TeamName, space: Reads):
+    """The team with everything in it, for everybody. The page asks for its name; it is compared here, as it is in the database."""
+    def work():
+        _limit("light", f"{space.person}:delete")
+        try:
+            finished = erase.team(space, req.name, own_requests=1)
+        except erase.NotTheTeam as e:
+            return {"success": False, "error": str(e)}
+        audit_log.record("team_deleted")
+        return {"success": True, "finished": finished}
+    return _dataset_route(work)
 
 
 @app.post("/workspace/remove")
@@ -1926,7 +1952,7 @@ def _deleted(space, event: str, none: dict, work, **about) -> dict:
 
 @app.get("/datasets/{dataset_id}/deletion")
 def dataset_deletion(dataset_id: str, space: Changes):
-    return _dataset_route(lambda: _goes_with(goes_with.dataset(space, dataset_id), NO_SUCH_DATASET))
+    return _dataset_route(lambda: _goes_with(goes_with.for_everybody(space, goes_with.dataset(space, dataset_id), "datasets", dataset_id), NO_SUCH_DATASET))
 
 
 @app.delete("/datasets/{dataset_id}")
@@ -1937,7 +1963,7 @@ def delete_dataset(dataset_id: str, space: Changes):
 
 @app.get("/documents/{document_id}/deletion")
 def document_deletion(document_id: str, space: Changes):
-    return _dataset_route(lambda: _goes_with(goes_with.document(space, document_id), NO_SUCH_DOCUMENT))
+    return _dataset_route(lambda: _goes_with(goes_with.for_everybody(space, goes_with.document(space, document_id), "documents", document_id), NO_SUCH_DOCUMENT))
 
 
 @app.delete("/documents/{document_id}")
@@ -1948,7 +1974,7 @@ def delete_document(document_id: str, space: Changes):
 
 @app.get("/history/{item_id}/deletion")
 def answer_deletion(item_id: str, space: Changes):
-    return _dataset_route(lambda: _goes_with(goes_with.answer(space, item_id), NO_SUCH_ITEM))
+    return _dataset_route(lambda: _goes_with(goes_with.for_everybody(space, goes_with.answer(space, item_id), "history", item_id), NO_SUCH_ITEM))
 
 
 @app.delete("/history/{item_id}")
@@ -1958,7 +1984,7 @@ def delete_answer(item_id: str, space: Changes):
 
 @app.get("/results/{item_id}/deletion")
 def result_deletion(item_id: str, space: Changes):
-    return _dataset_route(lambda: _goes_with(goes_with.result(space, item_id), NO_SUCH_ITEM))
+    return _dataset_route(lambda: _goes_with(goes_with.for_everybody(space, goes_with.result(space, item_id), "results", item_id), NO_SUCH_ITEM))
 
 
 @app.delete("/results/{item_id}")
@@ -1968,6 +1994,7 @@ def delete_result(item_id: str, space: Changes):
 
 class DeleteAccountRequest(BaseModel):
     confirm: str = Field(default="", max_length=20)
+    teams: dict[Annotated[str, Field(max_length=64)], Annotated[str, Field(max_length=64)]] = Field(default={}, max_length=200)      # accounts.start_erasing()
 
 
 @app.get("/me/deletion")
@@ -1983,7 +2010,10 @@ def delete_account(req: DeleteAccountRequest, user: SignedIn):
     def work():
         if req.confirm != "DELETE":
             return {"success": False, "error": "Type DELETE to confirm. Nothing was deleted."}
-        finished = erase.everything(user.id, own_requests=1)
+        try:
+            finished = erase.everything(user.id, own_requests=1, teams=req.teams)
+        except erase.ChooseFirst as e:
+            return {"success": False, "error": str(e)}
         audit_log.record("account_deleted")
         return {"success": True, "finished": finished}
     return _dataset_route(work)
