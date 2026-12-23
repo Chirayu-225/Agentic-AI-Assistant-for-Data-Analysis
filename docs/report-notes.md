@@ -168,6 +168,13 @@ Short sections for the project report, one for each feature. "Tested" means an a
 **How it was tested.** `test_ai_gate.py` sends marker texts of each kind through every AI feature and looks at what arrives at the stand-in for the AI. A call that says nothing is refused. The 56 questions of the eval gate gave the same answers as before.
 **Limits.** The gate believes what the caller says. That each caller says the right thing is checked with the marker texts. A real AI model was not used.
 
+## Privacy settings of a workspace
+
+**What it does.** The owner decides what may go to the AI. *Standard* is as before. *Strict* sends no values and no document text. *No AI* sends nothing.
+**How it works.** The settings are read again at every AI call, so a change counts at once, also for a job that is waiting. There are three switches: the backup provider, files with a lot of personal data, and downloads by viewers. An editor can mark a column as private. A line before the first AI step says what will be sent. It is made by the same code that makes the real text.
+**How it was tested.** `test_privacy_levels.py` tries every level with every feature and looks for planted values in every text. It also changes the level while a job waits, makes the settings unreadable, and checks that viewers and editors cannot change them.
+**Limits.** Not every name or kind of personal data is recognised. Only *No AI* sends nothing. How well answers are at *Strict* was not measured, because no real model was used.
+
 ## Clean-up of old data
 
 **What it does.** A command lists data left from before accounts and removes it only when asked.

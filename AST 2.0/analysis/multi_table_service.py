@@ -61,6 +61,7 @@ from ingestion import file_reader as _file_reader
 from ingestion.date_display import show_plain_dates
 from llm import gate
 from llm.resilience import UserFacingError
+from security import sending
 from security.error_scrub import plain_run_error
 from security.error_values import for_the_ai
 
@@ -289,6 +290,26 @@ def _relationships_text(rel: dict) -> str:
     return "\n".join(lines)
 
 
+def _table_text(alias: str, df: pd.DataFrame, large: bool) -> str:
+    """What the AI is told about one table of a join. AI SECURITY: these are real sample rows. Columns with personal data are
+    withheld here, and the whole text is redacted and fenced by _build_schema_text. At the level Strict there are no sample rows."""
+    from security.pii_redaction import mask_personal_columns
+    cols = ", ".join(f"{c} ({df[c].dtype})" for c in df.columns)
+    sample = f"\n  sample rows: {mask_personal_columns(df.head(3)).to_dict(orient='records')}" if sending.values_allowed() else ""
+    row_count_text = "large file, exact row count not loaded — schema/sample only" if large else f"{len(df)} rows"
+    return f"TABLE '{alias}' ({row_count_text}):\n  columns: {cols}{sample}"
+
+
+def what_is_sent(csv_bytes: bytes, filename: str, table: pd.DataFrame | None = None):
+    """The same for the line a person sees before the first join question (analysis_service.Sent)."""
+    from analysis.analysis_service import Sent, table_or_sample
+    from security.pii_redaction import personal_columns, redact_pii
+    df, large = table_or_sample(csv_bytes, filename, table)
+    rows = min(len(df), 3) if sending.values_allowed() else 0
+    text = redact_pii(_table_text(sanitize_alias(filename.rsplit(".", 1)[0], fallback="table"), df, large))[0]
+    return Sent(text, [str(c) for c in df.columns], [str(c) for c in personal_columns(df.columns)], [], [], rows)
+
+
 def _build_schema_text(named_dfs: dict[str, pd.DataFrame], large_aliases: frozenset[str] = frozenset()) -> str:
     """`named_dfs` may hold a SAMPLE DataFrame (not the real, full table)
     for any alias in `large_aliases` — see run_multi_table_query's large-
@@ -297,20 +318,7 @@ def _build_schema_text(named_dfs: dict[str, pd.DataFrame], large_aliases: frozen
     instead of just being wrong."""
     sections = []
     for alias, df in named_dfs.items():
-        cols = ", ".join(f"{c} ({df[c].dtype})" for c in df.columns)
-        # AI SECURITY: real sample rows -> prompt. Withhold personal-named
-        # columns here; the whole schema block is redacted + fenced below.
-        from security.pii_redaction import mask_personal_columns
-        sample = mask_personal_columns(df.head(3)).to_dict(orient="records")
-        row_count_text = (
-            f"large file, exact row count not loaded — schema/sample only"
-            if alias in large_aliases else f"{len(df)} rows"
-        )
-        sections.append(
-            f"TABLE '{alias}' ({row_count_text}):\n"
-            f"  columns: {cols}\n"
-            f"  sample rows: {sample}"
-        )
+        sections.append(_table_text(alias, df, alias in large_aliases))
 
     join_keys = _find_likely_join_keys(named_dfs)
     join_key_text = (
@@ -566,7 +574,7 @@ def _run_multi_table_query(datasets: list[dict], query: str, session_id: str, in
             mask = QuestionMask(query, {**dataframe_tables, **{
                 alias: large_file_values(contents[alias], schema_dfs[alias], query) for alias in file_tables}})
             prompt = build_multi_table_prompt(schema_text, mask.question)
-            raw = llm_with_fallback(gate.says(prompt, gate.QUESTION, gate.COLUMNS, gate.VALUES), temperature=0.1, session_id=session_id)
+            raw = llm_with_fallback(gate.says(prompt, gate.QUESTION, *sending.table_kinds()), temperature=0.1, session_id=session_id)
             reasoning, written = _parse_sql_response(raw)          # `written`: as the model wrote it, with the names
             reasoning, code = mask.restore_text(reasoning), mask.restore_code(written, sql=True)
 
@@ -607,7 +615,7 @@ def _run_multi_table_query(datasets: list[dict], query: str, session_id: str, in
                     + "or a type mismatch in a join (CAST both sides to VARCHAR). Keep the same "
                     + "REASONING + ```python``` format."
                 )
-                repair_raw = llm_with_fallback(gate.says(repair_prompt, gate.QUESTION, gate.COLUMNS, gate.VALUES), temperature=0.0, session_id=session_id)
+                repair_raw = llm_with_fallback(gate.says(repair_prompt, gate.QUESTION, *sending.table_kinds()), temperature=0.0, session_id=session_id)
                 repair_reasoning, rewritten = _parse_sql_response(repair_raw)
                 repair_reasoning, repair_code = mask.restore_text(repair_reasoning), mask.restore_code(rewritten, sql=True)
                 if repair_code and not mask.unusable(rewritten) and repair_code.strip() != code.strip():

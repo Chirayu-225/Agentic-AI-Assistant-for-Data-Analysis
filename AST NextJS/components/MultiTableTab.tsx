@@ -9,6 +9,7 @@ import type { JoinFile } from "@/components/OpenFile";
 import SaveNote from "@/components/SaveNote";
 import ShowWork from "@/components/ShowWork";
 import { TablePiiNotice } from "@/components/PiiNotice";
+import SentToAi from "@/components/SentToAi";
 import type { MultiTableQueryResponse, PiiReport, PiiScanResponse } from "@/lib/pythonClient";
 import { plainError } from "@/lib/plainError";
 import { ask } from "@/lib/ask";
@@ -224,6 +225,7 @@ export default function MultiTableTab({
                 </button>
               </div>
               <DatasetPiiBadge state={pii[d.url]} />
+              <SentToAi item={{ fileUrl: d.url, filename: d.filename, join: true }} />
               </div>
             ))}
           </div>

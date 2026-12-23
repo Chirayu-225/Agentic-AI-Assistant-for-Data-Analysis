@@ -78,7 +78,7 @@ def document(name: str = "asha", file_name: str = "n.txt") -> str:
     owner, index_id = user_id(name), uuid.uuid4()
     doc, job = documents.claim(owner, hashlib.sha256(f"{name}/{file_name}".encode()).hexdigest(), file_name, True, here=True)
     index_files.write(f"{doc.id.hex}/{index_id.hex}", ["x"], [[1.0]], owner)
-    documents.finish(job, {"chunk_count": 1, "word_count": 1, "char_count": 1}, [], index_id)
+    documents.finish(job, {"chunk_count": 1, "word_count": 1, "char_count": 1, "piiReport": {"risk": "none"}}, [], index_id)
     return str(doc.id)
 
 
@@ -167,8 +167,18 @@ def calls_so_far(calls: int = 0, backup: int = 0, failed: int = 0) -> None:
         conn.execute("INSERT INTO usage_all VALUES (%s, %s, %s, %s)", (llm_provider._today(), calls, backup, failed))
 
 
+def send_everything() -> None:
+    """Every workspace allows the AI, also the backup provider, for files with a lot of personal data. For tests of the masking: what
+    the privacy settings hold back would never get there. Those have tests of their own (tests/api/test_privacy_levels.py)."""
+    with database().connect("ast_owner") as conn:
+        conn.execute("INSERT INTO workspace_policy (workspace_id, backup, high_risk) SELECT id, 'always', 'allow' FROM workspaces "
+                     "ON CONFLICT (workspace_id) DO UPDATE SET backup = 'always', high_risk = 'allow'")
+
+
 def files(api, content_of) -> None:
     """Uploaded files without uploading: content_of(url) is the file's bytes, or None when there is no such file."""
+    from jobs import privacy
+    privacy._personal_data = lambda *a: "none"          # there is no dataset with a report behind these files
     api.local_store.load = lambda url, owner: content_of(url)
     api.local_store.exists = lambda url, owner: content_of(url) is not None
 

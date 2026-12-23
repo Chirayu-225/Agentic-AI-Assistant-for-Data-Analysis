@@ -102,6 +102,8 @@ def main():
     def send(path, body=None):
         with contextlib.redirect_stdout(io.StringIO()):
             return asha.request("GET" if body is None else "POST", path, headers=H, **({} if body is None else {"json": body})).json()
+    # The report of the table with the marker person says high: allowed here, so that every text is seen. Asking first: test_privacy_levels.
+    root.execute("INSERT INTO workspace_policy (workspace_id, high_risk) VALUES (%s, 'allow')", (asha.user_id,))
     upload = lambda data, name: asha.post("/upload", content=data.encode(), headers={**H, "x-filename": name}).json()["url"]
     sales = {"fileUrl": upload(SALES, "sales.csv"), "filename": "sales.csv"}
     people = {"fileUrl": upload(PEOPLE, "people.csv"), "filename": "people.csv"}
@@ -177,15 +179,21 @@ def main():
             got, texts = go(name)
             out[name] = (len(texts), str(got.get("error") or got.get("detail") or ""))
         return out
-    root.execute("INSERT INTO workspace_policy (workspace_id, level) VALUES (%s, 'no_ai')", (asha.user_id,))
+    root.execute("UPDATE workspace_policy SET level = 'no_ai'")
     out = blocked(features)
     check("No AI: no feature sends anything", all(c == 0 for c, _ in out.values()), out)
     check("... and each says why", all("No AI" in e for _, e in out.values()), out)
     root.execute("UPDATE workspace_policy SET level = 'strict'")
+    before = len(sent)
     out = blocked(features)
-    check("Strict: no text with a value, a result or a document goes", all(c == 0 for c, _ in out.values()), out)
+    kinds = [k for _, k in sent[before:]]
+    check("Strict: only texts with the question and the column names go", kinds and all(k <= {"question", "columns"} for k in kinds), kinds)
+    check("... and none holds a value, a result or a word of a document", not [t for t, _ in sent[before:] if any(MARKS[k] in t.lower() for k in ("values", "results", "document"))])
+    check("... Auto-Analyze, follow-ups, the agent and documents send nothing", all(out[f][0] == 0 for f in ("Auto-Analyze", "a follow-up", "the Data Quality Agent", "a document question", "document insights")), out)
     root.execute("DELETE FROM workspace_policy")
-    check("a workspace without a policy has the starting one", blocked(["a question"])["a question"][0] == 1)
+    out = blocked(["a question", "a document question"])
+    check("a workspace without a policy has the starting one: a file with a high report waits for a yes, a document goes",
+          out["a question"][0] == 0 and "Allow the AI for this file" in out["a question"][1] and out["a document question"][0] == 1, out)
     root.execute("REVOKE EXECUTE ON FUNCTION ast_policy() FROM ast_app")
     out = blocked(features)
     check("a policy that cannot be read: nothing is sent, and it says so", all(c == 0 and gate.UNREADABLE in e for c, e in out.values()), out)

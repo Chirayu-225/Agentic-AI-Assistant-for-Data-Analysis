@@ -52,6 +52,37 @@ Ask new questions until you read "You have used today's 2 AI calls". B can still
 .\astfs\Scripts\python.exe -m auth.set_limit <email of A> default
 ```
 
+## Teams (A and B)
+
+| Do | Expect |
+|---|---|
+| As A: the button *Personal* in the header, new team "Test". Open its page **Team** and invite the address of B as viewer | The invitation is listed with its last day. No email is sent |
+| Sign in as B in another browser | A notice with the name of the team and who invites. After *Join* the team can be chosen in the header |
+| As A in the team: upload a made-up file and ask a question. As B: open My datasets and History of the team | B sees both, with the address of A as the one who added them, and cannot ask or upload |
+| As A: make B an editor. As B: upload a file and delete it again | Both work. B cannot delete the file of A |
+| As A: ask something about a file of B. As B: try to delete that file | Refused, because a colleague has worked with it. A can delete it |
+| As A: delete the team by typing its name | It is gone for both; the personal files of both are still there |
+
+## Private data (A)
+
+Use a small made-up spreadsheet with the columns `region`, `project`, `email`, `amount`, at least ten rows, an email address in each. The names and addresses must be invented.
+
+| Do | Expect |
+|---|---|
+| Upload it and look under the personal-data report | A line "Goes to the AI with a question: ..." that says it goes without the values of email. *Show exactly what is sent* has no email address in it |
+| Read the notice about the report | It says that the file holds a lot of personal data and that nothing was sent yet |
+| Ask a question | No answer; it says to press *Allow the AI for this file* first. The counter on the Account page has not moved |
+| Press that button and ask again | An answer |
+| Under *Show exactly what is sent* press *Mark as private* next to `project` | The line now also says without the values of project, and they are gone from the text |
+| Ask for the total of one project by its name | The right number, although the name was masked for the AI. Check it by hand |
+| Account menu, **Privacy**: choose *Strict* and save. Ask for the total amount by region | It still answers; compare the numbers. *Show exactly what is sent* has no value from a cell |
+| Run Auto-Analyze, and ask a question about a PDF | Both say that the level is Strict |
+| Choose *No AI* and save. Ask a question | It says that nothing is sent. The profile, rule-based cleaning and History still work |
+| Go back to *Standard*, open **My activity** and search for "Sent to the AI" | One entry for each text that was sent, with its kinds and the provider, and none from the time of *No AI* |
+| In a team where B is a viewer, open **Privacy** as B | B sees the settings and cannot change them |
+
+What this cannot show: whether real models answer as well at *Strict*. Try your usual questions at both levels and note where the answers get worse.
+
 ## Delete
 
 | Do | Expect |

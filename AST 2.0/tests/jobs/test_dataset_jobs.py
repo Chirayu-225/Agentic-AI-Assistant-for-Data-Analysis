@@ -72,6 +72,7 @@ def main():
     from storage import datasets, versions
     asha = signed.client(api)
     ben, cleo = asha.another("ben"), asha.another("cleo")
+    signed.send_everything()
     root = db.connect("ast_owner", autocommit=True)
     rows = lambda sql, *p: root.execute(sql, p).fetchall()
     used = lambda who: (rows("SELECT calls FROM usage_daily WHERE user_id = %s", who.user_id) or [(0,)])[0][0]

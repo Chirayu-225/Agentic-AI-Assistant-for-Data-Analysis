@@ -90,9 +90,18 @@ One section for each step of section 8 in [the design](design/scale-enterprise.m
 
 ## C1: the gate to the AI
 
-- **Commit:** the one with this section
+- **Commit:** `26d8a98`
 - **Checks:** backend suite 167 of 167, eval gate 56/56 with 0 verified-wrong, type check and build pass.
 - **Safeguards broken:** 11 of 11 caught.
 - **Migration:** `0016_privacy_policy.sql`
 - **Changes from the design:** error messages from calculations are cleaned of values before they go to the AI or into the audit log. The app's policy at this step is fixed (the start values of 6.2).
 - **Risks:** a caller that declares the wrong kind; tested with marker texts for each feature that exists today.
+
+## C2: privacy levels and switches
+
+- **Commit:** the one with this section
+- **Checks:** backend suite 169 of 169, eval gate 56/56 with 0 verified-wrong, type check and build pass.
+- **Safeguards broken:** 13 of 13 caught. Three were missed in the first round: one was tried with the wrong test, and for two the test was too weak. Two checks were added, and the three were caught when run again.
+- **Migration:** `0017_privacy_levels.sql`
+- **Changes from the design:** a document without a personal-data report counts as *high*. When the settings cannot be read because the database is down, the usual sentence about the database is shown.
+- **Risks:** not every kind of personal data is recognised. Answers at Strict were not tried with a real model. A private column stays private in a dataset made from a join only under the same name. If the join gives it another name, it must be marked again.

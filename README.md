@@ -13,7 +13,7 @@ Ask plain-English questions about a spreadsheet and get numbers you can check. T
 
 | | |
 |---|---|
-| Automated test modules | **167**, all offline (no network, no API key) |
+| Automated test modules | **169**, all offline (no network, no API key) |
 | Eval gate | **56** hand-checked questions over 4 datasets: 56 correct, **0 wrong answers shown as verified** |
 | Adversarial suite | **92** attack checks: query-plan, sandbox, prompt injection, hijacked model, cross-session, resource |
 | Double computation | **10 of 10** injected engine faults caught; no false alarms over **2,500** random plans |
@@ -145,6 +145,7 @@ Every calculated spreadsheet answer has a **"How this was computed"** panel with
 - **Sandbox** for model-written code: an AST check refuses `import`, dunder access and dangerous attributes (including names built at runtime); pandas, NumPy, Plotly and DuckDB objects are reached only through attribute-allowlist proxies; the worker runs with a reduced environment (no API keys), an OS-enforced memory cap (Windows Job Object, Unix `RLIMIT_AS`) and a timeout; results come back over a strict JSON/Parquet/NumPy codec, never pickle.
 - **Prompt-injection fence**: uploaded text sits between randomly tagged markers, and marker look-alikes in the data are removed, including Unicode disguises (zero-width spaces, full-width letters, soft hyphens).
 - **One gate to the AI**: every text for the AI passes one place in the code. The caller must say what the text contains; one that does not say it is refused. The gate masks once more and writes an audit entry with the kinds that were sent, never the text. If the settings of the workspace cannot be read, nothing is sent. Error messages from a calculation no longer quote values from the data.
+- **Privacy level**: the owner of a workspace chooses on the page *Privacy*. *Standard* sends what a step needs, masked. *Strict* sends no values from cells and no text of documents, only the masked question, column names, types and counts. *No AI* sends nothing; profiles, rule-based cleaning, checks and saved answers go on working. Three switches: whether the backup provider may be used (at the start not for files with a lot of personal data, never at *Strict*), whether such a file is refused, asked about first (at the start) or allowed, and whether viewers may download. An editor can mark a column as private. Before the first AI step a line says what will be sent, made from the text that is really sent.
 - **PII protection**: checksum-validated detection (cards, Aadhaar, PAN, UPI, SSN, email, phone); columns named like personal data are withheld from every prompt by default. Personal values typed in a question are masked by the same rules, and put back only on this computer, in the query that runs.
 - **Tamper-evident audit log** in Postgres: entries chained with SHA-256 under one database lock, so several processes can write. It stores no request bodies, prompts or data values, and names a user only by a random id. File names and error texts are kept apart from the chain and can be erased without breaking it. `python -m audit.verify` checks the chain. Each user sees their own entries in plain words under *My activity*.
 - **Rate limits** per user (and per address for requests without one), upload size caps, and a daily model-call budget.
@@ -479,7 +480,7 @@ From the `AST 2.0` folder, in PowerShell (the whole suite takes several minutes)
 .\astfs\Scripts\python.exe run_tests.py
 ```
 
-That runs all 167 test modules, offline. Words after it run only the modules whose name contains them:
+That runs all 169 test modules, offline. Words after it run only the modules whose name contains them:
 
 ```powershell
 .\astfs\Scripts\python.exe run_tests.py storage llm
@@ -599,6 +600,7 @@ All routes are `POST` unless noted, take JSON, and require the `X-Service-Secret
 | `GET` and `POST /workspaces`, `/invitations/answer` | The person's workspaces and invitations, a new team, accept or decline |
 | `GET /workspace`, `/workspace/rename`, `/workspace/invite`, `/workspace/withdraw`, `/workspace/role`, `/workspace/remove` | The open team: members and invitations, and changing them. Leaving is removing oneself |
 | `GET /workspace/deletion`, `POST /workspace/delete` | What goes with a team; delete it, for an owner who types its name |
+| `GET` and `POST /privacy`, `/privacy/preview`, `/privacy/column`, `/privacy/allow` | The privacy settings of the workspace; what a step would send; mark a column as private; allow the AI for one file with a lot of personal data |
 | `/analyze` | Answer a question (shortcut → plan → Python fallback) |
 | `/auto-analyze/start`, `/clean/agent/start` | Put Auto-Analyze or the Data Quality Agent into the queue; the answer is an id |
 | `/jobs/status`, `/jobs/cancel`, `/jobs/latest` | How such a job is going and what it answered; cancel it; what runs or was finished for one dataset |
@@ -623,6 +625,7 @@ All routes are `POST` unless noted, take JSON, and require the `X-Service-Secret
 - **The Python fallback can answer a question the data can't support.** Asked for a "profit margin" on data with no cost column, it may invent a definition. Such answers are never labelled cross-checked, but they are not refused either.
 - **The test set is the tuning set.** 56 of 56 shows the fixes hold on those questions; it is not an accuracy estimate for new questions.
 - **36% of gate answers are unverified** (Python route or shortcut): correct on this set, but without a second computation.
+- **Not every name or kind of personal data is recognised.** *Strict*, private columns and *No AI* send less, but only *No AI* sends nothing. What was already sent cannot be taken back.
 - **Deleting has limits**: see "What deleting cannot reach" above. A file that another program holds open is removed as soon as it is closed.
 - **Taking secrets out of saved answers goes by shape** (known key formats, `password=...`, addresses with a login). A secret that looks like an ordinary word is saved as typed. The whole table of a join is your own data and is not searched.
 - **The sandbox is a hardened process, not a container or VM.**

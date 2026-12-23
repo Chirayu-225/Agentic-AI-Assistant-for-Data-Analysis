@@ -24,6 +24,7 @@ from concurrent.futures import ThreadPoolExecutor
 from tests.support.fake_ai import declared
 from tests.support import signed, signing
 
+from security import sending  # noqa: E402
 from storage.space import Person  # noqa: E402
 
 FAIL = []
@@ -60,7 +61,7 @@ def child(user: str, dataset: str, report: str, folder: str):
     lp._call_groq = lambda prompt, *a, **k: made.append(1) or "ok"
 
     def ask(i):
-        with owner.acting_for(user):
+        with owner.acting_for(user), sending.rules(sending.Rules()):
             try:
                 return lp._call(declared(f"q{i}"), 0.1, "m")
             except lp.DailyLimitReached as e:
@@ -218,7 +219,7 @@ def main():
     lp._call_groq = lambda prompt, *a, **k: made.append(1) or "ok"
 
     def ask():
-        with owner.acting_for(asha.user_id):
+        with owner.acting_for(asha.user_id), sending.rules(sending.Rules()):
             try:
                 return lp._call(declared("q"), 0.1, "m")
             except (lp.DailyLimitReached, lp.CannotCount) as e:

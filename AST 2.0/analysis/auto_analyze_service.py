@@ -50,7 +50,8 @@ from collections import OrderedDict
 
 from llm import gate
 from llm.resilience import DeadlineExceeded, UserFacingError
-from security.error_values import for_the_ai
+from security import sending
+from security.error_values import for_the_ai, without_private
 from ingestion.file_reader import read_tabular_file
 
 UNREADABLE_FILE_ERROR = "This file could not be read as a table. Check that it is a valid CSV or Excel file."
@@ -232,7 +233,7 @@ def _run_one_chart(plan: dict, schema_text: str, df: pd.DataFrame, session_id: s
                 prompt = _build_chart_repair_prompt(schema_text, mask.question, written, for_the_ai(mask.hide(last_error), written, [df]))
                 _log(f"[auto-analyze] chart '{plan['title']}' attempt 1 failed ({last_error}); retrying once")
 
-            raw = llm_with_fallback(gate.says(prompt, gate.QUESTION, gate.COLUMNS, gate.VALUES), temperature=0.1, session_id=session_id)
+            raw = llm_with_fallback(gate.says(prompt, gate.QUESTION, *sending.table_kinds()), temperature=0.1, session_id=session_id)
             written = extract_and_clean_code(raw)
             if problem := mask.unusable(written):
                 last_error = problem
@@ -528,7 +529,7 @@ def answer_followup(
                     continue
                 sbr = run_sandboxed(mask.restore_code(code), df, include_charts=False, timeout_seconds=15)
                 if sbr.success and sbr.produced:
-                    computed_facts.append((label, _format_computed_value(sbr.value)))
+                    computed_facts.append((label, without_private(_format_computed_value(sbr.value), df)))
                 else:
                     # One angle failing doesn't sink the others — proceed
                     # with whichever angles DID compute successfully.
@@ -656,7 +657,7 @@ def _verified_insights(df: pd.DataFrame, profile_str: str, session_id: str,
         if value is None:
             print(f"[auto-analyze] planned item {idx} failed to compute: {err}", flush=True)
             continue
-        shown = redact_pii_logged(_format_computed_value(value), context=f"auto-analyze evidence {idx}")
+        shown = redact_pii_logged(without_private(_format_computed_value(value), df), context=f"auto-analyze evidence {idx}")
         items.append({"id": idx, "question": str(item.get("question", "")).strip(),
                       "metric": str(item.get("metric", "")).strip(),
                       "code": code, "value": value, "shown": shown})

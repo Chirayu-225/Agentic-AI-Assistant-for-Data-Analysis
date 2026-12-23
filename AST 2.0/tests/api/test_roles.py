@@ -26,14 +26,14 @@ ORDERS = b"order_id,customer_id,amount,note\n" + b"".join(b"%d,%d,%d,Zanzibar\n"
 PEOPLE = b"customer_id,country\n0,Zanzibar\n1,Kenya\n2,Japan\n3,Chile\n"
 TEXT = b"The Zanzibar contract. The notice period is 30 days."
 DOC, DATA, ITEM, RESULT = "/documents/{document_id}", "/datasets/{dataset_id}", "/history/{item_id}", "/results/{item_id}"
-READS = {("POST", p) for p in ("/profile", "/pii/scan", "/clean", "/data-checks", "/clean/audit", "/jobs/status", "/jobs/latest", "/rag/index/status", DATA + "/open", DOC + "/open")} \
-    | {("GET", p) for p in ("/workspace", "/datasets", "/documents", "/history", "/results", DATA, DOC, ITEM, RESULT)}
+READS = {("POST", p) for p in ("/profile", "/pii/scan", "/clean", "/data-checks", "/clean/audit", "/jobs/status", "/jobs/latest", "/rag/index/status", "/privacy/preview", DATA + "/open", DOC + "/open")} \
+    | {("GET", p) for p in ("/workspace", "/privacy", "/datasets", "/documents", "/history", "/results", DATA, DOC, ITEM, RESULT)}
 DOWNLOADS = {("POST", "/clean/audit/csv"), ("POST", "/multi-table/result")}
 CHANGES = {("POST", p) for p in ("/upload", "/connect/google-drive", "/connect/mysql", "/connect/postgres", "/analyze", "/auto-analyze", "/auto-analyze/start", "/auto-analyze/chart",
                                  "/auto-analyze/follow-up", "/clean/agent", "/clean/agent/start", "/clean/fill", "/clean/scale", "/clean/duplicates", "/jobs/cancel", "/rag/index",
-                                 "/rag/index/start", "/rag/index/cancel", "/rag/query", "/rag/insights", "/multi-table/query")} \
+                                 "/rag/index/start", "/rag/index/cancel", "/rag/query", "/rag/insights", "/multi-table/query", "/privacy/column", "/privacy/allow")} \
     | {("PATCH", DATA)} | {(m, p + d) for p in (DATA, DOC, ITEM, RESULT) for m, d in (("GET", "/deletion"), ("DELETE", ""))}
-TEAM = {("POST", "/workspace/" + p) for p in ("rename", "invite", "withdraw", "role", "remove", "delete")} | {("GET", "/workspace/deletion")}          # who may do what there: tests/api/test_teams.py
+TEAM = {("POST", "/workspace/" + p) for p in ("rename", "invite", "withdraw", "role", "remove", "delete")} | {("GET", "/workspace/deletion"), ("POST", "/privacy")}          # who may do what there: tests/api/test_teams.py, test_privacy_levels.py
 PERSON = {("GET", "/workspaces"), ("POST", "/workspaces"), ("POST", "/invitations/answer"), ("GET", "/me"), ("GET", "/me/deletion"), ("POST", "/me/delete"), ("GET", "/my-activity"), ("POST", "/auth/sign-out"), ("GET", "/admin/stats")}
 NO_USER = {("GET", "/health"), ("POST", "/auth/sign-in")}
 TEAM_TABLES = ("datasets", "dataset_versions", "documents", "history", "results", "result_sources", "jobs", "job_results", "workspace_members", "workspaces")
@@ -91,7 +91,7 @@ class Things:
 
     def body(self, path):
         story = {"insights": [{"finding": "f", "action": "a"}], "question": "q"}
-        special = {"/analyze": {**self.file(), "query": "total amount"}, "/clean/scale": {**self.file(), "columns": ["amount"]}, "/auto-analyze/chart": {**self.file(), "title": "t", "spec": "s"},
+        special = {"/analyze": {**self.file(), "query": "total amount"}, "/clean/scale": {**self.file(), "columns": ["amount"]}, "/privacy/column": {**self.file(), "column": "amount", "private": True}, "/auto-analyze/chart": {**self.file(), "title": "t", "spec": "s"},
                    "/auto-analyze/follow-up": {**self.file(), **story}, "/multi-table/query": self.join(), "/multi-table/result": {"resultId": self.joined, "kind": "csv"},
                    "/rag/index": self.file(self.contract, "contract.txt"), "/rag/index/start": self.file(self.contract, "contract.txt"),
                    "/rag/index/status": {"jobId": self.doc}, "/rag/index/cancel": {"jobId": self.doc}, "/jobs/status": {"jobId": self.long}, "/jobs/cancel": {"jobId": self.long},
@@ -110,6 +110,7 @@ def main():
     with contextlib.redirect_stdout(io.StringIO()):
         import api
     from auth import workspaces
+    from security import sending
     from storage import database, datasets, job_queue, local_store
     from storage.space import Space
     stand_ins(api)
@@ -289,7 +290,8 @@ def main():
     calls = lambda: dict(root.execute("SELECT user_id::text, calls FROM usage_daily").fetchall())
     root.execute("DELETE FROM usage_daily")
     with owner.acting_for(ben_space), contextlib.redirect_stdout(io.StringIO()):
-        llm_provider._call(declared("q"), 0.1, "m")
+        with sending.rules(sending.Rules()):
+            llm_provider._call(declared("q"), 0.1, "m")
     check("an AI call in the team counts for the person who asked", calls() == {str(me["ben"]): 1}, calls())
     from auth import usage
     from audit import audit_store

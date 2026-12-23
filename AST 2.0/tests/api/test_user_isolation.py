@@ -93,6 +93,7 @@ def main():
         **{p: [file(u) for u in (orders, nobody)] for p in ("/profile", "/clean", "/pii/scan", "/data-checks", "/clean/agent", "/clean/fill", "/clean/audit",
                                                               "/clean/audit/csv", "/clean/duplicates", "/auto-analyze", "/rag/index", "/rag/index/start",
                                                               "/auto-analyze/start", "/clean/agent/start", "/jobs/latest")},
+        **{p: [{**file(u), **more} for u in (orders, nobody)] for p, more in (("/privacy/preview", {}), ("/privacy/allow", {}), ("/privacy/column", {"column": "amount", "private": True}))},
         "/clean/scale": [{**file(u), "columns": ["amount"]} for u in (orders, nobody)],
         "/auto-analyze/chart": [{**file(u), "title": "t", "spec": "s"} for u in (orders, nobody)],
         "/auto-analyze/follow-up": [{**file(u), **story} for u in (orders, nobody)],

@@ -10,6 +10,7 @@
  *                          could call the service directly
  */
 
+import type { PrivacyAnswer, PrivacyChoices, PrivacyStep } from "@/lib/privacy";
 import { NextResponse } from "next/server";
 import { fetchAs, type SignedIn } from "@/lib/auth/backend";
 import { DATABASE_DOWN, SIGNED_OUT, tooManyRequests } from "@/lib/auth/messages";
@@ -1240,6 +1241,20 @@ export async function getTeamDeletion(who: SignedIn): Promise<TeamDeletion> {
 
 export function deleteTeam(who: SignedIn, name: string): Promise<TeamDeletion> {
   return callPythonService<TeamDeletion>(who, "/workspace/delete", { name }, FILE_READ_TIMEOUT_MS);
+}
+
+// ── What goes to the AI (lib/privacy.ts) ─────────────────────────────────────
+
+export async function getPrivacy(who: SignedIn): Promise<PrivacyAnswer> {
+  return (await send(who, "GET", "/privacy", null, FETCH_TIMEOUT_MS)).json();
+}
+
+export function changePrivacy(who: SignedIn, choices: PrivacyChoices): Promise<{ success: boolean; error?: string }> {
+  return callPythonService(who, "/privacy", choices);
+}
+
+export function privacyStep(who: SignedIn, step: PrivacyStep, about: object): Promise<{ success: boolean; error?: string }> {
+  return callPythonService(who, `/privacy/${step}`, about, FILE_READ_TIMEOUT_MS);
 }
 
 // ── Data connectors (Join SQL Analysis: Google Drive / MySQL) ────────────────

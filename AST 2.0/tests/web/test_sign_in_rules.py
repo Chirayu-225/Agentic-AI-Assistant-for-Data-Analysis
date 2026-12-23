@@ -153,7 +153,7 @@ def main():
             ok = handlers and all(re.search(r"const who = await requireUser\(\);\s*if \(who instanceof NextResponse\)", h) for h in handlers)
             (asked if ok else silent).append(name)
     # The two that cannot: signing in is how one becomes a user, and the other only leads 127.0.0.1 to localhost.
-    check("all 48 API routes call requireUser() and stop when it refuses", len(asked) == 48, (len(asked), asked))
+    check("all 50 API routes call requireUser() and stop when it refuses", len(asked) == 50, (len(asked), asked))
     check("... and the only ones without it are the two named here", sorted(silent) == ["api/auth/[...nextauth]", "own-address"], silent)
     sent = []
     for folder in ("app", "components", "lib"):

@@ -66,6 +66,11 @@ def _has_filter_intent(q: str, df: pd.DataFrame) -> bool:
 
 
 def describe_schema(df: pd.DataFrame, max_values: int = 15) -> str:
+    """The text of schema_lines(), as it is sent."""
+    return "\n".join(line for _, line, _ in schema_lines(df, max_values))
+
+
+def schema_lines(df: pd.DataFrame, max_values: int = 15) -> list[tuple[str, str, str]]:
     """Column list for the code-generation prompt, with enough about the
     VALUES that generated filters match the data: the exact spellings in
     low-cardinality text columns and the range of date columns.
@@ -77,19 +82,28 @@ def describe_schema(df: pd.DataFrame, max_values: int = 15) -> str:
 
     Personal-looking columns (names, emails, phones...) get no values, value
     text is PII-redacted, and the caller fences the block as untrusted data.
+    At the level Strict no value and no date is listed (security/sending.py).
+
+    Each is (column, its line, what the line holds: "listed", "dates", "withheld" or "").
     """
+    from security import sending
     from security.pii_redaction import redact_pii, withheld_columns
 
     personal = set(withheld_columns(df.columns))
+    values = sending.values_allowed()
     lines = []
+    add = lambda line, holds="": lines.append((col, line, holds))
     for col in df.columns:
         s = df[col]
         if pd.api.types.is_datetime64_any_dtype(s):
             valid = s.dropna()
+            if col in personal or not values:
+                add(f"- {col} (datetime" + (", personal — values withheld)" if col in personal else ")"), "withheld" if col in personal else "")
+                continue
             rng = f"dates from {valid.min():%Y-%m-%d} to {valid.max():%Y-%m-%d}" if len(valid) else "dates"
-            lines.append(f"- {col} (datetime): {rng}")
+            add(f"- {col} (datetime): {rng}", "dates" if len(valid) else "")
         elif pd.api.types.is_bool_dtype(s):
-            lines.append(f"- {col} (true/false)")
+            add(f"- {col} (true/false)")
         elif pd.api.types.is_numeric_dtype(s):
             # Say when a number column goes negative: questions like "excluding
             # refunds" or "net of returns" refer to those rows without naming them.
@@ -97,18 +111,17 @@ def describe_schema(df: pd.DataFrame, max_values: int = 15) -> str:
                 neg, total = int((s < 0).sum()), int(s.notna().sum())
             except Exception:
                 neg, total = 0, 0
-            lines.append(f"- {col} (number): {neg} of {total} values are negative" if neg
-                         else f"- {col} (number)")
+            add(f"- {col} (number): {neg} of {total} values are negative" if neg else f"- {col} (number)", "withheld" if col in personal else "")
         else:
             vals = s.dropna().astype(str)
             if col in personal:
-                lines.append(f"- {col} (text, personal — values withheld)")
-            elif 0 < vals.nunique() <= max_values:
+                add(f"- {col} (text, personal — values withheld)", "withheld")
+            elif values and 0 < vals.nunique() <= max_values:
                 shown = ", ".join(repr(v) for v in sorted(vals.unique()))
-                lines.append(f"- {col} (text): exactly one of {redact_pii(shown)[0]}")
+                add(f"- {col} (text): exactly one of {redact_pii(shown)[0]}", "listed")
             else:
-                lines.append(f"- {col} (text, {vals.nunique()} distinct values)")
-    return "\n".join(lines)
+                add(f"- {col} (text, {vals.nunique()} distinct values)")
+    return lines
 
 
 def detect_shortcut(query: str, df: pd.DataFrame) -> str | None:

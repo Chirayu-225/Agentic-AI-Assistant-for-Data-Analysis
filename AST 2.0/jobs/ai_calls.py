@@ -17,10 +17,10 @@ from typing import Callable, Optional
 
 from audit import audit_log
 from auth import usage
+from jobs import privacy
 from llm import gate, llm_provider
 from security import pii_redaction
-from storage import database, owner, policy
-from storage.space import Space
+from storage import database, owner
 
 
 _first: contextvars.ContextVar[Optional[Callable[[], None]]] = contextvars.ContextVar("ast_before_ai_call", default=None)
@@ -41,7 +41,7 @@ class _Calls:
         person = owner.person()
         if person is None:
             print("[ai] refused a model call: no user is set for it", flush=True)
-            raise llm_provider.CannotCount("This could not be done, because it is not clear who asked. Reload the page and try again.")
+            raise llm_provider.CannotCount(privacy.NO_ONE)
         first = _first.get()
         if first is not None:
             first()
@@ -59,20 +59,8 @@ class _Calls:
     read = staticmethod(usage.all_today)
 
 
-def _policy() -> gate.Policy:
-    """The policy of the open workspace, now. Whatever goes wrong here, nothing is sent."""
-    space = owner.current()
-    if not isinstance(space, Space):
-        raise llm_provider.CannotCount("This could not be done, because it is not clear who asked. Reload the page and try again.")
-    try:
-        found = policy.read(space)
-    except database.DatabaseUnavailable as e:
-        raise llm_provider.CannotCount(str(e)) from None
-    return gate.Policy(found.level, found.backup != "never")
-
-
 def count_in_the_database() -> None:
     mask = lambda text: pii_redaction.redact_pii(text)[0]
     llm_provider.set_counter(_Calls)
     audit_log.mask_with(mask)
-    gate.use(_policy, mask, lambda **about: audit_log.record("sent_to_ai", **about))
+    gate.use(privacy.rules_for_the_gate, mask, lambda **about: audit_log.record("sent_to_ai", **about))

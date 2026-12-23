@@ -19,6 +19,7 @@ import type {
   DocumentPiiReport,
   FigureCheck,
 } from "@/lib/pythonClient";
+import SentToAi from "@/components/SentToAi";
 import { plainError } from "@/lib/plainError";
 import { ask } from "@/lib/ask";
 
@@ -205,6 +206,7 @@ export default function DocumentIntelligenceTab({
         </p>
       )}
       {indexState.status === "ready" && indexState.piiReport && <DocumentPiiNotice report={indexState.piiReport} />}
+      {indexState.status === "ready" && <SentToAi item={{ docId: indexState.docId }} />}
       {indexState.status === "ready" && indexState.tables.length > 0 && (
         <div className="border border-accent/40 rounded-lg bg-panel p-4">
           <p className="font-mono text-[13px] text-muted tracking-widest mb-1">

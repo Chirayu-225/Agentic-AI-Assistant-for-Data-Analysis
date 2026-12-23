@@ -14,6 +14,7 @@ const PAGES = [
   { href: "/datasets", label: "My datasets" },
   { href: "/history", label: "History" },
   { href: "/team", label: "Team" },
+  { href: "/privacy", label: "Privacy" },
   { href: "/account", label: "Account" },
 ];
 

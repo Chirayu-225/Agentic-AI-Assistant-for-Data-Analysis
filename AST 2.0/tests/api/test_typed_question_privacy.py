@@ -18,6 +18,7 @@ import io
 import json
 import os
 import re
+from types import SimpleNamespace
 
 from tests.support import signed, signing
 
@@ -113,8 +114,10 @@ def main():
     from ingestion import file_reader
     from llm import llm_provider, resilience
     from rag import rag_service
+    from jobs import privacy
     from storage import owner
     asha = signed.client(api)
+    signed.send_everything()
 
     def send(path, body=None):
         with contextlib.redirect_stdout(io.StringIO()):
@@ -202,7 +205,8 @@ def main():
     print("\n== documents ==")
     def as_asha(fn, *a):
         with owner.acting_for(asha.user_id):
-            return fn(indexed["doc_id"], *a, asha.user_id)
+            with privacy.about_document(asha.user_id, SimpleNamespace(pii_report=indexed["piiReport"])):
+                return fn(indexed["doc_id"], *a, asha.user_id)
     about = lambda q, name="note.txt": as_asha(rag_service.answer_question, q, name)
     asked("a document question", lambda: about(f"what did {ANA['email'].lower()} order?"), lambda r: ANA["email"].lower() in r["answer"])
     question = sent[-1].split("USER QUESTION:")[1].split("\n")[1]

@@ -16,7 +16,7 @@ import uuid
 
 from analysis.auto_analyze_service import run_auto_analyze
 from data_cleaning.cleaning_agent import run_cleaning_agent
-from jobs import ai_calls, dataset
+from jobs import ai_calls, dataset, privacy
 from jobs.lease import Lease, Lost
 from llm import resilience
 from security.error_scrub import scrub_result
@@ -36,7 +36,9 @@ def _opened(job: Job, lease: Lease):
             raise Lost()
         lease.at("reading")
         try:
-            yield dataset.Open(job.owner, found.url, found.name, found), local_store.load(found.url, job.owner)
+            this = dataset.Open(job.owner, found.url, found.name, found)
+            with privacy.about(job.owner, [this]):
+                yield this, local_store.load(found.url, job.owner)
         except versions.Gone:           # deleted while the job was at it
             raise Lost() from None
         finally:

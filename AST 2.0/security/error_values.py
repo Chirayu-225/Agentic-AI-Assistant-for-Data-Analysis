@@ -2,6 +2,7 @@
 error_values.py - an error message as the AI may see it when it is asked to correct its code.
 
     for_the_ai(error, code, tables)      the message without values from the data
+    without_private(text, table)         a calculated result without the values of columns that somebody marked as private
 
 An error often quotes the cell it failed on ("could not convert string to float: 'Asha Rao'"). The model needs to know what kind of
 problem it was, not whose name it was. What the model wrote itself, and the names of columns, stay: they are not news to it.
@@ -17,7 +18,7 @@ from typing import Iterable
 
 import pandas as pd
 
-from security import pii_redaction
+from security import pii_redaction, sending
 
 VALUE = "[a value]"
 _LONGEST = 1500                 # more of an error helps nobody
@@ -41,6 +42,11 @@ def for_the_ai(error, code: str = "", tables: Iterable[pd.DataFrame] = ()) -> st
     text = _QUOTED.sub(quoted, text)
     text = _AFTER.sub(lambda m: m[0] if m[2].strip().startswith(VALUE) or known(m[2].strip().strip("'\"")) else m[1] + VALUE, text)
     return pii_redaction.redact_pii(_without_cells(text, tables, known))[0]
+
+
+def without_private(text: str, table: pd.DataFrame) -> str:
+    held = sending.marked(table.columns)
+    return _without_cells(str(text), [table[held]], lambda part: False) if held else str(text)
 
 
 def _without_cells(text: str, tables: list[pd.DataFrame], known) -> str:

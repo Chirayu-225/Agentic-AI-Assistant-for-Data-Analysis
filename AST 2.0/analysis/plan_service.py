@@ -20,6 +20,7 @@ from analysis import answer_guard
 from analysis import masked_question
 from analysis import query_plan as qp
 from llm import gate
+from security import sending
 from security.error_values import for_the_ai
 from security.question_mask import QuestionMask
 
@@ -114,7 +115,7 @@ def answer_with_plan(df: pd.DataFrame, question: str, schema_text: str,
     if wants_chart(question):
         return PlanAttempt(None, 0, "chart request")
 
-    kinds = gate.QUESTION, gate.COLUMNS, gate.VALUES
+    kinds = gate.QUESTION, *sending.table_kinds()
     raw = llm(gate.says(build_plan_prompt(schema_text, mask.question), *kinds), temperature=0.0, session_id=session_id)
     calls, retried = 1, False
     if _unsupported(raw):

@@ -73,7 +73,7 @@ from storage import working_table
 from security.error_scrub import scrub_result
 from audit import activity, audit_ledger, audit_log
 from storage import cache_layer
-from security import rate_limiter
+from security import rate_limiter, sending
 from security.secret_text import without_secrets
 from storage import local_store
 from storage import database
@@ -82,6 +82,7 @@ from storage import documents
 from storage import in_use
 from storage import job_queue
 from storage import owner
+from storage import policy
 from storage import request_counts
 from storage import result_store
 from storage import saved
@@ -91,7 +92,7 @@ from auth import assertion as auth_assertion
 from auth import accounts, workspaces
 from auth import service as auth_service
 from erasure import erase, goes_with
-from jobs import ai_calls, dataset as dataset_work, indexing
+from jobs import ai_calls, dataset as dataset_work, indexing, privacy
 from jobs.lease import Lease, Lost
 from ingestion import data_connectors
 from llm.llm_provider import usage_stats as llm_usage_stats
@@ -520,7 +521,7 @@ async def _changes(space: Annotated[Space, Depends(_workspace)]) -> Space:
 
 
 async def _downloads(space: Annotated[Space, Depends(_workspace)]) -> Space:
-    if not space.may_change:
+    if not space.may_change and not (await run_in_threadpool(_auth_errors, lambda: policy.read(space))).viewers_download:
         raise HTTPException(status_code=403, detail=NO_DOWNLOADS)
     return space
 
@@ -1015,6 +1016,106 @@ def change_role(req: MemberRole, space: Reads):
     return _team_route(space, "member_role_changed", lambda: workspaces.set_role(space, req.person, req.role), role=req.role)
 
 
+class PrivacyPolicy(BaseModel):
+    level: Literal["standard", "strict", "no_ai"]
+    backup: Literal["always", "not_high", "never"]
+    highRisk: Literal["refuse", "ask", "allow"]
+    viewersDownload: bool
+
+
+class PrivacyItem(BaseModel):
+    fileUrl: str = Field(default="", max_length=2000)       # a dataset
+    filename: str = Field(default="", max_length=1000)
+    docId: str = Field(default="", max_length=64)           # or a document
+    join: bool = False                                      # what a join question sends about the dataset
+
+
+class PrivateColumn(PrivacyItem):
+    column: str = Field(min_length=1, max_length=500)
+    private: bool
+
+
+def _privacy_route(work) -> dict:
+    def tried():
+        try:
+            return work()
+        except policy.NotAllowed as e:
+            return {"success": False, "error": str(e)}
+    return _dataset_route(tried)
+
+
+@app.get("/privacy")
+def privacy_policy(space: Reads):
+    """What this workspace allows to be sent to the AI. Every member may see it."""
+    def work():
+        now = policy.read(space)
+        return {"success": True, "level": now.level, "backup": now.backup, "highRisk": now.high_risk, "viewersDownload": now.viewers_download,
+                "mayChange": space.role == "owner", "team": space.team, "backupConfigured": llm_provider.fallback_configured()}
+    return _privacy_route(work)
+
+
+@app.post("/privacy")
+def change_privacy_policy(req: PrivacyPolicy, space: Reads):
+    def work():
+        _limit("light", space.person)
+        policy.write(space, policy.WorkspacePolicy(req.level, req.backup, req.highRisk, req.viewersDownload))
+        audit_log.record("privacy_changed", kind=req.level)
+        return {"success": True}
+    return _privacy_route(work)
+
+
+def _about_item(space, req: PrivacyItem) -> tuple:
+    """(the document, the open dataset, an answer for the page when there is neither)."""
+    if req.docId:
+        doc = documents.get(space, req.docId)
+        return doc, None, None if doc else NO_SUCH_DOCUMENT
+    if not local_store.is_local_url(req.fileUrl) or not local_store.exists(req.fileUrl, space):
+        return None, None, _no_file(req.fileUrl)
+    this = _Open(req, space)
+    return None, this, None if this.dataset else _no_file(req.fileUrl)
+
+
+@app.post("/privacy/preview")
+def privacy_preview(req: PrivacyItem, space: Reads):
+    """What goes to the AI for this dataset or document, made from the text that is really sent. Asks no AI."""
+    def work():
+        _limit("light", space.person, req.filename)
+        doc, this, none = _about_item(space, req)
+        if none:
+            return none
+        if doc is not None:
+            return privacy.preview_document(space, doc)
+        content, err = _fetch_blob(req.fileUrl, space, req.filename)
+        return err or {**privacy.preview(space, this, content, req.join), "mayMark": space.may_change, "mayClear": space.role == "owner"}
+    return _privacy_route(work)
+
+
+@app.post("/privacy/column")
+def privacy_column(req: PrivateColumn, space: Changes):
+    def work():
+        _limit("light", space.person, req.filename)
+        _, this, none = _about_item(space, PrivacyItem(fileUrl=req.fileUrl, filename=req.filename))
+        if none:
+            return none
+        policy.mark_column(space, this.dataset.id, sending.key(req.column), req.private)
+        audit_log.record("column_marked", kind="private" if req.private else "not_private")
+        return {"success": True}
+    return _privacy_route(work)
+
+
+@app.post("/privacy/allow")
+def privacy_allow(req: PrivacyItem, space: Changes):
+    """This person says yes to the AI steps for one file whose report says high."""
+    def work():
+        _limit("light", space.person, req.filename)
+        doc, this, none = _about_item(space, req)
+        if none or not policy.confirm(space, doc.id if doc else this.dataset.id):
+            return none or NO_SUCH_DATASET
+        audit_log.record("ai_allowed", kind="document" if doc else "dataset")
+        return {"success": True}
+    return _privacy_route(work)
+
+
 @app.get("/workspace/deletion")
 def team_deletion(space: Reads):
     """What deleting the open team removes. For its owners."""
@@ -1050,13 +1151,12 @@ def analyze(req: AnalyzeRequest, space: Changes):
     try:
         this = _Open(req, space)
         cached = working_table.get(this.owner, this.key)
-        if cached is not None:
-            out = run_analysis_from_cleaned_df(cached.cleaned_df, req.query, this.owner)
-        else:
-            content, err = _fetch_blob(req.fileUrl, space, req.filename)
-            if err is not None:
-                return {**err, "resultType": "error", "resultData": None}
-            out = run_analysis(content, req.filename, req.query, this.owner, file_url=this.key)
+        content, err = (None, None) if cached is not None else _fetch_blob(req.fileUrl, space, req.filename)
+        if err is not None:
+            return {**err, "resultType": "error", "resultData": None}
+        with privacy.about(space, [this]):
+            out = run_analysis(content, req.filename, req.query, this.owner, file_url=this.key) if cached is None else \
+                run_analysis_from_cleaned_df(cached.cleaned_df, req.query, this.owner)
         if this.dataset is not None and isinstance(out, dict):      # which data the answer was computed from
             now = this.dataset.version
             out["datasetVersion"] = {"datasetId": str(this.dataset.id), "versionId": str(now.id) if now else None, "versionNo": now.number if now else 1}
@@ -1370,7 +1470,8 @@ def rag_query(req: RagQueryRequest, space: Changes):
         doc, problem = _ready_document(space, req.docId)
         if problem is not None:
             return problem
-        doc, out = _about(space, doc, lambda index: _model_request(lambda: answer_question(index, req.query, req.filename, space)))
+        with privacy.about_document(space, doc):
+            doc, out = _about(space, doc, lambda index: _model_request(lambda: answer_question(index, req.query, req.filename, space)))
         out = scrub_result(out)
     except Exception as e:
         return _server_error(e)
@@ -1385,7 +1486,8 @@ def rag_insights(req: RagInsightsRequest, space: Changes):
         doc, problem = _ready_document(space, req.docId)
         if problem is not None:
             return problem
-        doc, out = _about(space, doc, lambda index: _model_request(lambda: get_insights(index, req.filename, space)))
+        with privacy.about_document(space, doc):
+            doc, out = _about(space, doc, lambda index: _model_request(lambda: get_insights(index, req.filename, space)))
         out = scrub_result(out)
     except Exception as e:
         return _server_error(e)
@@ -1514,7 +1616,8 @@ def clean_agent(req: CleanAgentRequest, space: Changes):
             saved.append(True)
             audit_ledger.store_drop((this.owner, this.key))
 
-        out = _model_request(lambda: run_cleaning_agent(content, req.filename, this.owner, on_applied=keep), "cleaning_agent")
+        with privacy.about(space, [this]):
+            out = _model_request(lambda: run_cleaning_agent(content, req.filename, this.owner, on_applied=keep), "cleaning_agent")
         if not saved and this.version and isinstance(out, dict) and out.get("success"):
             dataset_work.replace_damaged(this, content, keep)
         return scrub_result(out)
@@ -1620,7 +1723,9 @@ def auto_analyze(req: AutoAnalyzeRequest, space: Changes):
 
     try:
         this = _Open(req, space)
-        return _keep_report(this, scrub_result(_model_request(lambda: run_auto_analyze(content, req.filename, space, **this.with_table()), "auto_analyze")))
+        with privacy.about(space, [this]):
+            out = _model_request(lambda: run_auto_analyze(content, req.filename, space, **this.with_table()), "auto_analyze")
+        return _keep_report(this, scrub_result(out))
     except Exception as e:
         return _server_error(e)
 
@@ -1637,8 +1742,9 @@ def auto_analyze_chart(req: ChartRedoRequest, space: Changes):
 
     try:
         this = _Open(req, space)
-        return _keep_chart(this, req, _redo_counted(this, req, lambda used: scrub_result(_model_request(lambda: redo_chart(
-            content, req.filename, space, req.title, req.spec, req.why, file_key=this.key, used=used, **this.with_table())))))
+        with privacy.about(space, [this]):
+            return _keep_chart(this, req, _redo_counted(this, req, lambda used: scrub_result(_model_request(lambda: redo_chart(
+                content, req.filename, space, req.title, req.spec, req.why, file_key=this.key, used=used, **this.with_table())))))
     except Exception as e:
         return _server_error(e)
 
@@ -1653,14 +1759,15 @@ def auto_analyze_followup(req: FollowUpRequest, space: Changes):
 
     try:
         this = _Open(req, space)
-        return _keep_followup(this, req, scrub_result(_model_request(lambda: answer_followup(
-            content, req.filename,
-            [i.model_dump() for i in req.insights],
-            req.question,
-            [qa.model_dump() for qa in req.priorQa],
-            space,
-            **this.with_table(),
-        ))))
+        with privacy.about(space, [this]):
+            return _keep_followup(this, req, scrub_result(_model_request(lambda: answer_followup(
+                content, req.filename,
+                [i.model_dump() for i in req.insights],
+                req.question,
+                [qa.model_dump() for qa in req.priorQa],
+                space,
+                **this.with_table(),
+            ))))
     except Exception as e:
         return _server_error(e)
 
@@ -1691,7 +1798,8 @@ def multi_table_query(req: MultiTableQueryRequest, space: Changes):
     audit_log.bind(dataset_ids=[str(this.dataset.id) for this in opened if this.dataset])
 
     try:
-        out = scrub_result(_model_request(lambda: run_multi_table_query(tables, req.query, space)))
+        with privacy.about(space, opened):
+            out = scrub_result(_model_request(lambda: run_multi_table_query(tables, req.query, space)))
         return _keep_join(opened, [ds.alias for ds in req.datasets], req.query, out)
     except Exception as e:
         return _server_error(e)

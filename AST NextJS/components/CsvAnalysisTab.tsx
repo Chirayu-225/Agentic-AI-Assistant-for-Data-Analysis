@@ -26,6 +26,7 @@ import type {
   JobStatus,
 } from "@/lib/pythonClient";
 import { formatNoteItems } from "@/lib/formatNotes";
+import SentToAi from "@/components/SentToAi";
 import { plainError } from "@/lib/plainError";
 import { useLongJob } from "@/lib/useLongJob";
 import { ask } from "@/lib/ask";
@@ -366,6 +367,7 @@ export default function CsvAnalysisTab({ file }: { file: UploadedFile | null }) 
           )}
           {profile?.dataset && <VersionNotice filename={file.filename} facts={profile.dataset} />}
           {profile && <DatasetProfile profile={profile} />}
+          {profile?.success && <SentToAi item={{ fileUrl: file.url, filename: file.filename }} version={stage} />}
 
           {/* The ask, explicitly — rule-based cleaning rewrites values
               (fills nulls, reparses currency/dates/etc.), so it doesn't
