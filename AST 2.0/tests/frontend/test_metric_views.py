@@ -15,6 +15,8 @@ const held = (mayAccept) => ({ held: [file({ name: "new.csv", reasons: [{ code: 
 const offer = (o) => ({ datasetId: "d", dates: [{ column: "day", first: "2026-10-01", last: "2026-10-31" }, { column: "paid", first: "2026-10-02", last: "2026-11-05" }], feeds: [], ...o });
 const form = (o) => out(h(newer.NewerDataForm, { offer: offer(o), busy: false, onSend() {} }));
 const fig = load("lib/figures"), mf = load("lib/metricForm");
+const kf = load("lib/kpiForm");
+const kpi = (o) => ({ id: "k", metric: metric({}), period: "week", target: 300, rules: [{ kind: "unusual", settings: {}, enabled: true, why: "There are fewer than 12." }, { kind: "limit", settings: {}, enabled: false, why: "hidden" }], last: series({}), ...o });
 const v = (name, value) => ({ start: "2026-12-01", name, value, rows: 3 });
 const series = (o) => ({ period: "week", completeTo: "2026-12-13", withoutDate: 0, openRows: 0, problem: "", values: [v("week of 30 Nov 2026", 400), v("week of 7 Dec 2026", 290)], ...o });
 const metric = (o) => ({ id: "m", feedId: "f", feed: "Sales", name: "Net <b>revenue</b>", description: "", version: 1, changedAt: "2026-12-14T10:00:00+00:00", sentence: "Sum of amount, by day.", unit: "₹", better: "higher", last: series({}), ...o });
@@ -30,6 +32,11 @@ process.stdout.write(JSON.stringify({
   chart: out(h(load("components/SeriesChart").default, { title: "Net", unit: "₹", points: [v("one", 1), v("two", null), v("three", 3), { name: "four", value: 4, expected: true, low: 2, high: 6 }] })),
   preview: out(h(load("components/MetricForm").Preview, { sentence: "Sum of <b>.", unit: "₹", last: series({ withoutDate: 12 }) })),
   suggested: out(h(load("components/MetricWords").Suggestions, { onOpen() {}, found: [{ name: "Net <i>x</i>", sentence: "Sum of amount.", note: "No row has “Paid” in status: check the spelling.", definition: {} }] })),
+  card: out(h(load("components/MonitorHome").KpiCard, { onChange() {}, onStop() {}, kpi: kpi({}) })), calm: out(h(load("components/MonitorHome").KpiCard, { kpi: kpi({ target: 250, rules: [], last: null }) })),
+  alert: out(h(load("components/Alerts").AlertRow, { onChanged() {}, metricId: "m", alert: { id: "a", kind: "limit", sentence: "It was <b>low</b>.", state: "seen", note: "n", at: "2026-12-14T00:00:00Z", handledAt: "2026-12-15T00:00:00Z", handledBy: "ben@example.com" } })),
+  line: [[1, null, 3, 2], [1], [null, null], [2, 2]].map((values) => out(h(load("components/SmallLine").default, { values, target: null }))),
+  kpiForm: [kf.toKpi({ ...kf.NEW_KPI, target: "1,200.5", below: "−3", percent: "20", direction: "down" }), kf.toKpi({ ...kf.NEW_KPI, unusual: false }), kf.fromKpi(5, kf.toKpi({ ...kf.NEW_KPI, above: "7", percent: "12" }).rules), ["abc", "1e5", "1.2.3"].map((above) => { try { kf.toKpi({ ...kf.NEW_KPI, above }); return ""; } catch (e) { return e.message; } })],
+  targets: [[5, 5, "higher"], [4, 5, "higher"], [4, 5, "lower"], [6, 5, "lower"], [5, 5, "neither"], [null, 5, "higher"], [5, null, "higher"]].map((a) => kf.onTarget(...a)),
   figures: [[0, "₹"], [null, "₹"], [-1234.567, "₹"], [0.0123, ""], [12.5, "%"], [3, "kg"]].map((a) => fig.figure(...a)),
   changes: [[100, 112.5], [0, 5], [-10, 5], [100, 100], [null, 5], [200, 100]].map((a) => fig.change(...a, "₹")),
   ticks: [fig.ticks(0, 97), fig.ticks(-40, 1200), fig.ticks(0, 0), fig.ticks(0, 0.07)],
@@ -72,6 +79,15 @@ def main():
     check("the chart: a missing value is a gap, a forecast is dashed with its range", o["chart"].count('stroke-dasharray="6 4"') == 1 and "NaN" not in o["chart"] and o["chart"].count("M") >= 4 and "Show as a table" in w["chart"], o["chart"][:600])
     check("before saving: the definition as text, the values, and rows without a date", all(x in w["preview"] for x in ("Sum of <b>.", "₹290", "12 rows have no date")), w["preview"])
     check("suggestions: said to be the AI's and not saved, with the sentence made by code and a warning", all(x in w["suggested"] for x in ("Suggested by the AI", "Nothing is saved until you check", "Net <i>x</i>", "Sum of amount.", "check the spelling")), w["suggested"])
+    print("\n== monitoring ==")
+    check("a card: value, change, target with a word and a sign, and what a rule cannot say", all(x in w["card"] for x in ("₹290", "−27.5% against week of 30 Nov 2026", "Target ₹300", "✕ not met", "Unusual values cannot be watched now: There are fewer than 12.", "Stop watching")) and "hidden" not in w["card"], w["card"])
+    check("... for a viewer without buttons, and not computed yet is said", "Stop watching" not in w["calm"] and "Not computed yet." in w["calm"] and "No rule gives an alert" in w["calm"], w["calm"])
+    check("an alert: its sentence as text, who handled it, and what can be done", all(x in w["alert"] for x in ("It was <b>low</b>.", "○ Seen", "by ben@example.com", "Close", "Open again")) and "Mark as seen" not in w["alert"] and "<b>low" not in o["alert"], w["alert"])
+    check("the small line: a gap for a missing value, nothing for less than two", o["line"][0].count("M") == 2 and "NaN" not in "".join(o["line"]) and o["line"][1] == o["line"][2] == "" and "<svg" in o["line"][3], o["line"])
+    a, b, c, bad = o["kpiForm"]
+    check("the form: typed numbers, an emptied rule is switched off, and back again", a["target"] == 1200.5 and [(r["kind"], r["enabled"]) for r in a["rules"]] == [("limit", True), ("change", True), ("unusual", True)] and a["rules"][0]["settings"] == {"above": None, "below": -3}
+          and not any(r["enabled"] for r in b["rules"]) and (c["target"], c["above"], c["below"], c["percent"]) == ("5", "7", "", "12") and all("Type a number" in x for x in bad), o["kpiForm"])
+    check("a target is met or missed only where a direction is better", o["targets"] == ["met", "missed", "met", "missed", None, None, None], o["targets"])
     print("\n== figures ==")
     check("how they are written", o["figures"] == ["₹0", "not available", "−₹1,234.57", "0.0123", "12.5%", "3 kg"], o["figures"])
     check("a change from 0 or from below 0 is a difference, not a percentage", o["changes"] == ["+12.5%", "+₹5", "+₹15", "no change", "", "−50%"], o["changes"])

@@ -17,14 +17,17 @@ from jobs import dataset as dataset_work
 from jobs import privacy
 from llm.resilience import UserFacingError
 from metrics import catalogue, definition, periods, source, values
-from monitoring import arrivals
-from storage import datasets, feeds, metric_rows
+from monitoring import arrivals, rules, words
+from auth import workspaces
+from storage import checks, datasets, feeds, kpi_rows, metric_rows
 
 NO_SUCH_FEED = {"success": False, "error": "This regular table is not available. Reload the page to see your list."}
 NO_SUCH_METRIC = {"success": False, "error": "This metric is not available. Reload the page to see your list."}
+NO_SUCH_KPI = {"success": False, "error": "This figure is not watched any more. Reload the page to see your list."}
+NO_SUCH_ALERT = {"success": False, "error": "This alert is not available. Reload the page to see your list."}
 NO_SUCH_FILE = {"success": False, "error": "This dataset is not available. Reload the page to see your list."}
-IN_PATH = "feeds|metrics"                       # the first parts of these addresses, for the log, which leaves the ids out
-SAID = (UserFacingError, metric_specialist.Refused, feeds.Refused, arrivals.Refused, catalogue.Refused, source.NotReadable, definition.Unusable)        # their text is written for the user
+IN_PATH = "feeds|metrics|kpis|alerts"                       # the first parts of these addresses, for the log, which leaves the ids out
+SAID = (UserFacingError, rules.Refused, metric_specialist.Refused, feeds.Refused, arrivals.Refused, catalogue.Refused, source.NotReadable, definition.Unusable)        # their text is written for the user
 
 Id = Annotated[str, Field(max_length=64)]
 
@@ -81,6 +84,29 @@ class MetricChange(BaseModel):
     definition: Optional[dict] = None
 
 
+class RuleSettings(BaseModel):
+    kind: Literal["limit", "change", "unusual"]
+    settings: dict = {}
+    enabled: bool = True
+
+
+class NewKpi(BaseModel):
+    metricId: Id
+    period: Literal["day", "week", "month"] = "week"
+    target: Optional[float] = None
+    rules: Annotated[list[RuleSettings], Field(max_length=3)] = []
+
+
+class KpiChange(BaseModel):
+    target: Optional[float] = None
+    rules: Annotated[list[RuleSettings], Field(max_length=3)] = []
+
+
+class AlertChange(BaseModel):
+    state: Literal["open", "seen", "closed"]
+    note: Annotated[str, Field(max_length=500)] = ""
+
+
 class HeldFile(BaseModel):
     datasetId: Id
 
@@ -112,6 +138,30 @@ def _series(s: catalogue.Series, period: str) -> dict:
 def _last(s: Optional[catalogue.Series], period: str) -> Optional[dict]:
     """For a list: the last two periods. None: nothing was computed for this file yet."""
     return s and _series(catalogue.Series(s.values[-2:], s.complete_to, s.without_date, s.open_rows, s.problem), period)
+
+
+SHOWN = 13                      # so many periods are in the small line of a watched figure
+
+
+def _checked_rules(wanted: list[RuleSettings]) -> list:
+    if len({r.kind for r in wanted}) != len(wanted):
+        raise rules.Refused("There can be one rule of each kind.")
+    return [(r.kind, rules.read(r.kind, r.settings), r.enabled) for r in wanted]
+
+
+def _kpi(k: kpi_rows.Kpi, m: metric_rows.Metric, feed: feeds.Feed, s: Optional[catalogue.Series]) -> dict:
+    """`why`: what a rule cannot say now, in words, so that silence is never taken for "all is well"."""
+    values_now = {v.start: v.value for v in s.values} if s else {}
+    last = s.values[-1].start if s and s.values else None
+    shown = [{"kind": r.kind, "settings": r.settings, "enabled": r.enabled, "why": rules.judge(r.kind, r.settings, k.period, values_now, last).why_not if last and r.enabled else ""} for r in k.rules]
+    short = s and _series(catalogue.Series(s.values[-SHOWN:], s.complete_to, s.without_date, s.open_rows, s.problem), k.period)
+    return {"id": str(k.id), "metric": {**_metric(m), "feed": feed.name}, "period": k.period, "target": k.target, "rules": shown, "last": short}
+
+
+def _alert(a: kpi_rows.Alert, names: dict) -> dict:
+    return {"id": str(a.id), "kind": a.kind, "kpiId": str(a.kpi_id) if a.kpi_id else None, "feedId": str(a.feed_id), "start": a.period_start.isoformat(), "sentence": words.sentence(a.kind, a.period_start, a.facts),
+            "state": a.state, "note": a.note, "at": a.created_at.isoformat(timespec="seconds"), "handledAt": a.handled_at.isoformat(timespec="seconds") if a.handled_at else None,
+            "handledBy": names.get(str(a.handled_by), workspaces.FORMER) if a.handled_at and names else None}
 
 
 def _written(w: metric_specialist.Written) -> dict:
@@ -183,8 +233,6 @@ def add(app, tools: SimpleNamespace) -> None:
             if done is None:
                 return NO_SUCH_FEED
             audit_log.record("feed_data", kind=done.state)
-            if done.state == feeds.CURRENT:
-                catalogue.compute(space, feeds.get(space, feed_id), metric_rows.list_all(space, feeds.as_id(feed_id)))
             return {"success": True, "state": done.state, "reasons": reasons(done.reasons), "feed": _feed(feeds.get(space, feed_id))}
         return answer(work)
 
@@ -330,3 +378,85 @@ def add(app, tools: SimpleNamespace) -> None:
         def work():
             return goes_with.metric(space, metric_id) is not None and metric_rows.erase(space, feeds.as_id(metric_id))
         return deleted(space, "metric_deleted", NO_SUCH_METRIC, work)
+
+    # ── the Monitor page ─────────────────────────────────────────────────────
+    def one_kpi(space, kpi_id) -> Optional[dict]:
+        k = kpi_rows.get(space, kpi_id)
+        m = k and metric_rows.get(space, k.metric_id)
+        found = m and feeds.get(space, m.feed_id)
+        return _kpi(k, m, found, catalogue.kept(space, found, m, k.period)) if found else None
+
+    @app.get("/kpis")
+    def list_kpis(space: Reads):
+        def work():
+            tables, metrics = {f.id: f for f in feeds.list_all(space)}, {m.id: m for m in metric_rows.list_all(space)}
+            found = [k for k in kpi_rows.list_all(space) if k.metric_id in metrics and k.feed_id in tables]
+            return {"success": True, "checking": bool(checks.running(space)),
+                    "kpis": [_kpi(k, metrics[k.metric_id], tables[k.feed_id], catalogue.kept(space, tables[k.feed_id], metrics[k.metric_id], k.period)) for k in found]}
+        return answer(work)
+
+    @app.post("/kpis")
+    def make_kpi(req: NewKpi, space: Changes):
+        def work():
+            m = metric_rows.get(space, req.metricId)
+            made = m and kpi_rows.make(space, m.id, m.feed_id, req.period, rules.number_or_none(req.target, "the target"), _checked_rules(req.rules))
+            if not made:
+                return NO_SUCH_METRIC
+            audit_log.record("kpi_made")
+            return {"success": True, "kpi": one_kpi(space, made)}
+        return answer(work)
+
+    @app.get("/kpis/{kpi_id}")
+    def get_kpi(kpi_id: str, space: Reads):
+        def work():
+            found = one_kpi(space, kpi_id)
+            return {"success": True, "kpi": found} if found else NO_SUCH_KPI
+        return answer(work)
+
+    @app.patch("/kpis/{kpi_id}")
+    def change_kpi(kpi_id: str, req: KpiChange, space: Changes):
+        def work():
+            k = kpi_rows.get(space, kpi_id)
+            if k is None or not kpi_rows.change(space, k, rules.number_or_none(req.target, "the target"), _checked_rules(req.rules)):
+                return NO_SUCH_KPI
+            audit_log.record("kpi_changed")
+            return {"success": True, "kpi": one_kpi(space, k.id)}
+        return answer(work)
+
+    @app.get("/kpis/{kpi_id}/deletion")
+    def kpi_deletion(kpi_id: str, space: Changes):
+        return answer(lambda: tools.goes_with(goes_with.kpi(space, kpi_id), NO_SUCH_KPI))
+
+    @app.delete("/kpis/{kpi_id}")
+    def delete_kpi(kpi_id: str, space: Changes):
+        def work():
+            return goes_with.kpi(space, kpi_id) is not None and kpi_rows.erase(space, feeds.as_id(kpi_id))
+        return deleted(space, "kpi_deleted", NO_SUCH_KPI, work)
+
+    @app.get("/alerts")
+    def list_alerts(space: Reads, state: Literal["open", "seen", "closed", "all", "count"] = "open"):
+        """"count": only how many are open, for the header."""
+        def work():
+            out = {"success": True, "open": kpi_rows.count_open(space)}
+            if state == "count":
+                return out
+            names = workspaces.names(space) if space.team else {}
+            return {**out, "alerts": [_alert(a, names) for a in kpi_rows.alerts(space, None if state == "all" else state)]}
+        return answer(work)
+
+    @app.get("/alerts/{alert_id}")
+    def one_alert(alert_id: str, space: Reads):
+        def work():
+            found = kpi_rows.alert(space, alert_id)
+            return {"success": True, "alert": _alert(found, workspaces.names(space) if space.team else {})} if found else NO_SUCH_ALERT
+        return answer(work)
+
+    @app.patch("/alerts/{alert_id}")
+    def handle_alert(alert_id: str, req: AlertChange, space: Changes):
+        def work():
+            found = kpi_rows.alert(space, alert_id)
+            if found is None or not kpi_rows.handle(space, found.id, req.state, req.note):
+                return NO_SUCH_ALERT
+            audit_log.record("alert_handled", kind=req.state)
+            return {"success": True, "alert": _alert(kpi_rows.alert(space, found.id), workspaces.names(space) if space.team else {})}
+        return answer(work)

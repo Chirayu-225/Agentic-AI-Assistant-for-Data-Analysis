@@ -15,7 +15,7 @@ from dataclasses import dataclass, field
 from datetime import date, datetime
 from typing import Optional
 
-from storage import database
+from storage import checks, database
 
 MOST = 50
 HELD, CURRENT, REPLACED = "held", "current", "replaced"
@@ -120,6 +120,8 @@ def put(space, feed_id, dataset_id, state: str, complete_to: date, reasons: list
         conn.execute("INSERT INTO feed_files (feed_id, dataset_id, workspace_id, state, complete_to, reasons) VALUES (%s, %s, %s, %s, %s, %s) "
                      "ON CONFLICT (feed_id, dataset_id) DO UPDATE SET state = EXCLUDED.state, complete_to = EXCLUDED.complete_to, reasons = EXCLUDED.reasons, added_at = clock_timestamp()",
                      (feed_id, dataset_id, str(space), state, complete_to, json.dumps(reasons)))
+        if state == CURRENT:
+            checks.soon(conn, space, feed_id=feed_id)
         return True
 
 

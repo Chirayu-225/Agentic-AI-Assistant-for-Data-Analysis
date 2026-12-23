@@ -18,7 +18,7 @@ import uuid
 from datetime import date
 
 from tests.metrics import planted
-from tests.support import signed, signing
+from tests.support import checks, signed, signing
 
 FAIL = []
 H = {"x-service-secret": signing.SERVICE_SECRET}
@@ -124,7 +124,9 @@ def main():
     more.loc[len(more)] = {**{c: None for c in more.columns}, "order_date": "2026-12-15", "region": "South", "amount": 1000.0, "status": "paid", "contact_email": "x@example.com"}
     new = upload("sales-2.csv", more)
     got = send(asha, "POST", f"/feeds/{feed}/files", {"datasetId": new, "completeTo": "2026-12-20"})
-    check("it is used, and its values are there at once", got["state"] == "current" and send(asha, "GET", "/metrics")["metrics"][0]["last"]["values"][-1]["value"] == 1000.0, got)
+    with contextlib.redirect_stdout(io.StringIO()):
+        done = checks.do()
+    check("it is used, and one check computes its values", got["state"] == "current" and done >= 1 and send(asha, "GET", "/metrics")["metrics"][0]["last"]["values"][-1]["value"] == 1000.0, got)
     lacks = upload("sales-3.csv", more.drop(columns=["amount"]))
     got = send(asha, "POST", f"/feeds/{feed}/files", {"datasetId": lacks, "completeTo": "2026-12-20"})
     check("a file without a column that a metric uses is held, and names it", got["state"] == "held" and "amount" in got["reasons"][0]["text"] and one()["series"]["values"][-1]["value"] == 1000.0, got)

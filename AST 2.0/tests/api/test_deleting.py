@@ -100,7 +100,7 @@ def belongs_to(db, user_id: str) -> dict:
     from storage import local_store
     out = {}
     with db.connect("ast_owner") as c:
-        for table in ("users", "identities", "sessions", "datasets", "dataset_versions", "documents", "history", "results", "result_sources", "usage_daily", "feeds", "feed_files", "metrics", "metric_versions", "metric_runs", "metric_values"):
+        for table in ("users", "identities", "sessions", "datasets", "dataset_versions", "documents", "history", "results", "result_sources", "usage_daily", "feeds", "feed_files", "metrics", "metric_versions", "metric_runs", "metric_values", "kpis", "alert_rules", "alerts"):
             out[table] = sorted(map(repr, c.execute(f"SELECT * FROM {table} WHERE {'id' if table == 'users' else 'user_id' if table in ('identities', 'sessions', 'usage_daily') else 'workspace_id'} = %s", (user_id,)).fetchall()))
         out["audit"] = c.execute("SELECT count(*), count(detail) FROM audit_entries WHERE actor = (SELECT audit_actor FROM users WHERE id = %s)", (user_id,)).fetchone()
     for folder, _, names in os.walk(local_store.user_dir(user_id)):

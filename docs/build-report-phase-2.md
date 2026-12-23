@@ -7,7 +7,7 @@ One section for each step of section 13 in [the design](design/phase-2.md), in t
 ## P2: calculations
 
 - **Commit:** `43df5e5`
-- **Checks:** suite 171 of 173 in the full run; the eval gate (47 of 47 correct), the type check and the build passed. The two others passed when they were run again: `test_readme_commands`, because the README gave the old number of test modules, and `test_two_workspaces`, whose port was still in use by the test before it.
+- **Checks:** suite 171 of 173 in the full run; the eval gate (56 of 56 correct), the type check and the build passed. The two others passed when they were run again: `test_readme_commands`, because the README gave the old number of test modules, and `test_two_workspaces`, whose port was still in use by the test before it.
 - **Safeguards broken:** 16, all caught.
 - **Migration:** none.
 - **Changes from the design:** the tests of this branch use the ports 8200 and 3200, and the check of migration numbers allows the gap from 0020 to 0029.
@@ -17,7 +17,7 @@ One section for each step of section 13 in [the design](design/phase-2.md), in t
 ## P3: usual range and forecast
 
 - **Commit:** `beb8e17`
-- **Checks:** suite 173 of 174 in the full run; the eval gate (47 of 47 correct), the type check and the build passed. `test_sign_in` had found its port still in use by the test before it, and passed when it was run again.
+- **Checks:** suite 173 of 174 in the full run; the eval gate (56 of 56 correct), the type check and the build passed. `test_sign_in` had found its port still in use by the test before it, and passed when it was run again.
 - **Safeguards broken:** 7, all caught.
 - **Migration:** none.
 - **Changes from the design:** none.
@@ -26,7 +26,7 @@ One section for each step of section 13 in [the design](design/phase-2.md), in t
 ## P1: calls counted for each model
 
 - **Commit:** `9d1ee43`
-- **Checks:** suite 174 of 175 in the full run; the eval gate (47 of 47 correct), the type check and the build passed. `test_long_jobs` passed after the correction named under P2.
+- **Checks:** suite 174 of 175 in the full run; the eval gate (56 of 56 correct), the type check and the build passed. `test_long_jobs` passed after the correction named under P2.
 - **Safeguards broken:** 9, all caught.
 - **Migration:** `0030_calls_of_each_model.sql`
 - **Changes from the design:** none. 90 calls a day for each of the two main models (`LLM_MODEL_DAILY_LIMIT`), until the real limits are known.
@@ -35,7 +35,7 @@ One section for each step of section 13 in [the design](design/phase-2.md), in t
 ## M1: regular tables
 
 - **Commit:** `d3861ef`
-- **Checks:** suite 175 of 177 in the full run; the eval gate (47 of 47 correct), the type check and the build passed. The two others hold lists of all addresses, which did not know the new ones. Both passed after that was added.
+- **Checks:** suite 175 of 177 in the full run; the eval gate (56 of 56 correct), the type check and the build passed. The two others hold lists of all addresses, which did not know the new ones. Both passed after that was added.
 - **Safeguards broken:** 12, all caught.
 - **Migration:** `0031_regular_tables.sql`
 - **Changes from the design:** none.
@@ -45,7 +45,7 @@ One section for each step of section 13 in [the design](design/phase-2.md), in t
 ## M2: metrics
 
 - **Commit:** `8ae5925`
-- **Checks:** suite 177 of 178 in the full run; the eval gate (47 of 47 correct), the type check and the build passed. `test_long_jobs` passed after the correction named under P2.
+- **Checks:** suite 177 of 178 in the full run; the eval gate (56 of 56 correct), the type check and the build passed. `test_long_jobs` passed after the correction named under P2.
 - **Safeguards broken:** 10, all caught.
 - **Migration:** `0032_metrics.sql`
 - **Changes from the design:** one more table (`metric_runs`) keeps the end of each computation. There is no archive of metrics: one is changed or deleted. The whole history is computed again with a new version. Every metric uses the date column of its regular table.
@@ -53,8 +53,17 @@ One section for each step of section 13 in [the design](design/phase-2.md), in t
 
 ## M3: metrics from words and in questions
 
-- **Checks:** suite 180 of 180; the eval gate (47 of 47 correct), the type check and the build passed.
+- **Commit:** `0d31738`
+- **Checks:** suite 180 of 180; the eval gate (56 of 56 correct), the type check and the build passed.
 - **Safeguards broken:** 6, all caught.
 - **Migration:** none.
 - **Changes from the design:** a question uses one metric at a time, without another calculation beside it, and only when its name stands in the question. Questions about very large files do not use metrics.
 - **Risks:** a real model was not tried, so how often it writes a usable definition is not known.
+
+## K1: checks, watched figures, alerts
+
+- **Checks:** suite 181 of 181; the eval gate (56 of 56 correct), the type check and the build passed.
+- **Safeguards broken:** 8, all caught.
+- **Migration:** `0033_monitoring.sql`
+- **Changes from the design:** checks have their own lane in the queue. Only the last finished period raises an alert. A limit or an unusual value is not repeated while it stays outside. The value of a day is compared with the same day of the week.
+- **Risks:** badly chosen limits give too many or too few alerts.

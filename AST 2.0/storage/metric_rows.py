@@ -14,7 +14,7 @@ from dataclasses import dataclass
 from datetime import date, datetime
 from typing import Optional
 
-from storage import database
+from storage import checks, database
 from storage.feeds import Refused, as_id, clean_name
 
 MOST = 50                                       # for each regular table
@@ -121,6 +121,7 @@ def change(space, metric: Metric, name: str, description: str, definition: Optio
                         _version(conn, space, metric.id, metric.version_no + 1, definition, columns or {})
                 except psycopg.errors.UniqueViolation:
                     raise Refused(CHANGED) from None
+                checks.soon(conn, space, feed_id=metric.feed_id)
             return True
     except psycopg.errors.UniqueViolation:
         raise Refused(NAME_TAKEN) from None

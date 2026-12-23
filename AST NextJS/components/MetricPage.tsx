@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { Button, Problem, Section, Waiting } from "@/components/BiParts";
 import DeleteDialog, { DeleteButton } from "@/components/DeleteDialog";
+import KpiForm from "@/components/KpiForm";
 import MetricForm from "@/components/MetricForm";
 import { useWorkspace, WorkspaceLink } from "@/components/OpenWorkspace";
 import SeriesChart from "@/components/SeriesChart";
@@ -57,6 +58,7 @@ export default function MetricPage({ id }: { id: string }) {
   const [shown, setShown] = useState<OneMetric | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
+  const [watching, setWatching] = useState(false);
   const [deleting, setDeleting] = useState(false);
 
   const read = useCallback(async () => {
@@ -85,11 +87,13 @@ export default function MetricPage({ id }: { id: string }) {
             </div>
             {workspace.mayChange && (
               <div className="flex gap-3">
+                <Button onClick={() => setWatching((w) => !w)}>Watch this figure</Button>
                 <Button onClick={() => setEditing((e) => !e)}>Change</Button>
                 <DeleteButton name={shown.metric.name} onClick={() => setDeleting(true)} />
               </div>
             )}
           </div>
+          {watching && <KpiForm metricId={id} onCancel={() => setWatching(false)} onSaved={() => router.push(inWorkspace(workspace.id, "/monitor"))} />}
           {editing && <MetricForm key={shown.metric.version} feeds={[]} metric={shown.metric} onCancel={() => setEditing(false)} onSaved={() => (setEditing(false), void read())} />}
           <div role="group" aria-label="Period" className="flex gap-2">
             {PERIODS.map((p) => (

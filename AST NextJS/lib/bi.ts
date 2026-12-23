@@ -19,6 +19,8 @@ interface Offered {
 export const BI = {
   feeds: { what: "regular table", list: ["GET", "POST"], actions: ["offer"], item: ["GET", "PATCH"], steps: { columns: "GET", files: "POST", "leave-out": "POST" } },
   metrics: { what: "metric", list: ["GET", "POST"], actions: ["preview", "from-words", "suggestions"], item: ["GET", "PATCH"], steps: {} },
+  kpis: { what: "watched figure", list: ["GET", "POST"], actions: [], item: ["GET", "PATCH"], steps: {} },
+  alerts: { what: "alert", list: ["GET"], actions: [], item: ["GET", "PATCH"], steps: {} },
 } satisfies Record<string, Offered>;
 
 export type BiKind = keyof typeof BI;
@@ -118,4 +120,35 @@ export interface WrittenMetric {
   definition: MetricDefinition;
   sentence: string;
   note: string;
+}
+
+export type RuleKind = "limit" | "change" | "unusual";
+export interface KpiRule {
+  kind: RuleKind;
+  settings: { above?: number | null; below?: number | null; percent?: number; direction?: string; against?: string };
+  enabled: boolean;
+  why?: string; // why this rule cannot say anything now, in words
+}
+
+export interface Kpi {
+  id: string;
+  metric: Metric;
+  period: Period;
+  target: number | null;
+  rules: KpiRule[];
+  last: Series | null; // null: not computed yet
+}
+
+export interface Alert {
+  id: string;
+  kind: string;
+  kpiId: string | null;
+  feedId: string;
+  start: string;
+  sentence: string;
+  state: "open" | "seen" | "closed";
+  note: string;
+  at: string;
+  handledAt: string | null;
+  handledBy: string | null;
 }
