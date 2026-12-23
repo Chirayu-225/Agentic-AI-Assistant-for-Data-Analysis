@@ -8,6 +8,7 @@ import InfoCards from "@/components/InfoCards";
 import SystemCapabilities from "@/components/SystemCapabilities";
 import DatasetProfile from "@/components/DatasetProfile";
 import SaveNote from "@/components/SaveNote";
+import NewerData from "@/components/NewerData";
 import VersionNotice from "@/components/VersionNotice";
 import CleaningReport, { type AgentBlanks, type LiveStats } from "@/components/CleaningReport";
 import CleaningAgentReport, { type FillChoice, type ScaleChoice } from "@/components/CleaningAgentReport";
@@ -367,6 +368,7 @@ export default function CsvAnalysisTab({ file }: { file: UploadedFile | null }) 
           )}
           {profile?.dataset && <VersionNotice filename={file.filename} facts={profile.dataset} />}
           {profile && <DatasetProfile profile={profile} />}
+          {profile && <NewerData key={file.url} fileUrl={file.url} filename={file.filename} />}
           {profile?.success && <SentToAi item={{ fileUrl: file.url, filename: file.filename }} version={stage} />}
 
           {/* The ask, explicitly — rule-based cleaning rewrites values

@@ -1,0 +1,62 @@
+/**
+ * lib/bi.ts — regular tables, and what is built on them (docs/design/phase-2.md): the addresses below /api/bi, and what comes back.
+ *
+ *   /api/bi/<kind>               GET the list, POST a new one
+ *   /api/bi/<kind>/<action>      POST something that is not about one item
+ *   /api/bi/<kind>/<id>          GET, PATCH
+ *   /api/bi/<kind>/<id>/<step>   GET or POST something about one
+ *
+ * Only the names in BI reach the Python service, which checks every value again. Deleting has its own address (lib/deletion.ts).
+ */
+interface Offered {
+  what: string; // for messages: "This regular table could not be ..."
+  list: ("GET" | "POST")[];
+  actions: string[];
+  item: ("GET" | "PATCH")[];
+  steps: Record<string, "GET" | "POST">;
+}
+
+export const BI = {
+  feeds: { what: "regular table", list: ["GET", "POST"], actions: ["offer"], item: ["GET", "PATCH"], steps: { files: "POST", "leave-out": "POST" } },
+} satisfies Record<string, Offered>;
+
+export type BiKind = keyof typeof BI;
+export const biKind = (kind: string): BiKind | null => (Object.prototype.hasOwnProperty.call(BI, kind) ? (kind as BiKind) : null);
+export const offered = (kind: BiKind): Offered => BI[kind];
+export const MOST_TEXT = 100_000; // of a request
+
+export interface HeldReason {
+  code: string;
+  text: string;
+  mayAccept: boolean;
+}
+
+export interface FeedFile {
+  datasetId: string;
+  name: string;
+  completeTo: string; // a day: 2026-12-20
+  addedAt: string;
+  reasons?: HeldReason[]; // of a held file
+}
+
+export interface Feed {
+  id: string;
+  name: string;
+  dateColumn: string;
+  expectedEvery: number | null; // days
+  current: FeedFile | null;
+  held: FeedFile[];
+  earlier: number;
+}
+
+export interface FeedOffer {
+  datasetId: string;
+  dates: { column: string; first: string; last: string }[];
+  feeds: { id: string; name: string; dateColumn: string; isCurrent: boolean; fits: boolean }[];
+}
+
+export type Answer<T = object> = { success: boolean; error?: string } & Partial<T>;
+
+const day = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+/** A day without a time, such as 2026-12-20, is the same day everywhere. */
+export const dayWords = (iso: string): string => day.format(new Date(iso.slice(0, 10) + "T00:00:00Z"));

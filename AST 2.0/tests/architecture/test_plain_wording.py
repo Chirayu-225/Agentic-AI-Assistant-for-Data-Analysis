@@ -23,7 +23,7 @@ import tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 WEB = os.path.normpath(os.path.join(ROOT, "..", "AST NextJS"))
-PACKAGES = ["analysis", "auth", "data_cleaning", "execution", "ingestion", "jobs", "llm", "metrics", "rag", "security", "storage"]
+PACKAGES = ["analysis", "auth", "data_cleaning", "execution", "ingestion", "jobs", "llm", "metrics", "monitoring", "rag", "security", "storage"]
 
 RULES = [
     ("UPPER_SNAKE_CASE name", re.compile(r"\b[A-Z][A-Z0-9]*_[A-Z0-9_]*[A-Z0-9]\b")),
@@ -132,7 +132,7 @@ def scan_python(source, rel):
 
 
 def backend_offenders():
-    out, files = [], ["api.py"]
+    out, files = [], ["api.py", "bi_routes.py"]
     for pkg in PACKAGES:
         for d, dirs, names in os.walk(os.path.join(ROOT, pkg)):
             dirs[:] = [x for x in dirs if x != "__pycache__"]

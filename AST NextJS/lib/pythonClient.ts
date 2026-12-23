@@ -10,6 +10,7 @@
  *                          could call the service directly
  */
 
+import { MOST_TEXT } from "@/lib/bi";
 import type { ServiceChange, ServicePart } from "@/lib/service";
 import type { PrivacyAnswer, PrivacyChoices, PrivacyStep } from "@/lib/privacy";
 import { NextResponse } from "next/server";
@@ -1044,7 +1045,7 @@ export interface OpenDatasetResponse {
 }
 
 // Anything that is not an id is asked for as one that does not exist, so it can never name another route.
-const idOrNone = (id: string) => (/^[0-9a-f-]{36}$/i.test(id) ? id : "none");
+export const idOrNone = (id: string) => (/^[0-9a-f-]{36}$/i.test(id) ? id : "none");
 const datasetPath = (id: string) => `/datasets/${idOrNone(id)}`;
 
 export async function listDatasets(who: SignedIn, search: string): Promise<DatasetListResponse> {
@@ -1207,6 +1208,25 @@ export async function getServicePart(who: SignedIn, part: ServicePart, query: st
 
 export async function changePerson(who: SignedIn, { change, ...body }: ServiceChange): Promise<{ success: boolean; error?: string }> {
   return callPythonService(who, `/admin/${change}`, body);
+}
+
+// ── Regular tables and what is built on them (lib/bi.ts, bi_routes.py) ─────────
+/** The JSON object of a request, or null when there is none or it is too long. */
+export async function bodyOf(request: Request): Promise<Record<string, unknown> | null> {
+  const text = await request.text().catch(() => "");
+  if (!text || text.length > MOST_TEXT) return null;
+  try {
+    const body: unknown = JSON.parse(text);
+    return typeof body === "object" && body !== null && !Array.isArray(body) ? (body as Record<string, unknown>) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** `parts` are names from lib/bi.ts and checked ids: the routes below app/api/bi pass nothing else. */
+export async function callBi(who: SignedIn, method: "GET" | "POST" | "PATCH", parts: string[], body: object | null, query?: URLSearchParams): Promise<{ success: boolean; error?: string }> {
+  const asked = query?.toString().slice(0, 1000);
+  return (await send(who, method, `/${parts.join("/")}${asked ? `?${asked}` : ""}`, body, FILE_READ_TIMEOUT_MS)).json();
 }
 
 export async function getAnswer(who: SignedIn, id: string): Promise<SavedItemResponse> {

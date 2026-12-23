@@ -62,7 +62,7 @@ def routes():
     for d, _, files in os.walk(os.path.join(WEB, "app", "api")):
         if "route.ts" in files and "[..." not in d:         # [id] stands for an id that never existed
             with open(os.path.join(d, "route.ts"), encoding="utf-8") as f:
-                out += [(m, "/" + os.path.relpath(d, os.path.join(WEB, "app")).replace(os.sep, "/").replace("[id]", "00000000-0000-4000-8000-000000000000")) for m in
+                out += [(m, "/" + os.path.relpath(d, os.path.join(WEB, "app")).replace(os.sep, "/").replace("[id]", "00000000-0000-4000-8000-000000000000").replace("/bi/[kind]", "/bi/feeds")) for m in
                         re.findall(r"export (?:async )?function (GET|POST|PUT|PATCH|DELETE)\b", f.read())]
     return sorted(out)
 
@@ -82,7 +82,7 @@ def main():
 
         print("== before signing in ==")
         guest = site.browser()
-        for path in ("/", "/datasets", "/history", "/account", "/activity"):
+        for path in ("/", "/datasets", "/metrics", "/history", "/account", "/activity"):
             r = guest.get(path)
             check(f"{path} leads to the sign-in page", r.status_code == 307 and urlsplit(r.headers["location"]).path == "/signin"
                   and parse_qs(urlsplit(r.headers["location"]).query)["callbackUrl"] == [path], r.headers)

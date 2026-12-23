@@ -12,7 +12,7 @@ from datetime import datetime
 
 from auth import accounts, workspaces
 from erasure import erase
-from storage import added_by, database, datasets, documents, saved
+from storage import added_by, database, datasets, documents, feeds, saved
 from storage.space import Space, personal
 
 
@@ -67,8 +67,22 @@ def dataset(owner, dataset_id: str) -> dict | None:
         return None
     erase.refuse_if_not_allowed(owner, "dataset", found.id)
     used, made = _used(owner, [found.id])
-    return {"name": found.name, "goes": [_and([_n(found.version_count, "version"), *_made_from(used)])],
+    return {"name": found.name, "goes": [_and([_n(found.version_count, "version"), *_made_from(used)]), *_current_file(owner, [found.id])],
             "stays": _new_datasets(made) + _shared(owner, {found.file_sha256}, {found.id})}
+
+
+def _current_file(owner, dataset_ids: list) -> list[str]:
+    names = feeds.of_datasets(owner, dataset_ids)
+    return [f"the data of the regular table{'' if len(names) == 1 else 's'} {_and([f'“{n}”' for n in names])}, which then wait{'s' if len(names) == 1 else ''} for a new file"] if names else []
+
+
+def feed(owner, feed_id: str) -> dict | None:
+    found = feeds.get(owner, feed_id)
+    if found is None:
+        return None
+    if not feeds.may_erase(owner, found.id):
+        raise erase.NotYours()
+    return {"name": found.name, "goes": ["the regular table"], "stays": ["Every file that was used for it: those are datasets of their own."] * bool(found.files)}
 
 
 def document(owner, document_id: str) -> dict | None:
@@ -136,13 +150,19 @@ def _counts(owner: Space) -> dict[str, int]:
         return {"answers": count("history") + count("results"), "documents": count("documents"), "versions": count("dataset_versions")}
 
 
+def _regular(space) -> list[str]:
+    """What only some workspaces have, so it is named only when it is there."""
+    count = len(feeds.list_all(space))
+    return [_n(count, "regular table")] if count else []
+
+
 def team(space: Space) -> dict | None:
     """None: not an owner, or not a team."""
     if not space.team or space.role != "owner":
         return None
     about, counts, tables = workspaces.about(space), _counts(space), datasets.list_all(space)[1]
     others = len(about["members"]) - 1
-    return {"name": about["name"], "goes": [_n(tables, "dataset"), _n(counts["documents"], "document"), _n(counts["answers"], "saved answer")],
+    return {"name": about["name"], "goes": [_n(tables, "dataset"), _n(counts["documents"], "document"), _n(counts["answers"], "saved answer"), *_regular(space)],
             "members": [f"{_n(others, 'other member')} {'loses' if others == 1 else 'lose'} it too."] if others else []}
 
 
@@ -158,7 +178,7 @@ def everything(user_id) -> dict:
     known = {(d.file_sha256, d.file_type) for d in documents.list_all(owner, limit=None)[0]}
     never = sum((sha, documents.file_type(name)) not in known for _, name, sha in files)
     counts = {"signIns": sign_ins, "datasets": tables, "versions": versions, "documents": docs, "answers": answers, "neverIndexed": never}
-    goes = ["your account", _n(sign_ins, "linked sign-in"), _n(tables, "dataset"), _n(docs, "document"), _n(answers, "saved answer")]
+    goes = ["your account", _n(sign_ins, "linked sign-in"), _n(tables, "dataset"), _n(docs, "document"), _n(answers, "saved answer"), *_regular(owner)]
     if never:
         goes.append(f"{_n(never, 'uploaded document')} that {'was' if never == 1 else 'were'} never indexed")
     if alone:

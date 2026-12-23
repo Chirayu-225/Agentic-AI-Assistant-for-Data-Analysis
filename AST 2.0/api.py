@@ -40,6 +40,7 @@ import traceback
 import uuid
 from datetime import datetime, timezone
 from concurrent.futures import ThreadPoolExecutor
+from types import SimpleNamespace
 from typing import Annotated, Literal
 from urllib.parse import unquote
 
@@ -69,6 +70,7 @@ from data_cleaning import scale_service
 from analysis.auto_analyze_service import run_auto_analyze, answer_followup, redo_chart
 from analysis.multi_table_service import run_multi_table_query
 from analysis.join_export import export_result
+import bi_routes
 from storage import added_by
 from storage import versions
 from storage import working_table
@@ -250,7 +252,7 @@ _NOT_COUNTED = _QUIET_PATHS | {"/auth/sign-out"}        # signing out must alway
 _QUESTIONS = frozenset({"/analyze", "/rag/query", "/rag/insights", "/multi-table/query", "/auto-analyze/follow-up", "/auto-analyze/chart"})
 
 
-_IN_PATH = re.compile(r"^/(datasets|documents|history|results)/[^/]+")      # the log says what was asked for, not for which one
+_IN_PATH = re.compile(rf"^/(datasets|documents|history|results|{bi_routes.IN_PATH})/[^/]+")      # the log says what was asked for, not for which one
 
 
 @app.middleware("http")
@@ -2085,6 +2087,9 @@ def dataset_deletion(dataset_id: str, space: Changes):
 def delete_dataset(dataset_id: str, space: Changes):
     """The dataset with its versions, answers and reports, and every join result made from it."""
     return _dataset_route(lambda: _deleted(space, "dataset_deleted", NO_SUCH_DATASET, lambda: erase.dataset(space, dataset_id)))
+
+
+bi_routes.add(app, SimpleNamespace(Reads=Reads, Changes=Changes, limit=_limit, route=_dataset_route, goes_with=_goes_with, deleted=_deleted))
 
 
 @app.get("/documents/{document_id}/deletion")
