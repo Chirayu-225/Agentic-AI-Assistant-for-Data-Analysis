@@ -46,12 +46,13 @@ class Kind:
     too_many: str = "jobs waiting"
 
 
-INDEX, REPORT, AGENT, CHECK = "index_document", "auto_analyze", "clean_agent", "check_feed"
+INDEX, REPORT, AGENT, CHECK, FETCH = "index_document", "auto_analyze", "clean_agent", "check_feed", "fetch_feed"
 KINDS: dict[str, Kind] = {
     INDEX: Kind(SHORT, 1, "documents waiting to be indexed"),
     REPORT: Kind(LONG, 0),
     AGENT: Kind(LONG, 0),
     CHECK: Kind(CHECKS, 3),
+    FETCH: Kind(CHECKS, 2),             # added by the clock, with the same two numbers (migration 0034)
 }
 
 

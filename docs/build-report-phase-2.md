@@ -71,9 +71,18 @@ One section for each step of section 13 in [the design](design/phase-2.md), in t
 
 ## K2: schedules and late data
 
+- **Commit:** `720dacc`
 - **Checks:** suite 181 of 182 in the full run; the eval gate (56 of 56 correct), the type check and the build passed. `test_load_rules` passed after the correction below.
 - **Safeguards broken:** 6, all caught. One was caught only after a test was made stricter.
 - **Migration:** `0034_schedules.sql`
 - **Changes from the design:** a schedule whose person is no owner any more switches itself off, and says so. That of a paused person waits.
 - **Corrected in a test:** the people of `test_load_rules` choose at random what they do, and one of them began a sixth job, where the test wanted five. It now compares the jobs that were done with those that somebody began.
 - **Risks:** nothing happens while the worker is off; afterwards only the latest one is made up.
+
+## M4: daily sheet
+
+- **Checks:** suite 183 of 183; the eval gate (56 of 56 correct), the type check and the build passed.
+- **Safeguards broken:** 5. Four were caught. The fifth changed a function that nothing used, so the function was removed.
+- **Migration:** `0035_daily_sheet.sql`
+- **Changes from the design:** none.
+- **Risks:** anybody with the link can read the sheet. Each changed file is kept as a dataset. A fetched file that is deleted comes back with the next fetch. No real Google address was used.

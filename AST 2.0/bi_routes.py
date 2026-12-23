@@ -17,9 +17,9 @@ from jobs import dataset as dataset_work
 from jobs import privacy
 from llm.resilience import UserFacingError
 from metrics import catalogue, definition, periods, source, values
-from monitoring import arrivals, rules, words
+from monitoring import arrivals, rules, sheet, words
 from auth import workspaces
-from storage import checks, datasets, feeds, kpi_rows, metric_rows, schedules
+from storage import checks, datasets, feeds, job_queue, kpi_rows, metric_rows, schedules
 
 NO_SUCH_FEED = {"success": False, "error": "This regular table is not available. Reload the page to see your list."}
 NO_SUCH_METRIC = {"success": False, "error": "This metric is not available. Reload the page to see your list."}
@@ -28,7 +28,7 @@ NO_SUCH_KPI = {"success": False, "error": "This figure is not watched any more. 
 NO_SUCH_ALERT = {"success": False, "error": "This alert is not available. Reload the page to see your list."}
 NO_SUCH_FILE = {"success": False, "error": "This dataset is not available. Reload the page to see your list."}
 IN_PATH = "feeds|metrics|kpis|alerts|schedules"                       # the first parts of these addresses, for the log, which leaves the ids out
-SAID = (UserFacingError, rules.Refused, metric_specialist.Refused, feeds.Refused, arrivals.Refused, catalogue.Refused, source.NotReadable, definition.Unusable)        # their text is written for the user
+SAID = (sheet.Refused, job_queue.TooMany, UserFacingError, rules.Refused, metric_specialist.Refused, feeds.Refused, arrivals.Refused, catalogue.Refused, source.NotReadable, definition.Unusable)        # their text is written for the user
 
 Id = Annotated[str, Field(max_length=64)]
 
@@ -108,6 +108,13 @@ class AlertChange(BaseModel):
     note: Annotated[str, Field(max_length=500)] = ""
 
 
+class DailySheet(BaseModel):
+    link: Annotated[Optional[str], Field(max_length=500)] = None          # None: the one that is there
+    time: Annotated[str, Field(pattern=r"^([01]\d|2[0-3]):[0-5]\d$")] = "06:00"
+    timeZone: Annotated[str, Field(max_length=60)] = schedules.ZONE
+    enabled: bool = True
+
+
 class HeldFile(BaseModel):
     datasetId: Id
 
@@ -144,7 +151,8 @@ def _last(s: Optional[catalogue.Series], period: str) -> Optional[dict]:
 def _schedule(s: schedules.Schedule, names: dict) -> dict:
     return {"id": str(s.id), "kind": s.kind, "feedId": str(s.feed_id) if s.feed_id else None, "weekday": s.weekday, "time": s.at_time.strftime("%H:%M"), "timeZone": s.time_zone, "enabled": s.enabled,
             "nextDue": s.next_due.isoformat(timespec="seconds") if s.next_due else None, "runAs": names.get(str(s.run_as)) if s.run_as else None,
-            "stopped": "It switched itself off, because the person who had switched it on is not an owner any more. An owner can switch it on again." if s.stopped else ""}
+            "stopped": "It switched itself off, because the person who had switched it on is not an owner any more. An owner can switch it on again." if s.stopped else "",
+            "hasLink": s.has_link, "lastTry": s.last_try.isoformat(timespec="seconds") if s.last_try else None, "lastState": s.last_state, "lastSaid": s.last_said}
 
 
 SHOWN = 13                      # so many periods are in the small line of a watched figure
@@ -248,6 +256,26 @@ def add(app, tools: SimpleNamespace) -> None:
         def work():
             feed, file = feeds.as_id(feed_id), feeds.as_id(req.datasetId)
             return {"success": True} if feed and file and feeds.leave_out(space, feed, file) else NO_SUCH_FEED
+        return answer(work)
+
+    @app.post("/feeds/{feed_id}/daily")
+    def daily_sheet(feed_id: str, req: DailySheet, space: Changes):
+        """Only for owners. Switching it on reads the sheet once now, so that a wrong link is seen at once."""
+        limit("medium", f"{space.person}:feeds")
+
+        def work():
+            found = feeds.get(space, feed_id)
+            if found is None:
+                return NO_SUCH_FEED
+            before = schedules.of(space, schedules.FETCH, found.id)
+            link = sheet.checked(req.link) if req.link else None
+            if link is None and not (before and before.has_link):
+                raise sheet.Refused("Paste the link of a shared Google Sheet or of a CSV or Excel file on Google Drive.")
+            made = schedules.put(space, schedules.FETCH, found.id, None, time.fromisoformat(req.time), req.timeZone, req.enabled, link)
+            if made.enabled:
+                job_queue.start(space, job_queue.FETCH, settings={"schedule": str(made.id), "feed": str(found.id)})
+            audit_log.record("daily_sheet_set", kind="on" if made.enabled else "off")
+            return {"success": True, "schedule": _schedule(made, workspaces.names(space) if space.team else {})}
         return answer(work)
 
     @app.get("/feeds/{feed_id}")

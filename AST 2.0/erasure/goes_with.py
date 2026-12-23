@@ -12,7 +12,7 @@ from datetime import datetime
 
 from auth import accounts, workspaces
 from erasure import erase
-from storage import added_by, database, datasets, documents, feeds, kpi_rows, metric_rows, saved
+from storage import added_by, database, datasets, documents, feeds, kpi_rows, metric_rows, saved, schedules
 from storage.space import Space, personal
 
 
@@ -89,7 +89,7 @@ def feed(owner, feed_id: str) -> dict | None:
         raise erase.NotYours()
     count, watched = len(metric_rows.list_all(owner, found.id)), len(kpi_rows.list_all(owner, found.id))
     return {"name": found.name, "goes": ["the regular table"] + ([f"{_n(count, 'metric')} of it, with every computed value"] if count else [])
-            + ([_n(watched, "watched figure") + " on the Monitor page"] if watched else []) + _alerts(owner, "feed", found.id), "stays": ["Every file that was used for it: those are datasets of their own."] * bool(found.files)}
+            + ([_n(watched, "watched figure") + " on the Monitor page"] if watched else []) + _alerts(owner, "feed", found.id) + (["the link of its daily sheet"] if any(s.feed_id == found.id and s.has_link for s in schedules.list_all(owner)) else []), "stays": ["Every file that was used for it: those are datasets of their own."] * bool(found.files)}
 
 
 def metric(owner, metric_id: str) -> dict | None:

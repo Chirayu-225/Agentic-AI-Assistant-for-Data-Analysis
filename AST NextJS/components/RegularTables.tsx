@@ -1,11 +1,12 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { Button, FIELD, Labelled, Note, Problem, Section, Waiting } from "@/components/BiParts";
+import DailySheet from "@/components/DailySheet";
 import DeleteDialog, { DeleteButton } from "@/components/DeleteDialog";
 import { useWorkspace } from "@/components/OpenWorkspace";
 import { askBi } from "@/lib/askBi";
-import { dayWords, type Feed, type FeedFile } from "@/lib/bi";
+import { dayWords, type Feed, type FeedFile, type Schedule } from "@/lib/bi";
 import { plainError } from "@/lib/plainError";
 
 export function FeedRow({
@@ -16,6 +17,7 @@ export function FeedRow({
   onLeaveOut,
   onChange,
   onDelete,
+  daily,
 }: {
   feed: Feed;
   mayChange: boolean;
@@ -24,6 +26,7 @@ export function FeedRow({
   onLeaveOut: (file: FeedFile) => void;
   onChange: (change: { name?: string; expectedEvery?: number }) => void;
   onDelete: () => void;
+  daily?: ReactNode;
 }) {
   const [editing, setEditing] = useState(false);
   const [name, setName] = useState(feed.name);
@@ -63,6 +66,7 @@ export function FeedRow({
           <Button type="submit" disabled={busy}>Save</Button>
         </form>
       )}
+      {daily}
       {feed.held.map((file) => (
         <div key={file.datasetId} role="status" className="border border-accent/40 rounded-lg p-4 flex flex-col gap-3">
           <p className="text-base text-text break-words">
@@ -88,13 +92,16 @@ export function FeedRow({
 export default function RegularTables({ onChanged }: { onChanged?: () => void }) {
   const { mayChange } = useWorkspace();
   const [feeds, setFeeds] = useState<Feed[] | null>(null);
+  const [daily, setDaily] = useState<{ mayChange: boolean; schedules: Schedule[] }>({ mayChange: false, schedules: [] });
   const [problem, setProblem] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [deleting, setDeleting] = useState<Feed | null>(null);
 
   const read = useCallback(async () => {
     try {
-      setFeeds((await askBi<{ feeds: Feed[] }>("feeds")).feeds);
+      const [found, plans] = await Promise.all([askBi<{ feeds: Feed[] }>("feeds"), askBi<{ mayChange: boolean; schedules: Schedule[] }>("schedules")]);
+      setFeeds(found.feeds);
+      setDaily(plans);
       setProblem(null);
     } catch (err) {
       setProblem(plainError(err));
@@ -137,6 +144,7 @@ export default function RegularTables({ onChanged }: { onChanged?: () => void })
               onLeaveOut={(file) => change(() => askBi(`feeds/${f.id}/leave-out`, "POST", { datasetId: file.datasetId }))}
               onChange={(c) => change(() => askBi(`feeds/${f.id}`, "PATCH", c))}
               onDelete={() => setDeleting(f)}
+              daily={<DailySheet feedId={f.id} schedule={daily.schedules.find((s) => s.feedId === f.id) ?? null} mayChange={daily.mayChange} onChanged={() => void change(async () => undefined)} />}
             />
           ))}
         </ul>

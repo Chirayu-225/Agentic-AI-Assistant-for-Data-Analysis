@@ -17,10 +17,11 @@ interface Offered {
 }
 
 export const BI = {
-  feeds: { what: "regular table", list: ["GET", "POST"], actions: ["offer"], item: ["GET", "PATCH"], steps: { columns: "GET", files: "POST", "leave-out": "POST" } },
+  feeds: { what: "regular table", list: ["GET", "POST"], actions: ["offer"], item: ["GET", "PATCH"], steps: { columns: "GET", files: "POST", "leave-out": "POST", daily: "POST" } },
   metrics: { what: "metric", list: ["GET", "POST"], actions: ["preview", "from-words", "suggestions"], item: ["GET", "PATCH"], steps: {} },
   kpis: { what: "watched figure", list: ["GET", "POST"], actions: [], item: ["GET", "PATCH"], steps: {} },
   alerts: { what: "alert", list: ["GET"], actions: [], item: ["GET", "PATCH"], steps: {} },
+  schedules: { what: "schedule", list: ["GET"], actions: [], item: ["GET"], steps: {} },
 } satisfies Record<string, Offered>;
 
 export type BiKind = keyof typeof BI;
@@ -152,3 +153,24 @@ export interface Alert {
   handledAt: string | null;
   handledBy: string | null;
 }
+
+/** Work that comes back by itself: the weekly brief, or the shared sheet of a regular table. */
+export interface Schedule {
+  id: string;
+  kind: "brief" | "fetch";
+  feedId: string | null;
+  weekday: number | null; // 1 is Monday
+  time: string; // 08:00
+  timeZone: string;
+  enabled: boolean;
+  nextDue: string | null;
+  runAs: string | null;
+  stopped: string; // why it switched itself off
+  hasLink: boolean;
+  lastTry: string | null;
+  lastState: "new" | "same" | "held" | "failed" | null;
+  lastSaid: string;
+}
+
+const moment = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
+export const momentWords = (iso: string): string => moment.format(new Date(iso));

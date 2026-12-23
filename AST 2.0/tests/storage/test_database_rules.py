@@ -204,7 +204,7 @@ def rights(db, a):
             # 0033: watched figures, rules and alerts
             ("kpis", "target"), ("kpis", "changed_at"), ("alert_rules", "settings"), ("alert_rules", "enabled"), *(("alerts", x) for x in ("facts", "state", "note", "handled_by", "handled_at")),
             # 0034: work that comes back by itself. Never for whom, and never when it is due: the database sets both
-            *(("schedules", x) for x in ("weekday", "at_time", "time_zone", "enabled")),
+            *(("schedules", x) for x in ("weekday", "at_time", "time_zone", "enabled", "link", "last_try", "last_state", "last_said")),
             *(("jobs", x) for x in ("status", "not_before", "lease_until", "ended_at", "stage", "stage_done", "stage_total"))},
               sorted(updatable))
         check("USAGE on the schema, no CREATE", c.execute("SELECT has_schema_privilege('ast_app', 'public', 'USAGE'), "

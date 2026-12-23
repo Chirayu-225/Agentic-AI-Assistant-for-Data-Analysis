@@ -16,6 +16,7 @@ const offer = (o) => ({ datasetId: "d", dates: [{ column: "day", first: "2026-10
 const form = (o) => out(h(newer.NewerDataForm, { offer: offer(o), busy: false, onSend() {} }));
 const fig = load("lib/figures"), mf = load("lib/metricForm");
 const kf = load("lib/kpiForm");
+const plan = (o) => ({ id: "s", kind: "fetch", feedId: "f", weekday: null, time: "06:00", timeZone: "UTC", enabled: true, nextDue: null, runAs: "asha@example.com", stopped: "", hasLink: true, lastTry: "2026-12-14T06:00:00Z", lastState: "same", lastSaid: "", ...o });
 const kpi = (o) => ({ id: "k", metric: metric({}), period: "week", target: 300, rules: [{ kind: "unusual", settings: {}, enabled: true, why: "There are fewer than 12." }, { kind: "limit", settings: {}, enabled: false, why: "hidden" }], last: series({}), ...o });
 const v = (name, value) => ({ start: "2026-12-01", name, value, rows: 3 });
 const series = (o) => ({ period: "week", completeTo: "2026-12-13", withoutDate: 0, openRows: 0, problem: "", values: [v("week of 30 Nov 2026", 400), v("week of 7 Dec 2026", 290)], ...o });
@@ -37,6 +38,7 @@ process.stdout.write(JSON.stringify({
   line: [[1, null, 3, 2], [1], [null, null], [2, 2]].map((values) => out(h(load("components/SmallLine").default, { values, target: null }))),
   kpiForm: [kf.toKpi({ ...kf.NEW_KPI, target: "1,200.5", below: "−3", percent: "20", direction: "down" }), kf.toKpi({ ...kf.NEW_KPI, unusual: false }), kf.fromKpi(5, kf.toKpi({ ...kf.NEW_KPI, above: "7", percent: "12" }).rules), ["abc", "1e5", "1.2.3"].map((above) => { try { kf.toKpi({ ...kf.NEW_KPI, above }); return ""; } catch (e) { return e.message; } })],
   targets: [[5, 5, "higher"], [4, 5, "higher"], [4, 5, "lower"], [6, 5, "lower"], [5, 5, "neither"], [null, 5, "higher"], [5, null, "higher"]].map((a) => kf.onTarget(...a)),
+  daily: [[null, true], [null, false], [plan({}), false], [plan({ enabled: false, stopped: "It switched itself off." }), true], [plan({ lastState: "failed", lastSaid: "Google asked for <b>a sign-in</b>." }), true]].map(([schedule, mayChange]) => out(h(load("components/DailySheet").default, { feedId: "f", schedule, mayChange, onChanged() {} }))),
   figures: [[0, "₹"], [null, "₹"], [-1234.567, "₹"], [0.0123, ""], [12.5, "%"], [3, "kg"]].map((a) => fig.figure(...a)),
   changes: [[100, 112.5], [0, 5], [-10, 5], [100, 100], [null, 5], [200, 100]].map((a) => fig.change(...a, "₹")),
   ticks: [fig.ticks(0, 97), fig.ticks(-40, 1200), fig.ticks(0, 0), fig.ticks(0, 0.07)],
@@ -88,6 +90,9 @@ def main():
     check("the form: typed numbers, an emptied rule is switched off, and back again", a["target"] == 1200.5 and [(r["kind"], r["enabled"]) for r in a["rules"]] == [("limit", True), ("change", True), ("unusual", True)] and a["rules"][0]["settings"] == {"above": None, "below": -3}
           and not any(r["enabled"] for r in b["rules"]) and (c["target"], c["above"], c["below"], c["percent"]) == ("5", "7", "", "12") and all("Type a number" in x for x in bad), o["kpiForm"])
     check("a target is met or missed only where a direction is better", o["targets"] == ["met", "missed", "met", "missed", None, None, None], o["targets"])
+    d = o["daily"]
+    check("the daily sheet: offered to an owner, nothing for others while there is none", "Read a shared sheet every day" in d[0] and d[1] == "" and "Switch" not in d[2] and "every day at 06:00, for asha@example.com" in d[2] and "It had not changed." in d[2], d[:3])
+    check("... why it stopped, and what the last try said, as text", "It switched itself off." in d[3] and "Switch on" in d[3] and "&lt;b&gt;a sign-in" in d[4] and "Switch off" in d[4], d[3:])
     print("\n== figures ==")
     check("how they are written", o["figures"] == ["₹0", "not available", "−₹1,234.57", "0.0123", "12.5%", "3 kg"], o["figures"])
     check("a change from 0 or from below 0 is a difference, not a percentage", o["changes"] == ["+12.5%", "+₹5", "+₹15", "no change", "", "−50%"], o["changes"])
