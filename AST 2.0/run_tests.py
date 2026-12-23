@@ -38,7 +38,7 @@ def child_env(base=None):
     return env
 
 
-USE_THE_PORTS = ("tests.jobs.test_start", "tests.api.test_several_backends", "tests.web.test_sign_in", "tests.loadtest.test_load_rules")      # 8100 and 3100: one after the other
+USE_THE_PORTS = ("tests.jobs.test_start", "tests.api.test_several_backends", "tests.web.test_sign_in", "tests.web.test_two_workspaces", "tests.loadtest.test_load_rules")      # 8200 and 3200: one after the other
 _ports = threading.Lock()
 
 
@@ -108,7 +108,7 @@ def main(argv):
         cluster = postgres.Cluster.start()
         os.environ[postgres.SHARED] = str(cluster.port)
     try:
-        with cf.ThreadPoolExecutor(max_workers=3) as pool:
+        with cf.ThreadPoolExecutor(max_workers=2) as pool:
             results = list(pool.map(run, mods))
     finally:
         if cluster:

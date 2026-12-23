@@ -11,7 +11,7 @@ Over HTTP. Each answer says which process gave it, so the test can choose the on
   * starting it twice is refused; files that were never recorded are removed at the start by one process at a time
   * the end: no backend is left, also when the start command is killed
 
-It uses port 8100. Run from the "AST 2.0" folder:   python -m tests.api.test_several_backends
+It uses port 8200. Run from the "AST 2.0" folder:   python -m tests.api.test_several_backends
 """
 import contextlib
 import http.client

@@ -1,12 +1,12 @@
 """
 test_two_workspaces.py - two tabs of one browser with two workspaces, and an invitation, through the real web app.
 
-The built web app runs on port 3100 and the backend on 8100, with a throwaway PostgreSQL (tests/support/website.py).
+The built web app runs on port 3200 and the backend on 8200, with a throwaway PostgreSQL (tests/support/website.py).
   * an invitation is shown to the person who signs in with that address, on every page, and to nobody else
   * the page of a team is at /w/<id>/...; each request of a tab goes to the workspace of that tab, uploads too
   * somebody else's team, an id of nothing and a made-up address give the same closed page; an API route cannot be reached through /w/
 
-Run from the "AST 2.0" folder:   python -m tests.web.test_two_workspaces     (ports 3100 and 8100 must be free)
+Run from the "AST 2.0" folder:   python -m tests.web.test_two_workspaces     (ports 3200 and 8200 must be free)
 """
 import http.client
 import re
@@ -82,7 +82,7 @@ def main():
         check("a second slash leads nowhere else", asha.follow(asha.get(f"/w/{team}//evil.example")).url.startswith(w.APP + "/"))
 
         def raw(path):          # as it is written: requests would tidy the address first
-            conn = http.client.HTTPConnection("localhost", 3100, timeout=30)
+            conn = http.client.HTTPConnection("localhost", 3200, timeout=30)
             conn.request("GET", path)
             return conn.getresponse().status
         check("an address with coded letters is none, so no check of an address is passed by", [raw(p) for p in ("/%61pi/datasets", f"/w/{team}/%61pi/datasets", "/%77/x")] == [404] * 3, [raw("/%61pi/datasets"), raw("/%77/x")])

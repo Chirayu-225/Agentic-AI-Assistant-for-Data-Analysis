@@ -13,7 +13,7 @@ Ask plain-English questions about a spreadsheet and get numbers you can check. T
 
 | | |
 |---|---|
-| Automated test modules | **172**, all offline (no network, no API key) |
+| Automated test modules | **173**, all offline (no network, no API key) |
 | Eval gate | **56** hand-checked questions over 4 datasets: 56 correct, **0 wrong answers shown as verified** |
 | Adversarial suite | **92** attack checks: query-plan, sandbox, prompt injection, hijacked model, cross-session, resource |
 | Double computation | **10 of 10** injected engine faults caught; no false alarms over **2,500** random plans |
@@ -481,7 +481,7 @@ From the `AST 2.0` folder, in PowerShell (the whole suite takes several minutes)
 .\astfs\Scripts\python.exe run_tests.py
 ```
 
-That runs all 172 test modules, offline. Words after it run only the modules whose name contains them:
+That runs all 173 test modules, offline. Words after it run only the modules whose name contains them:
 
 ```powershell
 .\astfs\Scripts\python.exe run_tests.py storage llm
@@ -511,7 +511,7 @@ npm.cmd run build
 - **Never on real data.** Importing the `tests` package points the audit log, counters and the folder with every user's files and indexes into a temporary folder, ignores `.env`, and fails any test that opens a real file. `run_tests.py` also compares the real folders before and after. Everything a test puts in the temporary folder is removed when it has ended, also after a failure or a kill, and the run fails if something is left.
 - **One user, another user.** `tests/api/test_route_coverage.py` fails when a route does not ask who is calling. `tests/api/test_user_isolation.py` sends one user's ids as another user to every route that takes one. `tests/api/test_roles.py` calls every route as owner, editor, viewer, former member and stranger, and asks the database the same with the app's own checks left out.
 - **The signed-out page.** `tests/web/test_sign_in_page.py` renders it from the real TypeScript (no server): both buttons, the toggle, every notice, and the claims it may make.
-- **Sign-in, end to end.** `tests/web/test_sign_in.py` builds the web app in a temporary folder and runs it on port 3100 with the backend on 8100, against a local stand-in for Google and GitHub. Both ports must be free.
+- **Sign-in, end to end.** `tests/web/test_sign_in.py` builds the web app in a temporary folder and runs it on port 3200 with the backend on 8200, against a local stand-in for Google and GitHub. Both ports must be free.
 - **Throwaway PostgreSQL.** The database tests start their own server from `C:\Program Files\PostgreSQL\18\bin` (or the folder in `AST_PG_BIN`) in a temporary folder, on 127.0.0.1 and a free port, with no password, and delete it afterwards. Your own server is not involved. Without those programs the tests are reported as SKIPPED, never as passed.
 - **Golden test.** `tests/data_cleaning/test_na_policy_golden.py` freezes the cleaned output of every eval file; its hashes are for pandas 3.0.5 (it skips on other versions).
 - **Old data.** `tests/storage/test_clean_old_data.py` runs the clean-up command on a pretend computer and a throwaway database.
@@ -560,7 +560,7 @@ These call the real model, except the cleaning benchmark's `stage0` adapter. Run
 
 ### Load test
 
-It shows how the app behaves when up to 40 people use it at once. It starts its own copy of the app on port 8100 with a throwaway database, a temporary folder and a stand-in for the AI, so it uses none of your AI calls and none of your data. A connection that would leave this computer is refused and makes the run fail. The results are in [docs/load-test-results.md](docs/load-test-results.md).
+It shows how the app behaves when up to 40 people use it at once. It starts its own copy of the app on port 8200 with a throwaway database, a temporary folder and a stand-in for the AI, so it uses none of your AI calls and none of your data. A connection that would leave this computer is refused and makes the run fail. The results are in [docs/load-test-results.md](docs/load-test-results.md).
 
 Locust, the program that plays the people, gets an environment of its own. Once, from `AST 2.0`:
 

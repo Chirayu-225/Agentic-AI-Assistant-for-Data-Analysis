@@ -1,0 +1,14 @@
+# Build report: metrics, monitoring, briefs
+
+One section for each step of section 13 in [the design](design/phase-2.md), in the order they were built. Every check used throwaway databases and folders, and stand-ins for the AI and for Google. The real database, `AST 2.0/data` and real models were never used.
+
+"Checks" are the full backend suite, the eval gate, the type check and the build, on a copy of exactly what was committed. "Safeguards broken" means: one safeguard was taken out in a throwaway copy, and a test had to fail. Numbers of migrations begin at 0030, because the work on outside AI programs uses those from 0020 at the same time.
+
+## P2: calculations
+
+- **Checks:** suite 171 of 173 in the full run; the eval gate (47 of 47 correct), the type check and the build passed. The two others passed when they were run again: `test_readme_commands`, because the README gave the old number of test modules, and `test_two_workspaces`, whose port was still in use by the test before it.
+- **Safeguards broken:** 16, all caught.
+- **Migration:** none.
+- **Changes from the design:** the tests of this branch use the ports 8200 and 3200, and the check of migration numbers allows the gap from 0020 to 0029.
+- **Corrected in tests:** a stopped test server now waits until its port is free. `test_long_jobs` counted an AI call a moment before it was written down, which failed on a busy computer in P1 and M2. It now waits for the call, and demands the same as before.
+- **Risks:** a wrong definition gives a wrong figure that both computations agree on.

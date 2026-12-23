@@ -1,7 +1,7 @@
 """
 test_sign_in.py - signing in and out of the real web app, against stand-ins for Google and GitHub.
 
-The built web app runs on port 3100 and the backend on 8100, with a throwaway PostgreSQL (tests/support/website.py).
+The built web app runs on port 3200 and the backend on 8200, with a throwaway PostgreSQL (tests/support/website.py).
   * the whole way through both providers: state, PKCE, nonce, the cookie and what is in it
   * linking end to end; refusals and a cancelled sign-in change nothing and show a plain sentence
   * an answer that belongs to another browser, or was altered, signs nobody in
@@ -9,7 +9,7 @@ The built web app runs on port 3100 and the backend on 8100, with a throwaway Po
   * requests from elsewhere are refused on every route; redirects stay inside the app; 127.0.0.1 leads to localhost
   * nothing secret in the cookie, the page, or either server's output
 
-Run from the "AST 2.0" folder:   python -m tests.web.test_sign_in     (ports 3100 and 8100 must be free)
+Run from the "AST 2.0" folder:   python -m tests.web.test_sign_in     (ports 3200 and 8200 must be free)
 """
 import base64
 import html
@@ -245,8 +245,8 @@ def main():
 
         print("\n== requests from elsewhere ==")
         b = fresh()
-        elsewhere = {"no Origin": None, "another site": "https://evil.example", "another port of this machine": "http://localhost:8888", "127.0.0.1": "http://127.0.0.1:3100",
-                     "https": "https://localhost:3100", "an opaque page": "null", "a longer name": w.APP + ".evil.example"}
+        elsewhere = {"no Origin": None, "another site": "https://evil.example", "another port of this machine": "http://localhost:8888", "127.0.0.1": "http://127.0.0.1:3200",
+                     "https": "https://localhost:3200", "an opaque page": "null", "a longer name": w.APP + ".evil.example"}
         writes = [(m, p) for m, p in api if m != "GET"] + [("POST", "/api/auth/signin/google"), ("POST", "/api/auth/signout")]
         for label, origin in elsewhere.items():
             let_in = [p for m, p in writes if b.send(m, p, origin=origin, json={}).status_code != 403]
@@ -354,11 +354,11 @@ def main():
             check("somebody else's saved answer: the same as one that never was", two[0].text == two[1].text and two[0].json()["success"] is False, two[0].text)
 
         print("\n== where a sign-in may lead ==")
-        for bad in ("https://evil.example/", "//evil.example", "/\\evil.example", "/\t/evil.example", "http://localhost:3100.evil.example/", "http://localhost:3100@evil.example",
+        for bad in ("https://evil.example/", "//evil.example", "/\\evil.example", "/\t/evil.example", "http://localhost:3200.evil.example/", "http://localhost:3200@evil.example",
                     "http://localhost:8888/", "javascript:alert(1)", "/api/auth/signout", "/signin"):
             b = site.browser()
             r = b.sign_in("google", bad)
-            check(f"{bad!r}: the start page instead", b.cookie and r.url == w.APP + "/" and all(urlsplit(t).netloc in ("localhost:3100", urlsplit(stand.url).netloc) for t in b.trail), b.trail)
+            check(f"{bad!r}: the start page instead", b.cookie and r.url == w.APP + "/" and all(urlsplit(t).netloc in ("localhost:3200", urlsplit(stand.url).netloc) for t in b.trail), b.trail)
         r = b.get("/signin?callbackUrl=https://evil.example/")
         check("the sign-in page does not lead out either", r.headers.get("location") in ("/", w.APP + "/"), r.headers.get("location"))
         b = site.browser()
@@ -368,11 +368,11 @@ def main():
 
         print("\n== 127.0.0.1 ==")
         for path in ("/", "/account?x=1", "/signin", "/api/auth/csrf"):
-            r = guest.http.get("http://127.0.0.1:3100" + path, allow_redirects=False, timeout=30)
+            r = guest.http.get("http://127.0.0.1:3200" + path, allow_redirects=False, timeout=30)
             check(f"{path} leads to localhost", r.status_code == 307 and r.headers["location"] == w.APP + path, (r.status_code, r.headers.get("location")))
-        check("a POST there is refused instead", guest.http.post("http://127.0.0.1:3100/api/analyze", headers={"Origin": "http://127.0.0.1:3100"}, json={}, timeout=30).status_code == 403)
+        check("a POST there is refused instead", guest.http.post("http://127.0.0.1:3200/api/analyze", headers={"Origin": "http://127.0.0.1:3200"}, json={}, timeout=30).status_code == 403)
         check("the helper address itself leads to the start page", ben.get("/own-address").headers.get("location") == w.APP + "/")
-        r = guest.get("/signin", headers={"Host": "evil.example:3100"})
+        r = guest.get("/signin", headers={"Host": "evil.example:3200"})
         check("a foreign host name is never used in a redirect", "evil.example" not in r.headers.get("location", ""))
 
         print("\n== the access code is gone ==")

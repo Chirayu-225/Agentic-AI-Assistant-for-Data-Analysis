@@ -6,7 +6,7 @@ test_load_rules.py - the load test (loadtest/) keeps its own rules, and its chec
   * six people for a short while, one of them flooding: nothing is wrong, and the flood is held back
   * the same checks find: a wrong count, a job that did not end once, somebody else's marker, a server error
 
-It uses port 8100. Run from the "AST 2.0" folder:   python -m tests.loadtest.test_load_rules
+It uses port 8200. Run from the "AST 2.0" folder:   python -m tests.loadtest.test_load_rules
 """
 import json
 import os

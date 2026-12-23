@@ -55,10 +55,23 @@ def migrations():
         write(first, body + "-- edited\n")
         check("a file changed after it ran stops everything", "was changed after it was applied" in str(attempt()), attempt())
         write(first, body)
-        write(os.path.join(copy, f"{len(names) + 1:04d}_broken.sql"), "CREATE TABLE half_done (id int); SELECT 1/0;")
+        write(os.path.join(copy, f"{int(names[-1][:4]) + 1:04d}_broken.sql"), "CREATE TABLE half_done (id int); SELECT 1/0;")
         check("a failing step is undone as a whole", "division by zero" in str(attempt()), attempt())
         with db.connect("ast_owner") as c:
             check("... and leaves nothing behind", c.execute("SELECT to_regclass('half_done')").fetchone()[0] is None)
+    with tempfile.TemporaryDirectory() as tmp:
+        def numbered(*numbers):
+            for old in os.listdir(tmp):
+                os.remove(os.path.join(tmp, old))
+            for n in numbers:
+                open(os.path.join(tmp, f"{n:04d}_x.sql"), "w").close()
+            try:
+                return len(migrate.files(tmp))
+            except migrate.MigrationError as e:
+                return str(e)
+        to19 = range(1, 20)
+        check("0030 may follow 0019, also with some of 0020 to 0029 in between", numbered(*to19, 30, 31) == 21 and numbered(*to19, 20, 21, 30) == 22)
+        check("... and no other number may be missing", all("must follow" in str(numbered(*n)) for n in ((*to19, 31), (*to19, 21, 30), (*to19, 30, 32), (*range(1, 19), 30), (1, 3), (2,))))
     with pg.database(migrated=False) as db:
         def as_role(role):
             try:

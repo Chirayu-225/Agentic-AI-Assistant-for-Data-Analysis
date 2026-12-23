@@ -1,5 +1,5 @@
 """
-website.py - the whole app for browser-level tests: the built web app on port 3100 and the backend on port 8100.
+website.py - the whole app for browser-level tests: the built web app on port 3200 and the backend on port 8200.
 
 The web app is built from a copy in a temporary folder, without .env.local and .next, so neither the developer's settings
 nor a running app on port 3000 is touched. The copy links to the installed packages instead of copying them.
@@ -26,7 +26,7 @@ from tests.support import signing
 from tests.support.postgres import SKIPPED
 
 WEB = os.path.normpath(os.path.join(ROOT, "..", "AST NextJS"))
-APP, BACKEND = "http://localhost:3100", "http://127.0.0.1:8100"
+APP, BACKEND = "http://localhost:3200", "http://127.0.0.1:8200"
 COOKIE_SECRET = "cookie-key-used-only-by-the-tests-0123456789"
 COOKIE = "next-auth.session-token"
 _LEFT_OUT = {"node_modules", ".next", ".env.local", ".env", "tsconfig.tsbuildinfo", ".vercel"}
@@ -75,11 +75,9 @@ def _next(folder: str) -> str:
 
 class Server:
     def __init__(self, name: str, args: list, cwd: str, env: dict, port: int, ready: str, log: str):
-        with socket.socket() as s:
-            s.settimeout(0.5)
-            if s.connect_ex(("127.0.0.1", port)) == 0:
-                raise RuntimeError(f"port {port} is in use; the {name} cannot be tested while something else runs there")
-        self.log = log
+        if self._answers(port):
+            raise RuntimeError(f"port {port} is in use; the {name} cannot be tested while something else runs there")
+        self.log, self.port = log, port
         self._out = open(log, "w", encoding="utf-8")
         self.process = subprocess.Popen(args, cwd=cwd, env=env, stdin=subprocess.DEVNULL, stdout=self._out, stderr=subprocess.STDOUT)
         end = time.time() + 90
@@ -93,14 +91,23 @@ class Server:
         self.stop()
         raise RuntimeError(f"the {name} did not start:\n{self.text()[-2000:]}")
 
+    @staticmethod
+    def _answers(port: int) -> bool:
+        with socket.socket() as s:
+            s.settimeout(0.5)
+            return s.connect_ex(("127.0.0.1", port)) == 0
+
     def stop(self) -> None:
-        """Ends this process and the ones it started, nothing else."""
+        """Ends this process and the ones it started, nothing else. On a busy computer the last of them lets go of the port a little later."""
         if self.process.poll() is None:
             if os.name == "nt":
                 subprocess.run(["taskkill", "/PID", str(self.process.pid), "/T", "/F"], capture_output=True)
             else:
                 self.process.kill()
             self.process.wait(20)
+            end = time.time() + 20
+            while self._answers(self.port) and time.time() < end:
+                time.sleep(0.2)
         self._out.close()
 
     def text(self) -> str:
@@ -204,9 +211,9 @@ def website(db, stand):
         def start(which: str) -> Server:
             log = os.path.join(folder, f"{which}{next(count)}.log")
             if which == "backend":
-                return Server("backend", [sys.executable, "-m", "tests.support.backend_server"], ROOT, env, 8100, BACKEND + "/health", log)
+                return Server("backend", [sys.executable, "-m", "tests.support.backend_server"], ROOT, env, 8200, BACKEND + "/health", log)
             try:
-                return Server("web app", [shutil.which("node"), _next(web_dir), "start", "-p", "3100"], web_dir, _web_env(stand.url), 3100, APP + "/signin", log)
+                return Server("web app", [shutil.which("node"), _next(web_dir), "start", "-p", "3200"], web_dir, _web_env(stand.url), 3200, APP + "/signin", log)
             except BaseException:
                 running[-1].stop()
                 raise

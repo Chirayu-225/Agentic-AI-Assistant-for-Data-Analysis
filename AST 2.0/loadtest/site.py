@@ -1,5 +1,5 @@
 """
-site.py - the whole app for a load test: two backends and a worker on port 8100, as the start command runs them, with a throwaway
+site.py - the whole app for a load test: two backends and a worker on port 8200, as the start command runs them, with a throwaway
 database, a temporary data folder and the stand-in for the AI. Ctrl+C ends it, and everything it made is removed.
 
     python -m loadtest.site [--people 40] [--model normal]
@@ -25,7 +25,7 @@ from loadtest import guard
 from tests import ROOT
 from tests.support import postgres, signed, signing
 
-PORT = 8100
+PORT = 8200
 URL = f"http://127.0.0.1:{PORT}"
 KEYS = ("GROQ_", "GEMINI_", "FALLBACK_", "OPENAI_", "GOOGLE_API", "DATABASE_URL")     # settings that lead to a real provider or store
 

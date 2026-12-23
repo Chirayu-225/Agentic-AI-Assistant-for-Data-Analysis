@@ -1,5 +1,5 @@
 """
-start_app.py - the start command (start.py) as a program of the tests: python -m tests.support.start_app --port 8100
+start_app.py - the start command (start.py) as a program of the tests: python -m tests.support.start_app --port 8200
 
 Being in the tests package keeps it away from real data and from .env, and its worker is tests/support/job_worker.py. Its
 backends say in each answer which process gave it (X-Process). With AST_TEST_AI_LOG they have the stand-in AI of fake_ai.py.

@@ -5,7 +5,7 @@ It is as strict as the real ones are told to be: every request for a code must n
 carry a state and a PKCE challenge (S256), Google's a nonce too, and a code can be exchanged once, with the matching
 verifier. Whatever is missing is refused and noted in `problems`.
 
-    stand = Providers("http://localhost:3100")
+    stand = Providers("http://localhost:3200")
     stand.google = {"sub": "g1", "name": "Asha", "email": "asha@example.com", "email_verified": True}
     stand.github = {"id": 7, "login": "asha", "emails": [{"email": ..., "verified": True, "primary": True}]}
     stand.answer = "approve" | "cancel" | "wrong nonce" | "wrong key"

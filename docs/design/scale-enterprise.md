@@ -120,7 +120,7 @@ As built in S3 (migration 0009, `rag/index_files.py` and `rag/old_chroma.py`): `
 ### 3.6 Load test with Locust
 
 - Locust is free. It is installed from a separate `requirements-load.txt`, so the app does not depend on it.
-- **No quota is used.** `python -m loadtest.site` starts the app on 8100 with a throwaway database, a temporary data folder and a fake model in the same program. It removes every model key from its own settings, reads no `.env`, and refuses any connection that leaves this computer. If a real address is called, the run fails.
+- **No quota is used.** `python -m loadtest.site` starts the app on 8200 with a throwaway database, a temporary data folder and a fake model in the same program. It removes every model key from its own settings, reads no `.env`, and refuses any connection that leaves this computer. If a real address is called, the run fails.
 - The fake model waits 0.5 to 3 s, and can be told to be slow, to fail or to refuse.
 - **People in the test:** 70% ask questions, 15% open saved things, 10% upload a small file, 5% index a document or start Auto-Analyze. Each is a different test user.
 - **Runs:** 1, 5, 10, 20 and 40 people for 3 minutes each; one with a worker killed in the middle; one with one user sending far too much.

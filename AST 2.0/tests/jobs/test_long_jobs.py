@@ -97,9 +97,10 @@ def main():
     print("\n== told to end ==")
     p = Process(AST_TEST_AI_HOLD="planning an analysis")
     d = file_of(ben, table("MARKD"), "d.csv")
+    before = asked()
     job = start(ben, d)
     running(ben, job)
-    until(lambda: any(c["who"] == ben.user_id and "planning an analysis" in c["prompt"] for c in fake_ai.calls()))        # it runs a moment before it asks
+    until(lambda: any(c["who"] == ben.user_id and "planning an analysis" in c["prompt"] for c in fake_ai.calls()[before:]))        # it runs a moment before it asks
     now, took = asked(), time.monotonic()
     code = p.end()
     took = time.monotonic() - took
@@ -130,9 +131,11 @@ def main():
     p.end()
     p = Process(AST_TEST_AI_HOLD="planning an analysis")
     every, other = file_of(cleo, table("MARKALL"), "all.csv"), file_of(cleo, table("MARKWAIT"), "wait.csv")
+    before = asked()
     job, waits = start(cleo, every), start(cleo, other)
-    running(cleo, job)
-    threading.Timer(0.8, p.go).start()
+    until(lambda: any(c["who"] == cleo.user_id and "planning an analysis" in c["prompt"] for c in fake_ai.calls()[before:]))        # it runs a moment before it asks
+    # The answer of the AI comes when the account is marked as being deleted, however long that takes on a busy computer.
+    threading.Thread(target=lambda: (until(lambda: not rows("SELECT 1 FROM users WHERE id = %s AND NOT erasing", cleo.user_id), 20), p.go())).start()
     now = asked()
     out = send(cleo, "/me/delete", {"confirm": "DELETE"})
     left = lambda: everywhere(db, "MARKALL") + everywhere(db, "MARKWAIT") + everywhere(db, cleo.user_id)

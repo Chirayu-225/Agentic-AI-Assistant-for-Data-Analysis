@@ -8,6 +8,7 @@ screen. The password is used for this one connection: it is not stored, printed 
 
 The steps are the numbered files in storage/migrations. Each runs once, in its own transaction, and is recorded with its
 SHA-256. An applied file that was edited afterwards stops everything: a change belongs in a new file.
+A file with a lower number than the last applied one still runs: 0020 to 0029 may arrive after 0030.
 """
 from __future__ import annotations
 
@@ -22,6 +23,7 @@ OWNER, APP = "ast_owner", "ast_app"
 FOLDER = os.path.join(os.path.dirname(os.path.abspath(__file__)), "migrations")
 _NAME = re.compile(r"^(\d{4})_[a-z0-9_]+\.sql$")
 _LOCK = 7_215_001          # two runs at once take turns
+_GAP = (19, 30)            # the numbers between them belong to the outside AI programs, built at the same time in another branch
 
 
 class MigrationError(RuntimeError):
@@ -30,13 +32,15 @@ class MigrationError(RuntimeError):
 
 def files(folder: str = FOLDER) -> list[tuple[str, str, str]]:
     """(file name, SQL, SHA-256), in order. Line endings do not count, since git may change them."""
-    out = []
+    out, last = [], 0
     for name in sorted(os.listdir(folder)):
         m = _NAME.match(name)
         if not m:
             raise MigrationError(f"{name} is not a numbered migration (0001_name.sql).")
-        if int(m[1]) != len(out) + 1:
-            raise MigrationError(f"Migration numbers must follow each other: {name} should be number {len(out) + 1:04d}.")
+        number = int(m[1])
+        if number != last + 1 and not (number == _GAP[1] and last >= _GAP[0]):
+            raise MigrationError(f"Migration numbers must follow each other: {name} should be number {last + 1:04d}.")
+        last = number
         with open(os.path.join(folder, name), encoding="utf-8", newline="") as f:
             sql = f.read().replace("\r\n", "\n")
         out.append((name, sql, hashlib.sha256(sql.encode("utf-8")).hexdigest()))

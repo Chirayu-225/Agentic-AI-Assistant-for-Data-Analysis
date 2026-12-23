@@ -1,5 +1,5 @@
 """
-backend_server.py - the real backend on port 8100 for browser-level tests, in two processes as the app runs, without a worker:
+backend_server.py - the real backend on port 8200 for browser-level tests, in two processes as the app runs, without a worker:
 python -m tests.support.backend_server
 
 Being in the tests package keeps it away from real data and from .env (tests/__init__.py). Everything it needs comes from
@@ -9,7 +9,7 @@ import sys
 
 import start
 
-PORT = 8100
+PORT = 8200
 
 
 def __getattr__(name):

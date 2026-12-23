@@ -8,7 +8,7 @@ test_start.py - the start command (start.py): one command starts the backend and
   * the start command itself is killed: the worker notices and ends
   * without a database the worker says what is missing and is not started again and again
 
-It uses port 8100. Run from the "AST 2.0" folder:   python -m tests.jobs.test_start
+It uses port 8200. Run from the "AST 2.0" folder:   python -m tests.jobs.test_start
 """
 import hashlib
 import os
@@ -23,7 +23,7 @@ from tests import ROOT
 from tests.jobs.test_worker import Process, check, until
 from tests.support import signed
 
-PORT = 8100
+PORT = 8200
 STARTED = []
 FAIL = __import__("tests.jobs.test_worker", fromlist=["FAIL"]).FAIL
 

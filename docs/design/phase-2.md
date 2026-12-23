@@ -1,6 +1,6 @@
 # Design: Phase 2, autonomous BI
 
-Status: **proposal, nothing built**. Written on 23 December 2026 from branch `phase-2` at commit `f0671cc`. Step S4 (job queue) was being written in another session at that time, so what is said about it comes from unfinished files. This continues `docs/design/scale-enterprise.md`; step names S, A, C and B are from its section 8. Limits: this computer only, no Docker, free tools and free tiers only.
+Status: **accepted on 23 December 2026 with all 16 recommended answers of section 14, and being built on branch `phase-3`.** What was built and how it was checked is in [the build report](../build-report-phase-2.md). Written on 23 December 2026 from branch `phase-2` at commit `f0671cc`, when the queue was not finished; section 2.1 says what is different in the code now. This continues `docs/design/scale-enterprise.md`; step names S, A, C and B are from its section 8. Limits: this computer only, no Docker, free tools and free tiers only.
 
 *Measured* means tried on this computer with made-up numbers. *Start value* means a first guess that can change.
 
@@ -16,7 +16,7 @@ Status: **proposal, nothing built**. Written on 23 December 2026 from branch `ph
 
 **The main rule: code computes, the model only chooses and phrases.** The model never writes a figure. Everything works with zero AI calls; text is then made from templates.
 
-**Order:** metrics, monitoring, explanation and forecast, brief and dashboards, memory, agents. The pure calculations can be built now. Everything with a table should wait for workspaces (A2).
+**Order:** metrics, monitoring, explanation and forecast, brief and dashboards, memory, agents. The pure calculations came first. Everything with a table waited for workspaces (A2), which are built now.
 
 **Three things to know first:**
 
@@ -41,6 +41,18 @@ Status: **proposal, nothing built**. Written on 23 December 2026 from branch `ph
 | The figure check accepts long figures within 1%, and any matching figure in the evidence | Good for one finding, too loose for a brief: there the model writes no figures at all (6.1) |
 | Files over 50 MB are not loaded into pandas, so there is no second computation | Not allowed for metrics at first (question 3) |
 | The queue draft knows only documents: `kind` allows one value and `document_id` is required | S5 has to widen it (section 11) |
+
+### 2.1 Checked against the code again before building (commit 4295b65)
+
+S5 to S7, A1 to A4, C1 to C3, B1 and B2 are built. This changes the design as follows:
+
+| In this design | In the code now | What the build does |
+|---|---|---|
+| S5 has to widen the queue | A job can be about a dataset or about nothing, and has a small `settings` field with ids and words | New kinds of work only; no new columns for regular tables or briefs |
+| Migrations take the next free numbers | 0011 to 0019 are used, and the work on outside AI programs uses the numbers from 0020 in another branch at the same time | Numbers from 0030. The number check allows this one gap |
+| Workspaces, roles and policy are planned | Built: members, roles, row rules, erase functions, the gate with its kinds of content | Every new table has the same rules; the gate gets two more kinds |
+| One limit of 400 calls for everybody | The same | 90 a day for each main model on top (P1), until the real limits of the account are known |
+| The backup has no known limit | The same | Its calls are counted under its own name, without a limit |
 
 ## 3. Metric catalogue
 
@@ -253,7 +265,7 @@ Money: **0**. The limited thing is calls.
 
 ## 10. Database
 
-New migrations take the next free numbers (0010 is used by S4). Every table has `workspace_id`, the row rules of A2, and links that include the workspace.
+New migrations are numbered from 0030 (see 2.1). Every table has `workspace_id`, the row rules of A2, and links that include the workspace.
 
 ```
 feeds              id, name, dataset_id (current), complete_to, expected_every, drive_link, created_by
@@ -388,6 +400,8 @@ Each step is one commit and leaves the app working. Each runs the full suite, th
 **You then test by hand:** two made-up weekly files, one KPI of each alert kind, one brief from draft to approval with a second account as viewer, and once with *No AI*.
 
 ## 14. Questions
+
+**Decided on 23 December 2026: all 16 recommended answers are accepted.** For question 1: 90 calls a day for each model until the real limits are given (setting `LLM_MODEL_DAILY_LIMIT`).
 
 | # | Question | Recommended answer |
 |---|---|---|
