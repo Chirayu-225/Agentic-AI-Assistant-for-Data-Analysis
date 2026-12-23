@@ -90,6 +90,8 @@ SENTENCES = {
     "dashboard_changed": lambda b: "Changed a dashboard",
     "dashboard_deleted": lambda b: "Deleted a dashboard",
     "brief_made": lambda b: "Made a draft of the weekly brief",
+    "brief_written": lambda b: "Let the AI write the summary of a weekly brief",
+    "explanation_saved": lambda b: "Saved why a metric changed",
     "brief_changed": lambda b: "Changed the text of a weekly brief",
     "brief_decided": lambda b: "Approved a weekly brief" if b.get("kind") == "approved" else "Rejected a weekly brief",
     "brief_deleted": lambda b: "Deleted a weekly brief",

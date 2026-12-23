@@ -22,6 +22,7 @@ from storage.feeds import as_id
 
 DRAFT, APPROVED = "draft", "approved"
 LISTED = 60
+MOST_CALLS = 4                          # one by itself and three when a person asks (ast_note_brief_call)
 DAYS = 14                               # so long a draft waits for somebody (ast_decide_brief, ast_end_briefs)
 
 
@@ -38,6 +39,7 @@ class Brief:
     facts: dict = field(default_factory=dict)
     lines: list = field(default_factory=list)
     writers: dict = field(default_factory=dict)         # {number in the text: person or None}
+    calls: int = 0                                      # to the AI, for this brief
     current: bool = True                                # of a draft: nothing it was computed from has changed
 
 
@@ -68,17 +70,23 @@ def get(space, brief_id) -> Optional[Brief]:
     if wanted is None:
         return None
     with database.transaction(space) as conn:
-        row = conn.execute(f"SELECT {_COLUMNS}, facts, lines FROM briefs WHERE id = %s AND workspace_id = %s", (wanted, str(space))).fetchone()
+        row = conn.execute(f"SELECT {_COLUMNS}, facts, lines, ai_calls FROM briefs WHERE id = %s AND workspace_id = %s", (wanted, str(space))).fetchone()
         if row is None:
             return None
         writers = dict(conn.execute("SELECT no, user_id FROM brief_writers WHERE brief_id = %s AND workspace_id = %s", (wanted, str(space))).fetchall())
         current = row[3] != DRAFT or conn.execute("SELECT ast_brief_is_current(%s)", (wanted,)).fetchone()[0]
-    return Brief(*row[:8], facts=json.loads(row[8]), lines=json.loads(row[9]), writers=writers, current=current)
+    return Brief(*row[:8], facts=json.loads(row[8]), lines=json.loads(row[9]), writers=writers, calls=row[10], current=current)
 
 
 def has_one(space, week: date) -> bool:
     with database.transaction(space) as conn:
         return conn.execute("SELECT EXISTS (SELECT 1 FROM briefs WHERE workspace_id = %s AND week_start = %s)", (str(space), week)).fetchone()[0]
+
+
+def fresh_draft(space, week: date) -> bool:
+    """Whether this week has a draft that nothing has changed for since."""
+    with database.transaction(space) as conn:
+        return bool(conn.execute("SELECT bool_or(ast_brief_is_current(id)) FROM briefs WHERE workspace_id = %s AND week_start = %s AND state = 'draft'", (str(space), week)).fetchone()[0])
 
 
 def making(space) -> bool:
@@ -109,6 +117,17 @@ def write(space, brief_id, seen: str, lines: list) -> bool:
     """False: somebody changed or decided it since."""
     with database.transaction(space) as conn:
         return conn.execute("UPDATE briefs SET lines = %s WHERE id = %s AND workspace_id = %s AND state = 'draft' AND sha256 = %s", (_text(lines), brief_id, str(space), seen)).rowcount == 1
+
+
+def note_call(space, brief_id, by_hand: bool) -> bool:
+    """Written down before the AI is asked. False: it may not be asked (again) for this brief."""
+    with database.transaction(space) as conn:
+        return conn.execute("SELECT ast_note_brief_call(%s, %s)", (brief_id, by_hand)).fetchone()[0]
+
+
+def datasets_of(space, brief_id) -> list:
+    with database.transaction(space) as conn:
+        return [r[0] for r in conn.execute("SELECT DISTINCT dataset_id FROM brief_sources WHERE brief_id = %s AND workspace_id = %s", (brief_id, str(space))).fetchall()]
 
 
 def decide(space, brief_id, seen: str, approve: bool) -> str:

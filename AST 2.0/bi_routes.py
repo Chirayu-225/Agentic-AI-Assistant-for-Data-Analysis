@@ -4,13 +4,15 @@ with add(), and hands in what every route there uses: who may look (Reads), who 
 
 No `from __future__ import annotations` here: FastAPI has to see Reads and Changes themselves, not their names.
 """
+import json
+import uuid
 from datetime import date, datetime, time, timedelta, timezone
 from types import SimpleNamespace
 from typing import Annotated, Literal, Optional
 
 from pydantic import BaseModel, Field
 
-from agents import metric_specialist
+from agents import metric_specialist, writer
 from audit import audit_log
 from briefs import facts as brief_facts, text as brief_text
 from erasure import goes_with
@@ -135,6 +137,12 @@ class BriefText(BaseModel):
     lines: Annotated[list[Annotated[str, Field(max_length=5000)]], Field(max_length=200)]
 
 
+class Explained(BaseModel):
+    period: Literal["day", "week", "month"] = "week"
+    start: Optional[date] = None
+    against: Literal["before", "year"] = "before"
+
+
 class BriefDecision(BaseModel):
     seen: Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
     approve: bool
@@ -211,8 +219,8 @@ def _brief_row(b: brief_rows.Brief, names: dict) -> dict:
 
 def _brief(b: brief_rows.Brief, names: dict) -> dict:
     who = lambda no: names.get(str(b.writers.get(no)), workspaces.FORMER) if names else "you"
-    lines = [{"text": x["text"], "typedBy": who(x["by"]) if x.get("typed") else None, "changedBy": who(x["by"]) if "by" in x and not x.get("typed") else None} for x in b.lines]
-    return {**_brief_row(b, names), "seen": b.sha256, "facts": b.facts, "lines": lines, "current": b.current, "endsAt": (b.created_at + timedelta(days=brief_rows.DAYS)).isoformat(timespec="seconds")}
+    lines = [{"text": x["text"], "typedBy": who(x["by"]) if x.get("typed") else None, "changedBy": who(x["by"]) if "by" in x and not x.get("typed") else None, "ai": bool(x.get("ai"))} for x in b.lines]
+    return {**_brief_row(b, names), "seen": b.sha256, "facts": b.facts, "lines": lines, "current": b.current, "callsLeft": brief_rows.MOST_CALLS - max(b.calls, 1), "endsAt": (b.created_at + timedelta(days=brief_rows.DAYS)).isoformat(timespec="seconds")}
 
 
 DECIDED = {"none": NO_SUCH_BRIEF, "not allowed": NO_SUCH_BRIEF,
@@ -491,6 +499,36 @@ def add(app, tools: SimpleNamespace) -> None:
             m = metric_rows.get(space, metric_id)
             found = m and feeds.get(space, m.feed_id)
             return {"success": True, "why": why.where(space, found, m, period, start, against)} if found else NO_SUCH_METRIC
+        return answer(work)
+
+    @app.post("/metrics/{metric_id}/explain")
+    def explain(metric_id: str, req: Explained, space: Changes):
+        """Saves why a metric changed, with a short text. The AI writes it from phrases that code made; without the AI the code does."""
+        limit("medium", space.person)
+
+        def work():
+            m = metric_rows.get(space, metric_id)
+            feed = m and feeds.get(space, m.feed_id)
+            if not feed:
+                return NO_SUCH_METRIC
+            d, _ = catalogue.current(space, feed)
+            about(d)
+            found = why.where(space, feed, m, req.period, req.start, req.against)
+            said, note = [], ""
+            try:
+                with privacy.about(space, [dataset_work.Open(space, d.url, d.name, d)]):
+                    said = writer.summary(why.slots(found), "one change of a figure")
+            except UserFacingError as e:
+                note = str(e)
+            now, _ = catalogue.current(space, feeds.get(space, m.feed_id) or feed)
+            if saved.source_of(now) != saved.source_of(d):
+                return {"success": False, "error": "The data changed while this was made. Please try again."}
+            lines = [*({"text": t, "ai": True} for t in said), *({"text": t} for t in why.told(found))]
+            item = uuid.uuid4()
+            title = f"Why {m.name} changed, {found['after']['name']}"
+            saved.save_result(space, item, saved.EXPLANATION, title, json.dumps({"success": True, "lines": lines, "why": found, "metric": str(m.id)}, ensure_ascii=False), [saved.source_of(d)])
+            audit_log.record("explanation_saved")
+            return {"success": True, "saved": str(item), "lines": lines, "note": note or ("" if said else "The AI wrote nothing that could be used, so the text is made by the app.")}
         return answer(work)
 
     @app.get("/metrics/{metric_id}/forecast")
@@ -774,6 +812,20 @@ def add(app, tools: SimpleNamespace) -> None:
                 return DECIDED["changed"]
             audit_log.record("brief_changed")
             return {"success": True, "brief": _brief(brief_rows.get(space, brief_id), names_of(space))}
+        return answer(work)
+
+    @app.post("/briefs/{brief_id}/write")
+    def write_brief(brief_id: str, space: Changes):
+        """"Write it again": up to three times for a draft."""
+        limit("medium", space.person)
+
+        def work():
+            found = brief_rows.get(space, brief_id)
+            if found is None:
+                return NO_SUCH_BRIEF
+            done = brief_job.write(space, found.id, by_hand=True)
+            audit_log.record("brief_written")
+            return {"success": True, "brief": _brief(brief_rows.get(space, brief_id), names_of(space)), "note": "" if done else "The AI wrote nothing that could be used, so the text is as it was."}
         return answer(work)
 
     @app.post("/briefs/{brief_id}/decide")

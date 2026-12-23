@@ -876,10 +876,10 @@ def llm_code_call(prompt_text: str, temperature: float = 0.1, session_id: str = 
         raise _plain_failure(e) from e
 
 
-def llm_chat_call(prompt_text: str, temperature: float = 0.3) -> str:
+def llm_chat_call(prompt_text: str, temperature: float = 0.3, max_tokens: int = 4096) -> str:
     """Natural-language work (insights, explanations, RAG answers). Never cached."""
     try:
-        return _call(prompt_text, temperature, _CHAT_MODEL, max_tokens=4096)
+        return _call(prompt_text, temperature, _CHAT_MODEL, max_tokens=max_tokens)
     except resilience.UserFacingError:
         raise
     except Exception as e:

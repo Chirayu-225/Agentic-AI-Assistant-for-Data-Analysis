@@ -108,9 +108,19 @@ One section for each step of section 13 in [the design](design/phase-2.md), in t
 
 ## W2: weekly brief
 
+- **Commit:** `8a00590`
 - **Checks:** suite 185 of 186 in the full run; the eval gate (56 of 56 correct), the type check and the build passed. `test_dataset_jobs` passed after the correction below.
 - **Safeguards broken:** 9, all caught. One was caught only after a test was made stricter.
 - **Migration:** `0037_briefs.sql`
 - **Changes from the design:** *Make it without* a late table is an addition. There is one line for each metric. The groups are looked at for the three largest changes. Viewers see neither drafts nor their figures. A changed definition or target also counts as newer data.
 - **Corrected in a test:** `test_dataset_jobs` compared two audit trails of data cleaning with the second in which each was put together. It now leaves that time out, and still compares all the rest.
 - **Risks:** a person can approve without reading, and a downloaded PDF cannot be taken back.
+
+## W3: sentences by the AI
+
+- **Checks:** suite 186 of 187 in the full run; the eval gate (56 of 56 correct), the type check and the build passed. `test_roles` passed after the correction below.
+- **Safeguards broken:** 7, all caught. One was caught only after a test was made stricter.
+- **Migration:** `0038_written_by_ai.sql`
+- **Changes from the design:** stricter than the design: beside the slots only words of a short fixed list may stand. After any failure of the AI the text of the app stays. Explanations are saved in the History under *Metrics*.
+- **Corrected in a test:** `test_roles` now asks so many addresses for AI work, with no key, that the app makes its usual pause after repeated failures. The test ends that pause before its last part, which needs a call.
+- **Risks:** a real model was not tried. The sentences are simple.

@@ -62,6 +62,22 @@ def where(space, feed: feeds.Feed, metric: metric_rows.Metric, period: str, star
     return out
 
 
+def slots(found: dict) -> dict[str, dict[str, str]]:
+    """The facts of where() for the writer: the change, and the largest part for each column."""
+    before, after = found["before"], found["after"]
+    first = words.slots(found["name"], found["unit"], before["value"], after["value"], *(s["name"] if found["period"] == periods.WEEK else f"{found['period']} {s['name']}" for s in (before, after)))
+    if "change" not in first:
+        return {}
+    parts = [s["sentence"] for s in found["splits"] if "withheld" not in s and s.get("addsUp")]
+    return {"c1": first, **{f"s{i}": {"where": words.inside(text)} for i, text in enumerate(parts, 1)}}
+
+
+def told(found: dict) -> list[str]:
+    """The same in whole sentences, without AI."""
+    parts = [s["sentence"] for s in found["splits"] if "withheld" not in s]
+    return [found["sentence"], *parts, *([found["note"]] if parts else [])]
+
+
 # ── where is it ──────────────────────────────────────────────────────────────
 
 def _split(table: pd.DataFrame, d: defs.Definition, period: str, column: str, before: values.Value, after: values.Value) -> dict:

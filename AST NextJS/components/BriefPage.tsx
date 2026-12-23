@@ -12,12 +12,13 @@ import { onTarget } from "@/lib/kpiForm";
 import { plainError } from "@/lib/plainError";
 
 /** The text, with a mark on everything that a person wrote. */
-export function BriefText({ lines }: { lines: Brief["lines"] }) {
+export function BriefText({ lines }: { lines: (Pick<Brief["lines"][number], "text"> & Partial<Brief["lines"][number]>)[] }) {
   return (
     <div className="flex flex-col gap-3">
       {lines.map((line, i) => (
         <p key={i} className="text-base text-text break-words">
           {line.text}
+          {line.ai && <span className="text-muted text-sm"> ◇ put together by the AI, figures by code</span>}
           {line.typedBy && <span className="text-danger-soft text-sm"> ✎ typed by {line.typedBy}, not computed</span>}
           {line.changedBy && <span className="text-muted text-sm"> ✎ written by {line.changedBy}</span>}
         </p>
@@ -122,6 +123,8 @@ export default function BriefPage({ id }: { id: string }) {
     }
   }
   const decide = (approve: boolean) => send(`briefs/${id}/decide`, "POST", { seen: brief!.seen, approve }, (r) => setBrief(r.brief));
+  const [note, setNote] = useState("");
+  const write = () => send(`briefs/${id}/write`, "POST", {}, (r) => (setBrief(r.brief), setNote((r as { note?: string }).note ?? "")));
   const again = () => send(`briefs/${id}/again`, "POST", { without: brief!.facts.leftOut.length > 0 }, () => setMaking(true));
   async function download() {
     const { saveBriefPdf } = await import("@/lib/briefPdf");
@@ -154,6 +157,12 @@ export default function BriefPage({ id }: { id: string }) {
           {draft === null ? (
             <Section title="TEXT" aside={mayChange && brief.state === "draft" && <Button onClick={() => setDraft(brief.lines.map((l) => l.text).join("\n\n"))}>Change the text</Button>}>
               <BriefText lines={brief.lines} />
+              {note && <p role="status" className="text-sm text-muted">{note}</p>}
+              {mayChange && brief.state === "draft" && (
+                <Button disabled={busy || brief.callsLeft < 1} onClick={() => void write()} className="self-start">
+                  {busy ? "Writing..." : brief.lines.some((l) => l.ai) ? "Let the AI write the summary again" : "Let the AI write a summary"} ({brief.callsLeft} left)
+                </Button>
+              )}
             </Section>
           ) : (
             <Section title="TEXT">

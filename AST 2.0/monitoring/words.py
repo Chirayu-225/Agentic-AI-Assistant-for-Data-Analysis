@@ -99,3 +99,16 @@ def against(value, target, unit: str) -> str:
     if value == target:
         return f"That is the target of {figure(target, unit)}."
     return f"That is {figure(abs(value - target), unit)} {'above' if value > target else 'below'} the target of {figure(target, unit)}."
+
+
+def slots(name: str, unit: str, before, after, before_name: str, after_name: str) -> dict[str, str]:
+    """A change as single phrases, each with its own context, for sentences that somebody else puts together (agents/writer.py)."""
+    out = {"name": name, "now": f"{figure(after, unit)} in the {after_name}"} if after is not None else {}
+    if out and before is not None:
+        out |= {"before": f"{figure(before, unit)} in the {before_name}", "change": f"{by(before, after, unit)} against the {before_name}"}
+    return out
+
+
+def inside(sentence: str) -> str:
+    """A sentence of this module as a part of another one: without its full stop, and beginning small."""
+    return sentence[:1].lower() + sentence[1:].rstrip(".")

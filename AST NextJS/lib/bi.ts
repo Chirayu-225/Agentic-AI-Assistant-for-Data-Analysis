@@ -18,12 +18,12 @@ interface Offered {
 
 export const BI = {
   feeds: { what: "regular table", list: ["GET", "POST"], actions: ["offer"], item: ["GET", "PATCH"], steps: { columns: "GET", files: "POST", "leave-out": "POST", daily: "POST" } },
-  metrics: { what: "metric", list: ["GET", "POST"], actions: ["preview", "from-words", "suggestions", "from-answer"], item: ["GET", "PATCH"], steps: { why: "GET", forecast: "GET" } },
+  metrics: { what: "metric", list: ["GET", "POST"], actions: ["preview", "from-words", "suggestions", "from-answer"], item: ["GET", "PATCH"], steps: { why: "GET", forecast: "GET", explain: "POST" } },
   kpis: { what: "watched figure", list: ["GET", "POST"], actions: [], item: ["GET", "PATCH"], steps: {} },
   alerts: { what: "alert", list: ["GET"], actions: [], item: ["GET", "PATCH"], steps: {} },
   schedules: { what: "schedule", list: ["GET"], actions: [], item: ["GET"], steps: {} },
   dashboards: { what: "dashboard", list: ["GET", "POST"], actions: [], item: ["GET", "PATCH"], steps: { pin: "POST", unpin: "POST" } },
-  briefs: { what: "brief", list: ["GET", "POST"], actions: ["schedule"], item: ["GET", "PATCH"], steps: { decide: "POST", again: "POST" } },
+  briefs: { what: "brief", list: ["GET", "POST"], actions: ["schedule"], item: ["GET", "PATCH"], steps: { decide: "POST", again: "POST", write: "POST" } },
 } satisfies Record<string, Offered>;
 
 export type BiKind = keyof typeof BI;
@@ -214,6 +214,13 @@ export interface Why {
   note: string;
 }
 
+/** A change that was saved, with a short text. */
+export interface Explanation {
+  lines: { text: string; ai?: boolean }[];
+  why: Why;
+  metric: string;
+}
+
 export interface Outlook {
   why?: string; // there is none, and why
   steps?: { start: string; name: string; value: number; low: number; high: number }[];
@@ -270,9 +277,10 @@ export interface BriefFigure {
 
 export interface Brief extends BriefRow {
   seen: string; // the fingerprint of what is shown: approving names it
+  callsLeft: number; // how often the AI may still write for it
   current: boolean; // of a draft: the data is still the same
   endsAt: string;
-  lines: { text: string; typedBy: string | null; changedBy: string | null }[];
+  lines: { text: string; typedBy: string | null; changedBy: string | null; ai?: boolean }[];
   facts: {
     name: string;
     figures: BriefFigure[];

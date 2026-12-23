@@ -1,7 +1,9 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { FIELD, Labelled, Problem, Waiting } from "@/components/BiParts";
+import { Button, FIELD, Labelled, Problem, Waiting } from "@/components/BiParts";
+import { BriefText } from "@/components/BriefPage";
+import { useWorkspace, WorkspaceLink } from "@/components/OpenWorkspace";
 import { askBi } from "@/lib/askBi";
 import type { Period, Series, Why, WhySplit } from "@/lib/bi";
 import { figure } from "@/lib/figures";
@@ -123,11 +125,27 @@ export default function WhyPanel({ metricId, period, series, first }: { metricId
   const [against, setAgainst] = useState("before");
   const [why, setWhy] = useState<Why | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
+  const { mayChange } = useWorkspace();
+  const [saving, setSaving] = useState(false);
+  const [told, setTold] = useState<{ saved: string; lines: { text: string; ai?: boolean }[]; note: string } | null>(null);
+
+  async function save() {
+    setSaving(true);
+    setProblem(null);
+    try {
+      setTold(await askBi<{ saved: string; lines: { text: string; ai?: boolean }[]; note: string }>(`metrics/${metricId}/explain`, "POST", { period, start, against }));
+    } catch (err) {
+      setProblem(plainError(err));
+    } finally {
+      setSaving(false);
+    }
+  }
 
   useEffect(() => {
     if (!start) return;
     let stale = false;
     setWhy(null);
+    setTold(null);
     setProblem(null);
     askBi<{ why: Why }>(`metrics/${metricId}/why?period=${period}&start=${start}&against=${against}`).then(
       (r) => !stale && setWhy(r.why),
@@ -160,7 +178,24 @@ export default function WhyPanel({ metricId, period, series, first }: { metricId
       </div>
       <Problem>{problem}</Problem>
       {!why && !problem && <Waiting>Computing...</Waiting>}
+      {told && (
+        <div className="flex flex-col gap-3">
+          <BriefText lines={told.lines} />
+          {told.note && <p className="text-sm text-muted">{told.note}</p>}
+          <p role="status" className="text-base text-text">
+            ✓ Saved.{" "}
+            <WorkspaceLink href={`/history/result/${told.saved}`} className="text-accent hover:underline">
+              Open it in your History
+            </WorkspaceLink>
+          </p>
+        </div>
+      )}
       {why && <WhyFacts why={why} />}
+      {why && mayChange && !told && (
+        <Button disabled={saving} onClick={() => void save()} className="self-start">
+          {saving ? "Writing..." : "Save this with a short text"}
+        </Button>
+      )}
     </div>
   );
 }

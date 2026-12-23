@@ -38,12 +38,13 @@ def _used(owner, dataset_ids: list) -> tuple[dict[str, int], list[str]]:
         made = conn.execute("SELECT DISTINCT d.name FROM datasets d JOIN result_sources s ON s.result_id = d.origin_result_id AND s.workspace_id = d.workspace_id "
                             "WHERE d.workspace_id = %s AND s.dataset_id = ANY(%s::uuid[]) AND d.id <> ALL(%s::uuid[]) ORDER BY d.name", (str(owner), ids, ids)).fetchall()
     kinds = dict(kinds)
-    return {"answers": answers, "reports": kinds.get(saved.REPORT, 0), "joins": kinds.get(saved.JOIN, 0)}, [r[0] for r in made]
+    return {"answers": answers, "reports": kinds.get(saved.REPORT, 0), "joins": kinds.get(saved.JOIN, 0), "explained": kinds.get(saved.EXPLANATION, 0) + kinds.get(saved.INVESTIGATION, 0)}, [r[0] for r in made]
 
 
 def _made_from(used: dict[str, int]) -> list[str]:
     parts = [_n(used["answers"], "saved answer")] if used["answers"] else []
     parts += [_n(used["reports"], "Auto-Analyze report")] if used["reports"] else []
+    parts += [_n(used["explained"], "explanation")] if used["explained"] else []
     return parts + ([_n(used["joins"], "join result") + " that used it"] if used["joins"] else [])
 
 
@@ -188,6 +189,8 @@ def result(owner, item_id: str) -> dict | None:
             made = [r[0] for r in conn.execute("SELECT name FROM datasets WHERE workspace_id = %s AND origin_result_id = %s ORDER BY name", (str(owner), found.id)).fetchall()]
         return {"name": found.title, "goes": ["the saved join result" + (" with its whole table" if found.has_file else ""), *_tiles(owner, "result", found.id)],
                 "stays": [f"{_and(found.names)}."] * bool(found.names) + _new_datasets(made)}
+    if found.kind in (saved.EXPLANATION, saved.INVESTIGATION):
+        return {"name": found.title, "goes": ["the saved explanation with its text and figures", *_tiles(owner, "result", found.id)], "stays": ["The metric and its files."]}
     follow_ups = len(found.body.get("followUps") or [])
     return {"name": found.title, "goes": ["the report with its findings and charts" + (f", and {_n(follow_ups, 'follow-up')} in it" if follow_ups else "")],
             "stays": [f"{_and(found.names)}."] * bool(found.names)

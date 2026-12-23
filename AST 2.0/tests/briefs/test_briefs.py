@@ -59,7 +59,7 @@ def main():
     from llm import llm_provider
     from storage import brief_rows, job_queue, schedules
     asked = []
-    llm_provider._call = llm_provider._call_groq = lambda *a, **k: asked.append(1)
+    llm_provider._call_groq, llm_provider.fallback_configured = (lambda *a, **k: asked.append(1)), lambda: False
     asha = signed.client(api)
     root = signed.database().connect("ast_owner", autocommit=True)
     one = lambda sql, *a: root.execute(sql, a).fetchone()
@@ -92,6 +92,8 @@ def main():
         return next(d["id"] for d in send(who, "GET", "/datasets")["datasets"] if d["name"] == name)
     team = signed.team("Sales", asha="owner", ben="editor", cleo="viewer", dan="editor", eve="owner")
     boss, ben, cleo, dan, eve = (asha.another(n).within(team) for n in ("asha", "ben", "cleo", "dan", "eve"))
+    # The whole of this file is without AI: a brief must be complete by itself. With it: tests/agents/test_writer.py
+    send(boss, "POST", "/privacy", {"level": "no_ai", "backup": "not_high", "highRisk": "allow", "viewersDownload": False})
     space = lambda who, role: signed.space(team, who, role)
     get = lambda who=ben: send(who, "GET", "/briefs")
     read = lambda i, who=ben: send(who, "GET", f"/briefs/{i}")

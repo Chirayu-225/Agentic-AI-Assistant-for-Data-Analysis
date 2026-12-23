@@ -32,8 +32,9 @@ from storage import database, in_use, local_store, versions
 ANSWERS = ("question", "follow_up")
 DOCUMENT_ANSWERS = ("document_question", "document_insights")
 REPORT, JOIN = "auto_analyze", "join"
+EXPLANATION, INVESTIGATION = "explanation", "investigation"        # of metrics: every figure was computed twice
 BETA = (JOIN, *DOCUMENT_ANSWERS)             # never cross-checked, whatever a stored answer may say
-TABS = {"all": None, "questions": ANSWERS, "auto_analyze": (REPORT,), "joins": (JOIN,), "documents": DOCUMENT_ANSWERS}
+TABS = {"all": None, "questions": ANSWERS, "auto_analyze": (REPORT,), "joins": (JOIN,), "documents": DOCUMENT_ANSWERS, "metrics": (EXPLANATION, INVESTIGATION)}
 PAGE = 25
 MAX_REDOS = 2
 _HEAD_BYTES = 1024
@@ -49,6 +50,8 @@ def marks(kind: str, body: dict) -> dict:
     if kind == REPORT:
         findings = body.get("insights") or []
         return {"status": "findings", "findings": len(findings), "verified": sum(f.get("verified") is True for f in findings)}
+    if kind in (EXPLANATION, INVESTIGATION):
+        return {"status": "computed_twice"}
     if kind == "question" and body.get("success") is not True:
         return {"status": "not_answered"}
     checked = kind == "question" and (body.get("verification") or {}).get("status") == "verified"

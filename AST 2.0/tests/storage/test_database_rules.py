@@ -283,6 +283,7 @@ def erasing(db, a, b, mine, theirs, want, actors):
              "ast_erase_result(%s)": "result", "ast_erase_feed(%s)": "feed", "ast_erase_metric(%s)": "metric", "ast_erase_kpi(%s)": "kpi", "ast_erase_dashboard(%s)": "board", "ast_unpin(%s)": "tile", "ast_erase_brief(%s)": "brief"}
     check("another user's item: nothing happens, the same answer as for an unknown one",
           not any(erase(a, f, theirs[k]) or erase(a, f, uuid.uuid4()) for f, k in calls.items()) and counts(b) == want, counts(b))
+    check("no call to the AI can be noted for another user's brief, or without a user", not any(erase(u, "ast_note_brief_call(%s, true)", theirs["brief"]) for u in (a, None)))
     check("with no user set: nothing happens", not any(erase(None, f, mine[k]) for f, k in calls.items()) and not erase(None, "ast_erase_user()"))
     check("a dataset goes with its versions, its answers and the join made from it", erase(a, "ast_erase_dataset(%s)", mine["dataset"]) is True)
     got = counts(a)

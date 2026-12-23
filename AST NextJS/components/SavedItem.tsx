@@ -6,6 +6,7 @@ import { useEffect, useState } from "react";
 import AutoAnalyzeReport from "@/components/AutoAnalyzeReport";
 import FallbackNotice from "@/components/FallbackNotice";
 import type { UploadedFile } from "@/components/FileUpload";
+import { BriefText } from "@/components/BriefPage";
 import { StatusLabel } from "@/components/HistoryList";
 import JoinResult from "@/components/JoinResult";
 import MiniMarkdown from "@/components/MiniMarkdown";
@@ -13,6 +14,8 @@ import { useOpenFile } from "@/components/OpenFile";
 import PinTo from "@/components/PinTo";
 import RagResultDisplay from "@/components/RagResultDisplay";
 import ResultDisplay from "@/components/ResultDisplay";
+import { WhyFacts } from "@/components/WhyPanel";
+import type { Explanation } from "@/lib/bi";
 import { plainError } from "@/lib/plainError";
 import type {
   AnalyzeResponse,
@@ -137,6 +140,15 @@ export function SavedAnswer({
       </div>
     );
   }
+  if (item.kind === "explanation") {
+    const { lines, why } = response as unknown as Explanation;
+    return (
+      <div className="border border-border rounded-lg p-6 bg-panel flex flex-col gap-6">
+        <BriefText lines={lines} />
+        <WhyFacts why={why} />
+      </div>
+    );
+  }
   return <ResultDisplay result={response as unknown as AnalyzeResponse} />;
 }
 
@@ -223,11 +235,13 @@ export default function SavedItem({ type, id }: { type: "answer" | "result"; id:
             )}
           </div>
           <DocumentChanged document={data.document} onAgain={askAgain} />
+          {item.kind !== "explanation" && (
           <VersionChanged
             sources={sources}
             again={item.kind === "auto_analyze" ? "Open the dataset to run Auto-Analyze again" : "Ask again on the current version"}
             onAgain={askAgain}
           />
+          )}
           <SavedAnswer
             data={data}
             onAnalyze={(file) => {
