@@ -14,6 +14,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date
 
+from tests.support.fake_ai import declared
 from tests.support import signed, signing
 
 os.environ.update(RATE_LIMIT_ENABLED="0", CACHE_ENABLED="0", LLM_USAGE_PATH=os.path.join(tempfile.mkdtemp(prefix="limits_"), "llm_usage.json"))
@@ -269,7 +270,7 @@ def main():
     os.environ["AST_DATABASE_URL"] = url
     check("when it is back, it goes on", ask(asha)["success"] and counted(asha) == 1 and lp.usage_stats()["calls"] == 1, counted(asha))
     try:
-        lp.llm_chat_call("p")
+        lp.llm_chat_call(declared("p"))
         check("a call for nobody is refused, not made without counting", False)
     except lp.CannotCount as e:
         check("a call for nobody is refused, not made without counting", model["calls"] == 1 and "not clear who asked" in str(e), (model["calls"], str(e)))

@@ -16,6 +16,7 @@ import json
 import os
 import uuid
 
+from tests.support.fake_ai import declared
 from tests.support import signed, signing
 
 FAIL = []
@@ -288,7 +289,7 @@ def main():
     calls = lambda: dict(root.execute("SELECT user_id::text, calls FROM usage_daily").fetchall())
     root.execute("DELETE FROM usage_daily")
     with owner.acting_for(ben_space), contextlib.redirect_stdout(io.StringIO()):
-        llm_provider._call("q", 0.1, "m")
+        llm_provider._call(declared("q"), 0.1, "m")
     check("an AI call in the team counts for the person who asked", calls() == {str(me["ben"]): 1}, calls())
     from auth import usage
     from audit import audit_store

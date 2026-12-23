@@ -13,7 +13,7 @@ Ask plain-English questions about a spreadsheet and get numbers you can check. T
 
 | | |
 |---|---|
-| Automated test modules | **164**, all offline (no network, no API key) |
+| Automated test modules | **167**, all offline (no network, no API key) |
 | Eval gate | **56** hand-checked questions over 4 datasets: 56 correct, **0 wrong answers shown as verified** |
 | Adversarial suite | **92** attack checks: query-plan, sandbox, prompt injection, hijacked model, cross-session, resource |
 | Double computation | **10 of 10** injected engine faults caught; no false alarms over **2,500** random plans |
@@ -144,6 +144,7 @@ Every calculated spreadsheet answer has a **"How this was computed"** panel with
 ### Security and operations
 - **Sandbox** for model-written code: an AST check refuses `import`, dunder access and dangerous attributes (including names built at runtime); pandas, NumPy, Plotly and DuckDB objects are reached only through attribute-allowlist proxies; the worker runs with a reduced environment (no API keys), an OS-enforced memory cap (Windows Job Object, Unix `RLIMIT_AS`) and a timeout; results come back over a strict JSON/Parquet/NumPy codec, never pickle.
 - **Prompt-injection fence**: uploaded text sits between randomly tagged markers, and marker look-alikes in the data are removed, including Unicode disguises (zero-width spaces, full-width letters, soft hyphens).
+- **One gate to the AI**: every text for the AI passes one place in the code. The caller must say what the text contains; one that does not say it is refused. The gate masks once more and writes an audit entry with the kinds that were sent, never the text. If the settings of the workspace cannot be read, nothing is sent. Error messages from a calculation no longer quote values from the data.
 - **PII protection**: checksum-validated detection (cards, Aadhaar, PAN, UPI, SSN, email, phone); columns named like personal data are withheld from every prompt by default. Personal values typed in a question are masked by the same rules, and put back only on this computer, in the query that runs.
 - **Tamper-evident audit log** in Postgres: entries chained with SHA-256 under one database lock, so several processes can write. It stores no request bodies, prompts or data values, and names a user only by a random id. File names and error texts are kept apart from the chain and can be erased without breaking it. `python -m audit.verify` checks the chain. Each user sees their own entries in plain words under *My activity*.
 - **Rate limits** per user (and per address for requests without one), upload size caps, and a daily model-call budget.
@@ -478,7 +479,7 @@ From the `AST 2.0` folder, in PowerShell (the whole suite takes several minutes)
 .\astfs\Scripts\python.exe run_tests.py
 ```
 
-That runs all 164 test modules, offline. Words after it run only the modules whose name contains them:
+That runs all 167 test modules, offline. Words after it run only the modules whose name contains them:
 
 ```powershell
 .\astfs\Scripts\python.exe run_tests.py storage llm

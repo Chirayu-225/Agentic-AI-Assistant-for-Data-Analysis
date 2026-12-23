@@ -138,8 +138,8 @@ def rights(db, a):
         tables = [r[0] for r in c.execute("SELECT tablename FROM pg_tables WHERE schemaname = 'public' ORDER BY 1")]
         check("no table of the design is missing", set(tables) == {*OWNED, "users", "identities", "sessions", "audit_entries", "erasures",
                                                                   "schema_migrations", "usage_all", "request_counts",
-                                                                  "workspaces", "workspace_members", "workspace_invitations"}, tables)
-        check("... and the app only reads workspaces and members, and has no right on invitations", [t for t in tables if t.startswith("workspace") and right(t, "SELECT")] == ["workspace_members", "workspaces"]
+                                                                  "workspaces", "workspace_members", "workspace_invitations", "workspace_policy"}, tables)
+        check("... and the app only reads workspaces, members and privacy settings, and has no right on invitations", [t for t in tables if t.startswith("workspace") and right(t, "SELECT")] == ["workspace_members", "workspace_policy", "workspaces"]
               and not [t for t in tables if t.startswith("workspace") for w in ("INSERT", "UPDATE", "DELETE") if right(t, w)]
               and not c.execute("SELECT count(*) FROM information_schema.column_privileges WHERE grantee = 'ast_app' AND table_name LIKE 'workspace%' AND privilege_type <> 'SELECT'").fetchone()[0])
         check("DELETE only on the list of files still to remove", [t for t in tables if right(t, "DELETE")] == ["erasures"])

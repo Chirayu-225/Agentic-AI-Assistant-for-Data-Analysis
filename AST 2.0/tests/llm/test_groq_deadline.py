@@ -4,6 +4,7 @@ test_groq_deadline.py - the main provider's client never keeps a request past it
 The real Groq client talks to a local server that hangs or fails, so its own retry behaviour is what is measured.
 Run from the "AST 2.0" folder:   python -m tests.llm.test_groq_deadline     (no key, no network)
 """
+from tests.support.fake_ai import declared
 import os
 import tempfile
 import time
@@ -36,10 +37,10 @@ def main():
         started = time.monotonic()
         try:
             if seconds is None:
-                out = lp.llm_chat_call("p")
+                out = lp.llm_chat_call(declared("p"))
             else:
                 with rs.request_deadline(seconds):
-                    out = lp.llm_chat_call("p")
+                    out = lp.llm_chat_call(declared("p"))
         except Exception as e:  # noqa: BLE001
             out = e
         return out, time.monotonic() - started

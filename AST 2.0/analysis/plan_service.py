@@ -19,6 +19,8 @@ import pandas as pd
 from analysis import answer_guard
 from analysis import masked_question
 from analysis import query_plan as qp
+from llm import gate
+from security.error_values import for_the_ai
 from security.question_mask import QuestionMask
 
 PLAN_PROMPT_MARKER = "JSON QUERY PLAN"
@@ -112,14 +114,15 @@ def answer_with_plan(df: pd.DataFrame, question: str, schema_text: str,
     if wants_chart(question):
         return PlanAttempt(None, 0, "chart request")
 
-    raw = llm(build_plan_prompt(schema_text, mask.question), temperature=0.0, session_id=session_id)
+    kinds = gate.QUESTION, gate.COLUMNS, gate.VALUES
+    raw = llm(gate.says(build_plan_prompt(schema_text, mask.question), *kinds), temperature=0.0, session_id=session_id)
     calls, retried = 1, False
     if _unsupported(raw):
         return PlanAttempt(None, calls, "model reported the question is outside the plan language")
     try:
         plan = qp.parse_plan(raw, df, fill)
     except qp.PlanError as first_error:
-        raw2 = llm(build_plan_prompt(schema_text, mask.question, error=mask.safe(first_error), previous=raw),
+        raw2 = llm(gate.says(build_plan_prompt(schema_text, mask.question, error=for_the_ai(mask.hide(first_error), raw, [df]), previous=raw), *kinds),
                    temperature=0.0, session_id=session_id)
         calls, retried = 2, True
         if _unsupported(raw2):

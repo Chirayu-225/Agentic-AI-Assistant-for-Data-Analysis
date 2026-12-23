@@ -75,7 +75,7 @@ One section for each step of section 8 in [the design](design/scale-enterprise.m
 
 ## A4: deleting with workspaces
 
-- **Commit:** the one with this section
+- **Commit:** `9c9f1c5`
 - **Checks:** backend suite: 163 of 164 in the full run. `test_multi_table_service` reached a 10-second limit while the computer was busy with other tests, and passed when run again by itself. Eval gate 56/56 with 0 verified-wrong, type check and build pass.
 - **Safeguards broken:** 17 of 17 caught.
 - **Migration:** `0015_deleting_teams.sql`
@@ -87,3 +87,12 @@ One section for each step of section 8 in [the design](design/scale-enterprise.m
   - Uploads during the deletion of a team, and odd characters in an invitation or a choice, gave a general error instead of a proper sentence.
 - **Left as it is:** a former member still sees the names of files in their own entries in My activity
 - **Risks:** there is no undo.
+
+## C1: the gate to the AI
+
+- **Commit:** the one with this section
+- **Checks:** backend suite 167 of 167, eval gate 56/56 with 0 verified-wrong, type check and build pass.
+- **Safeguards broken:** 11 of 11 caught.
+- **Migration:** `0016_privacy_policy.sql`
+- **Changes from the design:** error messages from calculations are cleaned of values before they go to the AI or into the audit log. The app's policy at this step is fixed (the start values of 6.2).
+- **Risks:** a caller that declares the wrong kind; tested with marker texts for each feature that exists today.

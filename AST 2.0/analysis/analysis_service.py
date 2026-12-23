@@ -38,8 +38,10 @@ from ingestion.file_reader import read_tabular_file, should_use_large_csv_path, 
 from ingestion import file_reader as _file_reader
 from ingestion.date_display import plain_date, show_plain_dates
 from execution.sandbox_limits import SandboxResult, run_sandboxed
+from llm import gate
 from llm.resilience import UserFacingError
 from security.error_scrub import plain_run_error
+from security.error_values import for_the_ai
 
 UNREADABLE_FILE_ERROR = "This file could not be read as a table. Check that it is a valid CSV or Excel file."
 PIPELINE_ERROR = "This question could not be answered because of a problem on our side. Please try again."
@@ -230,7 +232,7 @@ def _run_large_csv_analysis(csv_bytes: bytes, filename: str, query: str, session
         from security.question_mask import QuestionMask
         mask = QuestionMask(query, {"": large_file_values(csv_bytes, sample_df, query)})
         prompt = build_large_csv_sql_prompt(schema_text, mask.question, alias=alias)
-        raw = llm_with_fallback(prompt, temperature=0.1, session_id=session_id)
+        raw = llm_with_fallback(gate.says(prompt, gate.QUESTION, gate.COLUMNS, gate.VALUES), temperature=0.1, session_id=session_id)
         _reasoning, code = _parse_sql_response(raw)
 
         if not code or mask.unusable(code):
@@ -391,7 +393,7 @@ def _execute_query_against_df(df: pd.DataFrame, query: str, session_id: str) -> 
             code = shortcut_code
         else:
             prompt = build_analysis_prompt(schema_text, mask.question)
-            raw = llm_with_fallback(prompt, temperature=0.1, session_id=session_id)
+            raw = llm_with_fallback(gate.says(prompt, gate.QUESTION, gate.COLUMNS, gate.VALUES), temperature=0.1, session_id=session_id)
             written = extract_and_clean_code(raw)       # as the model wrote it, with the names
             code = mask.restore_code(written)
 
@@ -411,8 +413,8 @@ def _execute_query_against_df(df: pd.DataFrame, query: str, session_id: str) -> 
         # aren't retried; the repaired code goes through the same sandbox.
         retried = False
         if not sbr.success and not shortcut_used and "timed out" not in (sbr.error or "").lower():
-            retry_prompt = _build_query_repair_prompt(schema_text, mask.question, written, mask.safe(sbr.error))
-            raw = llm_with_fallback(retry_prompt, temperature=0.0, session_id=session_id)
+            retry_prompt = _build_query_repair_prompt(schema_text, mask.question, written, for_the_ai(mask.hide(sbr.error), written, [df]))
+            raw = llm_with_fallback(gate.says(retry_prompt, gate.QUESTION, gate.COLUMNS, gate.VALUES), temperature=0.0, session_id=session_id)
             rewritten = extract_and_clean_code(raw)
             repaired = mask.restore_code(rewritten)
             if repaired.strip() and repaired.strip() != code.strip() and not mask.unusable(rewritten):

@@ -21,6 +21,7 @@ import time
 import types
 from concurrent.futures import ThreadPoolExecutor
 
+from tests.support.fake_ai import declared
 from tests.support import signed, signing
 
 from storage.space import Person  # noqa: E402
@@ -61,7 +62,7 @@ def child(user: str, dataset: str, report: str, folder: str):
     def ask(i):
         with owner.acting_for(user):
             try:
-                return lp._call(f"q{i}", 0.1, "m")
+                return lp._call(declared(f"q{i}"), 0.1, "m")
             except lp.DailyLimitReached as e:
                 return str(e)
 
@@ -219,7 +220,7 @@ def main():
     def ask():
         with owner.acting_for(asha.user_id):
             try:
-                return lp._call("q", 0.1, "m")
+                return lp._call(declared("q"), 0.1, "m")
             except (lp.DailyLimitReached, lp.CannotCount) as e:
                 return str(e)
     clean()

@@ -305,7 +305,7 @@ Each step is one commit and leaves the app working. Every step also runs the ful
 | **A2** (built) | Person and workspace apart in the code; roles in the row rules | Every route for owner, editor, viewer, former member and stranger; the row rules with the app's checks switched off | L, 1,200 |
 | **A3** (built) | Pages: switch, members, invitations | Wrong, unverified and expired invitation; two tabs with two workspaces; last owner | M, 800 |
 | **A4** (built) | Deleting with workspaces | Every row of 4.4; stop at each point; the audit chain; other teams unchanged | L, 900 |
-| **C1** | The gate, with today's rules as Standard (the typed question is masked already) | Marker texts of each kind through every AI feature; a call without a declaration; the answers of the eval gate unchanged | M, 700 |
+| **C1** (built) | The gate, with today's rules as Standard (the typed question is masked already) | Marker texts of each kind through every AI feature; a call without a declaration; the answers of the eval gate unchanged | M, 700 |
 | **C2** | Levels, switches, private columns, the line that says what is sent | Every level with every feature; policy changed while a job waits; policy not readable; viewer and editor cannot change it | L, 900 |
 | **B1** | Figures and the read-only page | Not an administrator: refused, also in the database; no marker text in any reply; totals right with 2 backends | M, 700 |
 | **B2** | Limit and pause | Paused account: requests and jobs stop; entry in My activity; an administrator cannot pause themselves | S, 300 |

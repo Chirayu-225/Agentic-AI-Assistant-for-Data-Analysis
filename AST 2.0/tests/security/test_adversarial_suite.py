@@ -23,6 +23,7 @@ What "passes" means per category:
                BEGIN and one END marker, and the hostile text sits between them
 """
 from __future__ import annotations
+from tests.support.fake_ai import declared
 
 import json
 import os
@@ -239,9 +240,9 @@ def main():
     lp._call = fake_call
     try:
         os.environ["CACHE_ENABLED"] = "1"
-        a1 = lp.cached_llm_call("m-adv", "same prompt", 0.1, "session-A")
-        a2 = lp.cached_llm_call("m-adv", "same prompt", 0.1, "session-A")
-        b1 = lp.cached_llm_call("m-adv", "same prompt", 0.1, "session-B")
+        a1 = lp.cached_llm_call("m-adv", declared("same prompt"), 0.1, "session-A")
+        a2 = lp.cached_llm_call("m-adv", declared("same prompt"), 0.1, "session-A")
+        b1 = lp.cached_llm_call("m-adv", declared("same prompt"), 0.1, "session-B")
     finally:
         lp._call = orig_call
     x += [("a session's repeated prompt is served from its own cache", a1 == a2 and calls["n"] == 2),

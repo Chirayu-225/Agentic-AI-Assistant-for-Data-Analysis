@@ -161,6 +161,13 @@ Short sections for the project report, one for each feature. "Tested" means an a
 **How it was tested.** `test_deleting_teams.py` goes through every case with marker texts and looks for them afterwards in every table and file. `test_delete_resume.py` stops the app at 16 points and starts it again: each time the deletion was finished. Other teams were unchanged and the audit chain verified. A second reviewer tried again to reach the data of others. Nobody from outside could. One real mistake was found: an owner who had been removed could come back with an invitation sent earlier to a second address of their own. Such invitations now end with the rights of the person who made them. Two smaller mistakes about deleting were corrected as well, and each has a test.
 **Limits.** What was already sent to the AI, backups and downloaded files cannot be deleted by the app.
 
+## One gate to the AI
+
+**What it does.** Every text for the AI passes one check before it leaves the computer.
+**How it works.** The part of the app that asks the AI must say what its text contains: the question, column names, values, results or document text. If it does not say so, the text is refused. The gate masks personal data once more and notes in the audit log which kinds were sent, but never the text. If the settings cannot be read, nothing is sent. Error messages that quoted a value from the data are cleaned first.
+**How it was tested.** `test_ai_gate.py` sends marker texts of each kind through every AI feature and looks at what arrives at the stand-in for the AI. A call that says nothing is refused. The 56 questions of the eval gate gave the same answers as before.
+**Limits.** The gate believes what the caller says. That each caller says the right thing is checked with the marker texts. A real AI model was not used.
+
 ## Clean-up of old data
 
 **What it does.** A command lists data left from before accounts and removes it only when asked.

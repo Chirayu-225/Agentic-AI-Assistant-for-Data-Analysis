@@ -9,6 +9,7 @@ budget; other errors pass through untouched; the fallback provider still gets
 its turn; and eval accuracy excludes provider outages instead of scoring them
 as wrong answers.
 """
+from tests.support.fake_ai import declared
 import os
 import sys
 import tempfile
@@ -76,7 +77,7 @@ def flaky(prompt, temperature, model, max_tokens):
         raise Exception(SHORT_429)
     return "ok"
 lp._call_groq = flaky
-out = lp._call("p", 0.1, "m")
+out = lp._call(declared("p"), 0.1, "m")
 check("short 429 is retried and succeeds", out == "ok" and len(calls) == 2, f"out={out!r} calls={len(calls)}")
 check("waited the provider's 2s (+ margin)", sleeps == [2.5], str(sleeps))
 check("a retried call counts once against the daily budget", lp._usage["calls"] == 1, str(lp._usage))
@@ -85,7 +86,7 @@ check("a retried call counts once against the daily budget", lp._usage["calls"] 
 sleeps = reset()
 lp._call_groq = lambda *a, **k: (_ for _ in ()).throw(Exception(DAILY_429))
 try:
-    lp._call("p", 0.1, "m")
+    lp._call(declared("p"), 0.1, "m")
     raised = None
 except Exception as e:
     raised = e
@@ -103,7 +104,7 @@ def always_short(*a, **k):
     raise Exception(SHORT_429)
 lp._call_groq = always_short
 try:
-    lp._call("p", 0.1, "m")
+    lp._call(declared("p"), 0.1, "m")
     raised = None
 except Exception as e:
     raised = e
@@ -113,7 +114,7 @@ check("gives up after the retry cap", isinstance(raised, lp.ProviderRateLimited)
 reset()
 lp._call_groq = lambda *a, **k: (_ for _ in ()).throw(RuntimeError("boom"))
 try:
-    lp._call("p", 0.1, "m")
+    lp._call(declared("p"), 0.1, "m")
     raised = None
 except Exception as e:
     raised = e
@@ -125,7 +126,7 @@ reset()
 os.environ.update(FALLBACK_LLM_BASE_URL="http://fallback.invalid/v1", FALLBACK_LLM_API_KEY="k", FALLBACK_CODE_MODEL="fm")
 lp._call_groq = lambda *a, **k: (_ for _ in ()).throw(Exception(DAILY_429))
 lp._call_fallback = lambda prompt, temperature, slot, max_tokens: "from-fallback"
-out = lp._call("p", 0.1, lp._CODE_MODEL)
+out = lp._call(declared("p"), 0.1, lp._CODE_MODEL)
 check("fallback answers when the primary is rate-limited", out == "from-fallback", repr(out))
 for k in ("FALLBACK_LLM_BASE_URL", "FALLBACK_LLM_API_KEY", "FALLBACK_CODE_MODEL"):
     os.environ.pop(k, None)
@@ -135,7 +136,7 @@ reset()
 lp._call_groq = lambda *a, **k: (_ for _ in ()).throw(Exception(DAILY_429))
 lp._clear_code_cache()
 try:
-    lp.llm_code_call("a unique prompt", session_id="s")
+    lp.llm_code_call(declared("a unique prompt"), session_id="s")
     raised = None
 except Exception as e:
     raised = e
@@ -166,7 +167,7 @@ reset()
 lp.clear_last_rate_limit()
 lp._call_groq = lambda *a, **k: (_ for _ in ()).throw(Exception(DAILY_429))
 try:
-    lp._call("p", 0.1, "m")
+    lp._call(declared("p"), 0.1, "m")
 except Exception:
     pass
 info = lp.last_rate_limit()

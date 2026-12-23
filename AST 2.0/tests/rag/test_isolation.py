@@ -21,6 +21,7 @@ Confirms:
 Run: python -m tests.rag.test_isolation
 """
 
+from tests.support.fake_ai import declared
 import sys
 
 from storage.space import personal
@@ -109,9 +110,9 @@ def test_cache_isolation():
     try:
         prompt = "generate pandas code for: average sales by category"
 
-        r1 = llm_provider.llm_code_call(prompt, temperature=0.1, session_id="session_userA")
-        r2 = llm_provider.llm_code_call(prompt, temperature=0.1, session_id="session_userB")
-        r3 = llm_provider.llm_code_call(prompt, temperature=0.1, session_id="session_userA")
+        r1 = llm_provider.llm_code_call(declared(prompt), temperature=0.1, session_id="session_userA")
+        r2 = llm_provider.llm_code_call(declared(prompt), temperature=0.1, session_id="session_userB")
+        r3 = llm_provider.llm_code_call(declared(prompt), temperature=0.1, session_id="session_userA")
 
         print(f"\nUser A, 1st call  -> {r1!r}")
         print(f"User B, same prompt -> {r2!r}")

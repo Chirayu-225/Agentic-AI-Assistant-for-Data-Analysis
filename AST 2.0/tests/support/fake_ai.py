@@ -3,6 +3,7 @@ fake_ai.py - a stand-in for the AI providers, for the tests of Auto-Analyze and 
 provider is called, so what it is given is exactly what would leave this computer. No network, no quota.
 
     install()                in this process
+    declared(text)           a text for the provider that says it holds a question and column names, for tests that call it directly
     calls()                  every call of every process so far: [{"pid", "who", "prompt"}]
 
 The environment, so that a worker process does the same:
@@ -20,6 +21,11 @@ DEFECT = "COLUMN: region\nTYPE: inconsistent_categories\nEVIDENCE: 'Nrth' and 'N
 JOIN = 'REASONING: r.\n\n```python\nresult = con.sql("""SELECT o.order_id, o.amount, c.country FROM orders o JOIN people c ON o.customer_id = c.customer_id""").df()\n```'
 _lock = threading.Lock()
 _seen = {"n": 0}
+
+
+def declared(text: str):
+    from llm import gate
+    return gate.says(text, gate.QUESTION, gate.COLUMNS)
 
 
 def reply(prompt: str) -> str:

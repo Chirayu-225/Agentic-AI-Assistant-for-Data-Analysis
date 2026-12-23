@@ -59,8 +59,10 @@ from data_cleaning.cleaning import rule_based_clean
 from ingestion.file_reader import read_tabular_file, should_use_large_csv_path, MAX_RESULT_ROWS
 from ingestion import file_reader as _file_reader
 from ingestion.date_display import show_plain_dates
+from llm import gate
 from llm.resilience import UserFacingError
 from security.error_scrub import plain_run_error
+from security.error_values import for_the_ai
 
 
 def _json_safe(value):
@@ -564,7 +566,7 @@ def _run_multi_table_query(datasets: list[dict], query: str, session_id: str, in
             mask = QuestionMask(query, {**dataframe_tables, **{
                 alias: large_file_values(contents[alias], schema_dfs[alias], query) for alias in file_tables}})
             prompt = build_multi_table_prompt(schema_text, mask.question)
-            raw = llm_with_fallback(prompt, temperature=0.1, session_id=session_id)
+            raw = llm_with_fallback(gate.says(prompt, gate.QUESTION, gate.COLUMNS, gate.VALUES), temperature=0.1, session_id=session_id)
             reasoning, written = _parse_sql_response(raw)          # `written`: as the model wrote it, with the names
             reasoning, code = mask.restore_text(reasoning), mask.restore_code(written, sql=True)
 
@@ -599,13 +601,13 @@ def _run_multi_table_query(datasets: list[dict], query: str, session_id: str, in
                 repair_prompt = (
                     prompt
                     + "\n\nYOUR PREVIOUS QUERY FAILED.\nPrevious code:\n```python\n" + written + "\n```\n"
-                    + "Error: " + mask.safe(sbr.error) + "\n\n"
+                    + "Error: " + for_the_ai(mask.hide(sbr.error), written, schema_dfs.values()) + "\n\n"
                     + "Rewrite it so it answers the same question and runs. Common causes: a table "
                     + "alias used outside the subquery that defines it, a column that doesn't exist, "
                     + "or a type mismatch in a join (CAST both sides to VARCHAR). Keep the same "
                     + "REASONING + ```python``` format."
                 )
-                repair_raw = llm_with_fallback(repair_prompt, temperature=0.0, session_id=session_id)
+                repair_raw = llm_with_fallback(gate.says(repair_prompt, gate.QUESTION, gate.COLUMNS, gate.VALUES), temperature=0.0, session_id=session_id)
                 repair_reasoning, rewritten = _parse_sql_response(repair_raw)
                 repair_reasoning, repair_code = mask.restore_text(repair_reasoning), mask.restore_code(rewritten, sql=True)
                 if repair_code and not mask.unusable(rewritten) and repair_code.strip() != code.strip():

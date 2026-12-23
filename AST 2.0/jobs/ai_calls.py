@@ -3,6 +3,8 @@ ai_calls.py - the AI calls of the app are counted in the accounts database (auth
 limit of the user they are for and on the cap for everybody. Work in a team counts for the person who asked. The backend and the workers both call count_in_the_database() when
 they start, so a call made by a job counts for the user of the job.
 
+The same function sets the rules of the gate (llm/gate.py): the policy of the workspace, the masking, and the audit entry.
+
 asking(fn): fn() runs before each call that is made inside the block, and may raise to refuse it.
 
 Without a user or without the database nothing can be counted, so no model is called.
@@ -13,9 +15,12 @@ import contextlib
 import contextvars
 from typing import Callable, Optional
 
+from audit import audit_log
 from auth import usage
-from llm import llm_provider
-from storage import database, owner
+from llm import gate, llm_provider
+from security import pii_redaction
+from storage import database, owner, policy
+from storage.space import Space
 
 
 _first: contextvars.ContextVar[Optional[Callable[[], None]]] = contextvars.ContextVar("ast_before_ai_call", default=None)
@@ -54,5 +59,20 @@ class _Calls:
     read = staticmethod(usage.all_today)
 
 
+def _policy() -> gate.Policy:
+    """The policy of the open workspace, now. Whatever goes wrong here, nothing is sent."""
+    space = owner.current()
+    if not isinstance(space, Space):
+        raise llm_provider.CannotCount("This could not be done, because it is not clear who asked. Reload the page and try again.")
+    try:
+        found = policy.read(space)
+    except database.DatabaseUnavailable as e:
+        raise llm_provider.CannotCount(str(e)) from None
+    return gate.Policy(found.level, found.backup != "never")
+
+
 def count_in_the_database() -> None:
+    mask = lambda text: pii_redaction.redact_pii(text)[0]
     llm_provider.set_counter(_Calls)
+    audit_log.mask_with(mask)
+    gate.use(_policy, mask, lambda **about: audit_log.record("sent_to_ai", **about))

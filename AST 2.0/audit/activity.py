@@ -37,6 +37,15 @@ def _imported(b: dict) -> str:
     return f"Imported {what} from {_SOURCES.get(b.get('source'), 'another place')}"
 
 
+_SENT = {"question": "the question", "columns": "column names", "values": "values from the table", "results": "calculated results", "document": "text of the document"}
+
+
+def _sent(b: dict) -> str:
+    kinds = [_SENT[k] for k in b.get("kinds") or [] if k in _SENT] or ["text"]
+    what = kinds[0] if len(kinds) == 1 else ", ".join(kinds[:-1]) + " and " + kinds[-1]
+    return f"Sent to the AI{' (backup provider)' if b.get('provider') == 'backup' else ''}: {what}"
+
+
 SENTENCES = {
     "sign_in": lambda b: f"Signed in with {_PROVIDERS.get(b.get('provider'), 'your account')}",
     "sign_out": lambda b: "Signed out on every device" if b.get("everywhere") else "Signed out",
@@ -46,6 +55,7 @@ SENTENCES = {
     "connect_failed": lambda b: f"An import from {_SOURCES.get(b.get('source'), 'another place')} did not work",
     "pii_scan": lambda b: f"Checked for personal data. Level: {b.get('risk') or 'unknown'}",
     "pii_redacted": lambda b: f"Hid {_n(sum((b.get('counts') or {}).values()), 'piece')} of personal data before text went to the AI",
+    "sent_to_ai": _sent,
     "injection_detected": lambda b: "Found text that looks like instructions to the AI, and treated it as data only",
     "sandbox_run": _calculation,
     "sandbox_blocked": lambda b: "A calculation was stopped by the safety rules",
