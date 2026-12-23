@@ -4,6 +4,7 @@ clean_text.py - text from files, made fit to leave for an AI program outside of 
     clean(text)          one line of a file: a name, a cell, a title. Secrets, web addresses and personal data are taken out
     clean(text, LONG)    the same for a longer text, with its line breaks
     fenced(text)         a passage between two marks with a random number, which the text cannot know
+    personal(text)       how many personal values are in it
     looks_like_orders(text)   a signal only, never a protection
 
 What stands in a file may be written by a stranger to steer the AI that reads it, and that AI may have other tools. So what could
@@ -15,7 +16,7 @@ import re
 import secrets
 import unicodedata
 
-from security.pii_redaction import redact_pii
+from security.pii_redaction import luhn_valid, redact_pii
 from security.prompt_injection_guard import scan_for_injection
 from security.secret_text import without_secrets
 
@@ -37,11 +38,60 @@ def _seen(ch: str, breaks: bool) -> bool:
     return not (kind in ("Cf", "Cc", "Co", "Cn", "Cs", "Zl", "Zp") or ch in _UNSEEN or "\ufe00" <= ch <= "\ufe0f" or "\U000e0100" <= ch <= "\U000e01ef")
 
 
+# What the app's own patterns (security/pii_redaction.py) leave, because there a value stands in a cell and here also in a name: numbers of other
+# countries, other separators, small letters, and an underscore in front.
+_FREE, _END = r"(?<![A-Za-z0-9])", r"(?![A-Za-z0-9])"
+_MORE = [(label, re.compile(pattern), valid) for label, pattern, valid in (
+    ("EMAIL", r"[^\s@<>\"'(),;:\[\]]+@[^\W_][\w-]*(?:\.[\w-]+)*\.[^\W\d_]{2,}", None),
+    ("CREDIT_CARD", r"(?<!\d)\d(?:[ ._-]?\d){12,18}(?!\d)", luhn_valid),
+    ("PHONE", r"\+\d(?:[ .()/_-]{0,2}\d){6,14}(?!\d)", None),
+    ("PHONE", r"\(\d{2,5}\)[ ._-]?\d{3,4}[ ._-]?\d{3,4}(?!\d)", None),
+    ("PHONE", r"(?<!\d)\d{3}[._]\d{3}[._]\d{4}(?!\d)", None),
+    ("INDIAN_MOBILE", r"(?<!\d)(?:91[ ._-]?|0)?[6-9]\d{4}[ ._-]?\d{5}(?!\d)", None),
+    ("SSN", _FREE + r"\d{3}[ ._-]\d{2}[ ._-]\d{4}" + _END, None),
+    ("PAN", _FREE + r"[A-Za-z]{3}[ABCFGHLJPTabcfghljpt][A-Za-z]\d{4}[A-Za-z]" + _END, None),
+)]
+
+
+class _Plainer(dict):
+    """Digits and dashes of every script, as the ones on a keyboard."""
+
+    def __missing__(self, code: int):
+        ch = chr(code)
+        kind = unicodedata.category(ch)
+        self[code] = str(unicodedata.decimal(ch)) if kind == "Nd" else "-" if kind == "Pd" or ch == "\u2212" else ch
+        return self[code]
+
+
+_PLAINER = _Plainer()
+
+
+def _plain(text: str) -> str:
+    return text if text.isascii() else unicodedata.normalize("NFKC", text).translate(_PLAINER)
+
+
+def _masked(text: str) -> tuple[str, int]:
+    text, found = redact_pii(text)
+    masked = sum(found.values())
+    for label, pattern, valid in _MORE:
+        def mask(m, label=label, valid=valid):
+            nonlocal masked
+            if valid and not valid(m.group()):
+                return m.group()
+            masked += 1
+            return f"[REDACTED_{label}]"
+        text = pattern.sub(mask, text)
+    return text, masked
+
+
+def personal(text: str) -> int:
+    return _masked(_plain(text))[1]
+
+
 def _without_harm(text: str) -> tuple[str, int]:
     text = _FORGED.sub(" [mark removed] ", text)
     text = _LINKS.sub(LINK, without_secrets(text))
-    text, found = redact_pii(text)
-    return text, sum(found.values())
+    return _masked(text)
 
 
 def clean(text, most: int = CELL) -> tuple[str, int]:
@@ -50,7 +100,7 @@ def clean(text, most: int = CELL) -> tuple[str, int]:
     text = "".join(c if _seen(c, breaks) else " " if c in "\n\t\r\u2028\u2029" else "" for c in str(text)[:most * 50])[:most * 4]          # far beyond the final cut, so that nothing is cut in two before it is recognised
     out, masked = _without_harm(text)
     # Letters of another width look the same to a reader and not to a pattern. Only a text that hides something that way is rewritten.
-    plain = unicodedata.normalize("NFKC", text)
+    plain = _plain(text)
     if plain != text:
         other, more = _without_harm(plain)
         if other != plain:

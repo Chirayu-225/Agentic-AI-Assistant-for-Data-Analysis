@@ -111,6 +111,13 @@ def texts(space):
     from outside import clean_text as ct, leaving as lv
     print("== clean text ==")
     out = lambda body, *kinds: lv.may_leave(space, lv.says(body, *(kinds or (lv.NAMES,))))
+    forms = ["(212) 555-0147", "+14155550147", "+442079460958", "212.555.0147", "zoë@example.com", "zoe@exämple.com", "९८७६५४३२१०", "john_123-45-6789.csv", "pan_ABCPE1234F.csv", "abcpe1234f",
+             "98765_43210", "98765.43210", "98765\u201343210", "98765\u201143210", "4111.1111.1111.1111", "4111_1111_1111_1111", "9876543210.1", "call_+91 98765 43210"]
+    left = [f for f in forms if ct.clean(f)[1] == 0 or any(p in ct.clean(f)[0] for p in ("0147", "3210", "6789", "1234", "0958", "1111", "@", "३२१०"))]
+    check(f"{len(forms)} more ways to write a personal value: all masked", not left, left)
+    plain = ["2022 2023 2024", "sales_2024.csv", "Q1-2024", "north (2023)", "total 1234567.89", "order 48213", "2024-01-15", "20240115_120000", "v1.2.3", "ISO 9001", "10.000.000", "€ 1.234.567,89"]
+    lost = [p for p in plain if ct.clean(p) != (p, 0)]
+    check("ordinary names, dates and amounts stay as they are", not lost, [(p, ct.clean(p)) for p in lost])
     personal = {"email": "mark.one@example.com", "phone": "98765 43210", "card": "4111 1111 1111 1111", "wide letters": "ｍａｒｋ＠example.com", "with an invisible letter": "mark\u200b.two@exam\u200bple.com",
                 "an invisible letter of another kind": "mark\u3164.two@example.com", "in the middle": "orders of mark.three@example.com in May"}
     for label, text in personal.items():

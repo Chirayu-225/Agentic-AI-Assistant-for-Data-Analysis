@@ -213,6 +213,18 @@ def current_context() -> dict:
 # writing
 # ─────────────────────────────────────────────────────────────────────────────
 
+def record_now(event: str, **fields) -> bool:
+    """Like record(), but True only when the entry is in the database. For data that leaves the app: no entry, no data."""
+    if _disabled() or _destination() != "database":
+        return False
+    try:
+        audit_store.write_now({"ts": round(time.time(), 3), "event": event, **current_context(), **fields})
+        return True
+    except Exception as e:
+        print(f"[audit_log] an entry that had to be written was not ({type(e).__name__})", flush=True)
+        return False
+
+
 def record(event: str, **fields) -> Optional[dict]:
     """Writes one audit record. Never raises: a broken audit trail must
     not take the app down, but it warns once on stdout so it isn't

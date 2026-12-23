@@ -55,7 +55,7 @@ from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.encoders import jsonable_encoder
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from analysis.analysis_service import run_analysis, run_analysis_from_cleaned_df
 from rag.rag_service import answer_question, get_insights, has_index, NOT_FOUND as DOCUMENT_GONE
@@ -95,6 +95,7 @@ from auth import assertion as auth_assertion
 from auth import accounts, administration, outside_tokens, workspaces
 from auth import service as auth_service
 from erasure import erase, goes_with
+from outside import answers as outside_answers, calls as outside_calls, files as outside_files
 from jobs import ai_calls, dataset as dataset_work, indexing, privacy
 from jobs.lease import Lease, Lost
 from ingestion import data_connectors
@@ -507,6 +508,35 @@ async def current_user(request: Request, x_service_secret: str = Header(default=
 
 
 SignedIn = Annotated[auth_service.User, Depends(current_user)]
+
+
+# ── AI programs outside of this app ──────────────────────────────────────────
+# The second kind of sign-in. A route uses exactly one of the two: these take an access token and nothing else, the others never take one.
+NO_WEB_PAGE = "A web page cannot use this address."
+
+
+async def outside_caller(request: Request, authorization: str = Header(default="", max_length=500)) -> outside_tokens.Caller:
+    """Who an outside AI program works for, and in which workspace: both come from the token. No owner is set for AI calls, so
+    nothing behind these routes can make one."""
+    if any(h in request.headers for h in ("origin", "sec-fetch-site", "referer")):
+        audit_log.record("outside_refused", reason="web_page")
+        raise HTTPException(status_code=403, detail=NO_WEB_PAGE)
+    kind, _, token = authorization.partition(" ")
+    try:
+        who = await run_in_threadpool(_auth_errors, lambda: outside_tokens.caller(token.strip() if kind.lower() == "bearer" else ""))
+        for key in dict.fromkeys((str(who.space.person), str(who.space))):
+            if not await run_in_threadpool(_begin, request, key):           # it is being deleted since a moment ago
+                raise outside_tokens.NotAccepted()
+    except outside_tokens.NotAccepted as e:
+        await run_in_threadpool(_limit, "ip", _client_ip(request))
+        raise HTTPException(status_code=401, detail=str(e)) from None
+    # The token's own limit first: a program that tries again and again uses up nothing of what the person's pages may ask.
+    await run_in_threadpool(_limit, "outside", f"{who.space.person}:{who.token_id}")
+    await run_in_threadpool(_limit, "user", str(who.space.person))
+    return who
+
+
+Outside = Annotated[outside_tokens.Caller, Depends(outside_caller)]
 
 
 # ── in which workspace, and what for ─────────────────────────────────────────
@@ -1134,6 +1164,58 @@ def end_outside_token(req: OutsideTokenId, user: SignedIn):
         ended = outside_tokens.end(Person(user.id), req.id)
         return {"success": ended, **({} if ended else {"error": "There is no such access token. Reload the page to see your list."})}
     return _auth_errors(work)
+
+
+class _Outside(BaseModel):
+    """What an outside program sends. A field that is not named here is refused, so it cannot name a workspace or a person."""
+    model_config = ConfigDict(extra="forbid")
+
+
+class OutsideSearch(_Outside):
+    search: str = Field(default="", max_length=200)
+
+
+class OutsideDataset(_Outside):
+    dataset_id: str = Field(max_length=64)
+
+
+class OutsideAnswers(_Outside):
+    kind: Literal["all", "questions", "auto_analyze", "joins", "documents"] = "all"
+    page_number: int = Field(default=1, ge=1, le=100_000)
+
+
+class OutsideAnswer(_Outside):
+    type: Literal["answer", "result"]
+    id: str = Field(max_length=64)
+
+
+def _outside(who: outside_tokens.Caller, tool: str, right: str, work) -> dict:
+    try:
+        return scrub_result(outside_calls.answer(who, tool, right, work))
+    except outside_tokens.NotAccepted as e:
+        raise HTTPException(status_code=401, detail=str(e)) from None
+    except Exception as e:
+        return _server_error(e)
+
+
+@app.post("/outside/list-data")
+def outside_list_data(req: OutsideSearch, who: Outside):
+    return _outside(who, "list_data", outside_tokens.READ, lambda: outside_files.list_data(who.space, req.search))
+
+
+@app.post("/outside/describe-dataset")
+def outside_describe_dataset(req: OutsideDataset, who: Outside):
+    return _outside(who, "describe_dataset", outside_tokens.READ, lambda: outside_files.describe(who.space, req.dataset_id))
+
+
+@app.post("/outside/list-answers")
+def outside_list_answers(req: OutsideAnswers, who: Outside):
+    return _outside(who, "list_answers", outside_tokens.READ, lambda: outside_answers.list_answers(who.space, req.kind, req.page_number))
+
+
+@app.post("/outside/get-answer")
+def outside_get_answer(req: OutsideAnswer, who: Outside):
+    return _outside(who, "get_answer", outside_tokens.READ, lambda: outside_answers.get_answer(who.space, req.type, req.id))
 
 
 def _about_item(space, req: PrivacyItem) -> tuple:

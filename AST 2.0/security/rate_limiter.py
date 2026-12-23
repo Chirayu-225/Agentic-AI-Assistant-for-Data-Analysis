@@ -25,6 +25,8 @@ POLICY (requests per window; env var RATE_LIMIT_MULTIPLIER scales all)
                30 / minute (for the reports shown for one file: per user and file)
     poll   — rag/index/status: asked about once a second while a document is indexed, no work done
                120 / minute
+    outside — AI programs outside of the app: for each access token
+               20 / minute, 200 / hour and 500 / day
     user   — backstop over everything one user asks:  300 / minute
     ip     — refused requests and sign-ins, per source address:  300 / minute
 
@@ -57,6 +59,7 @@ POLICIES: dict[str, list[tuple[int, int]]] = {
     "medium": [(20, 60), (200, 3600)],
     "light":  [(30, 60)],
     "poll":   [(120, 60)],
+    "outside": [(20, 60), (200, 3600), (500, 86400)],
     "user":   [(300, 60)],
     "ip":     [(300, 60)],
 }

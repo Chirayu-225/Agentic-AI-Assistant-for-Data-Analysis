@@ -2,6 +2,7 @@
 audit_store.py - the audit entries in Postgres (table audit_entries, functions in storage/migrations/0006).
 
     put(record)          queues one entry; a background thread writes it. Never waits, never raises
+    write_now(record)    writes one entry, or raises. A result for an AI program outside of the app waits for it
     flush(seconds)       waits until everything queued is written (before the app stops, and in tests)
     verify(), counts()   the whole chain recomputed, and how many entries of each kind there are
     mine(...)            the signed-in user's own entries
@@ -39,7 +40,7 @@ MAX_QUEUED = 10_000
 _IDS = ("actor", "dataset_id", "workspace_id", "token_id")
 _BODY = frozenset("""event request_id method path status duration_ms source risk found flagged reason scope retry_after expected received bytes
     files rows provider outcome everywhere sessions kind version success elapsed_ms code_len counts matches disguised_marker error_type missing
-    old_files role accepted kinds call_limit""".split())
+    old_files role accepted kinds call_limit tool masked""".split())
 _CODE = re.compile(r"[A-Za-z0-9_./{}-]{0,100}")
 
 
@@ -139,6 +140,13 @@ def put(record: dict) -> None:
             _thread.start()
             atexit.register(flush, 3)
         _changed.notify_all()
+
+
+def write_now(record: dict) -> None:
+    """Writes one entry before it returns, or raises. For what must not happen without its entry."""
+    body, detail = split(record)
+    with database.transaction() as conn:
+        _append(conn, body, detail)
 
 
 def flush(seconds: float = 5) -> bool:

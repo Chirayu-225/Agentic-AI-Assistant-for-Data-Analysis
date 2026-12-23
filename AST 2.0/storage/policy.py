@@ -82,6 +82,15 @@ def personal_data(space: Space, dataset_id) -> str | None:
     return row[0] if row else None
 
 
+def reports(space: Space, dataset_ids: list) -> dict[str, str | None]:
+    """The same for several datasets at once."""
+    if not dataset_ids:
+        return {}
+    with database.transaction(space) as conn:
+        rows = conn.execute("SELECT id, personal_data FROM datasets WHERE workspace_id = %s AND id = ANY (%s::uuid[])", (str(space), [str(i) for i in dataset_ids])).fetchall()
+    return {str(i): level for i, level in rows}
+
+
 def note_personal_data(space: Space, dataset_id, level: str) -> None:
     with database.transaction(space) as conn:
         conn.execute("SELECT ast_note_personal_data(%s, %s)", (dataset_id, level))

@@ -4,7 +4,8 @@ outside_tokens.py - access tokens for AI programs outside of this app (docs/desi
     make(space, name, rights, days)    a new token for this person in this workspace. Its text is given once and is not kept
     mine(person)                       the active ones, without their text
     end(person, id)                    ends one, at once
-    caller(token)                      who comes with it. NotSignedIn, in the same words for every reason
+    caller(token)                      who comes with it. NotAccepted, in the same words for every reason
+    count(caller, rows, most)          an answered call
 
 A token belongs to one person and one workspace, and never gives more than that person may do there now: the role is read at each
 call. It ends after its days, when the person ends it or signs out everywhere, when they leave the workspace, when an owner
@@ -101,6 +102,12 @@ def noted(ended: list) -> None:
         audit_log.record("outside_token_ended", token_id=str(token_id), program=name)
 
 
+def count(who: Caller, rows: int, most: int) -> str:
+    """One answered call and its lines, right before it leaves. done; rows: more than `most` today; gone: the token ended meanwhile."""
+    with database.transaction(who.space) as conn:
+        return conn.execute("SELECT ast_count_outside(%s, %s, %s)", (who.token_id, rows, most)).fetchone()[0]
+
+
 def caller(token: str) -> Caller:
     """Asked at every call, so an end, a new role and the owner's switch count at once."""
     row = None
@@ -113,5 +120,7 @@ def caller(token: str) -> Caller:
         audit_log.record("outside_refused", reason="unknown_token" if row is None else row[0], token_id=str(row[1]) if row else None)
         raise NotAccepted()
     _, token_id, name, person, workspace, role, rights, _ = row
-    audit_log.bind(workspace_id=str(workspace))
-    return Caller(str(token_id), name, Space(workspace, Person(person), role), frozenset(rights))
+    space = Space(workspace, Person(person), role)
+    if space.team:                          # an entry names a team only. The personal workspace has the id of its person, which is in no entry
+        audit_log.bind(workspace_id=str(space))
+    return Caller(str(token_id), name, space, frozenset(rights))

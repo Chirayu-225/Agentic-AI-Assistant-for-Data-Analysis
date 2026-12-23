@@ -18,7 +18,7 @@ import pandas as pd
 from analysis import plan_verify, query_plan as qp
 from outside import clean_text, leaving
 from security import sending
-from security.pii_redaction import redact_pii, withheld_columns
+from security.pii_redaction import withheld_columns
 
 FEW = 5
 MOST_GROUPED_BY = 3             # more would list rows in all but name
@@ -29,7 +29,8 @@ SMALL_GROUPS = "small groups together"
 
 
 class Refused(leaving.NotGiven):
-    pass
+    def __init__(self, text: str):
+        super().__init__(text, "calculation")
 
 
 LISTS_ROWS = "Only summaries are given, such as a count, a sum or an average, also for each group. Open the app to see single rows."
@@ -65,9 +66,9 @@ def _holds_personal_data(s: pd.Series) -> bool:
         return False
     if pd.api.types.is_numeric_dtype(s.dtype):              # a figure can look like a phone number by chance, so more of them are needed
         some = s.sample(_NUMBER_SAMPLE, random_state=42) if len(s) > _NUMBER_SAMPLE else s
-        hits = sum(bool(redact_pii(str(int(v)) if float(v).is_integer() else str(v))[1]) for v in some)
+        hits = sum(bool(clean_text.personal(str(int(v)) if float(v).is_integer() else str(v))) for v in some)
         return bool(hits) and hits >= len(some) * _NUMBER_SHARE
-    return bool(redact_pii("\n".join(str(v) for v in s.unique()))[1])
+    return bool(clean_text.personal("\n".join(str(v) for v in s.unique())))
 
 
 def private_columns(table: pd.DataFrame) -> list:

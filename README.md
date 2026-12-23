@@ -13,7 +13,7 @@ Ask plain-English questions about a spreadsheet and get numbers you can check. T
 
 | | |
 |---|---|
-| Automated test modules | **176**, all offline (no network, no API key) |
+| Automated test modules | **177**, all offline (no network, no API key) |
 | Eval gate | **56** hand-checked questions over 4 datasets: 56 correct, **0 wrong answers shown as verified** |
 | Adversarial suite | **92** attack checks: query-plan, sandbox, prompt injection, hijacked model, cross-session, resource |
 | Double computation | **10 of 10** injected engine faults caught; no false alarms over **2,500** random plans |
@@ -198,6 +198,7 @@ flowchart LR
 | `auth/` | Accounts, linked sign-ins, sessions and the signed user token |
 | `jobs/` | The worker, a second program that takes long work from the queue: indexing, Auto-Analyze and the Data Quality Agent |
 | `start.py` | Starts the backend and one worker together |
+| `outside/` | What an AI program outside of the app may ask for, and the one place that decides what may leave |
 | `erasure/` | Deleting one item or a whole account, what goes with it in words, and finishing after a stop |
 | `evaluation/` | Eval harness, eval gate, cleaning benchmark — measures the rest, imported by nothing |
 | `loadtest/` | The load test: many people at once, with a stand-in for the AI. Not part of the app |
@@ -481,7 +482,7 @@ From the `AST 2.0` folder, in PowerShell (the whole suite takes several minutes)
 .\astfs\Scripts\python.exe run_tests.py
 ```
 
-That runs all 176 test modules, offline. Words after it run only the modules whose name contains them:
+That runs all 177 test modules, offline. Words after it run only the modules whose name contains them:
 
 ```powershell
 .\astfs\Scripts\python.exe run_tests.py storage llm
@@ -603,6 +604,7 @@ All routes are `POST` unless noted, take JSON, and require the `X-Service-Secret
 | `GET /workspace/deletion`, `POST /workspace/delete` | What goes with a team; delete it, for an owner who types its name |
 | `GET` and `POST /privacy`, `/privacy/preview`, `/privacy/column`, `/privacy/allow` | The privacy settings of the workspace; what a step would send; mark a column as private; allow the AI for one file with a lot of personal data |
 | `POST /privacy/outside`, `GET` and `POST /outside-tokens`, `POST /outside-tokens/end` | The owner's switch for AI programs outside of the app; list, make and end the access tokens for them |
+| `POST /outside/list-data`, `/outside/describe-dataset`, `/outside/list-answers`, `/outside/get-answer` | For AI programs outside of the app, with an access token only: files, columns and saved answers |
 | `/analyze` | Answer a question (shortcut → plan → Python fallback) |
 | `/auto-analyze/start`, `/clean/agent/start` | Put Auto-Analyze or the Data Quality Agent into the queue; the answer is an id |
 | `/jobs/status`, `/jobs/cancel`, `/jobs/latest` | How such a job is going and what it answered; cancel it; what runs or was finished for one dataset |

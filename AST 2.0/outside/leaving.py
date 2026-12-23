@@ -22,7 +22,6 @@ from dataclasses import dataclass
 from llm import gate
 from llm.resilience import UserFacingError
 from outside import clean_text
-from security.pii_redaction import redact_pii
 from storage import policy
 
 NAMES = "names"                 # of files, documents and columns, and the types of columns
@@ -50,7 +49,11 @@ SHORTENED = "This result was shortened. Open the app to see all of it."
 
 
 class NotGiven(UserFacingError):
-    """str(e) is written for the person who uses the AI program."""
+    """str(e) is written for the person who uses the AI program. `reason` is a code for the audit trail."""
+
+    def __init__(self, text: str, reason: str = "policy"):
+        super().__init__(text)
+        self.reason = reason
 
 
 class Own(str):
@@ -129,7 +132,7 @@ def group_name(value):
     """A number that names a group can be somebody's phone number. What was calculated is not looked at."""
     if isinstance(value, (int, float)) and not isinstance(value, bool):
         plain = str(int(value)) if float(value).is_integer() else str(value)
-        return plain if redact_pii(plain)[1] else value
+        return plain if clean_text.personal(plain) else value
     return value
 
 

@@ -90,6 +90,11 @@ def rules_for_the_gate() -> gate.Policy:
     return gate.Policy(found.level, found.level == gate.STANDARD and (found.backup == "always" or (found.backup == "not_high" and not now.high)))
 
 
+def why_held(space: Space, high: tuple) -> str:
+    """The same for somebody who asks outside of a text for the AI."""
+    return _held(space, policy.read(space), high)
+
+
 def _held(space: Space, found: policy.WorkspacePolicy, high: tuple) -> str:
     """Why a file with a high report is not sent now, or ""."""
     if not high or found.high_risk == "allow":

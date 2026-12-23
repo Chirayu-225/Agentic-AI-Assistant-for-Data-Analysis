@@ -203,6 +203,13 @@ Short sections for the project report, one for each feature. "Tested" means an a
 **How it was tested.** `test_outside_tokens.py` looks for the token in every table and in the log. It tries wrong, ended, expired and paused tokens and one of a removed member: all get the same answer. Eight tokens asked for at the same moment give five. An account is deleted while its token is in use.
 **Limits.** The outside program keeps the token as readable text in its own settings. Whoever can read those can use it until it ends.
 
+## Reading for outside AI programs
+
+**What it does.** With an access token, an outside AI program can ask for four things: the list of files, the columns of one dataset, the list of saved answers, and one saved answer. It gets names, types, counts and summaries. It never gets a file, a row or a cell of a private column.
+**How it works.** These routes accept only an access token, and all other routes refuse it. The workspace comes from the token, never from the request. Each result says what it contains, and one function compares that with the owner's settings before it leaves. Then the app writes an audit entry. If the entry cannot be written, the result is not sent. A token has 20 calls a minute, 200 an hour, 500 a day, and 5,000 lines a day.
+**How it was tested.** `test_outside_reading.py` tries every route with the wrong kind of sign-in, and as owner, editor, viewer, former member and stranger. It plants marker names in files, titles and answers and looks for them in every result. A separate reviewer then found six ways to get more than allowed; each is closed and has its own check. Two real processes ask 40 times at once: exactly 20 calls go through.
+**Limits.** An instruction hidden in a file name still reaches the outside program, as marked data. What that program then does is outside of this app.
+
 ## Clean-up of old data
 
 **What it does.** A command lists data left from before accounts and removes it only when asked.

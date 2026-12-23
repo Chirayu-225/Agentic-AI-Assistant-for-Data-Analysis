@@ -532,6 +532,12 @@ def run_analysis_from_cleaned_df(cleaned_df: pd.DataFrame, query: str, session_i
     return _within_deadline(lambda: _execute_query_against_df(cleaned_df, query, session_id))
 
 
+def read_table(csv_bytes: bytes, filename: str) -> pd.DataFrame:
+    """An uploaded file as the table that is worked on: read, and cleaned by the rules. Raises when it cannot be read."""
+    from storage import cache_layer
+    return cache_layer.cached_rule_clean(read_tabular_file(csv_bytes, filename), csv_bytes, rule_based_clean)[0]
+
+
 def run_analysis(csv_bytes: bytes, filename: str, query: str, session_id: str, file_url: str | None = None) -> dict:
     """
     The full pipeline: parse CSV -> clean -> route query (shortcut or LLM)
@@ -565,13 +571,10 @@ def run_analysis(csv_bytes: bytes, filename: str, query: str, session_id: str, f
         return _within_deadline(lambda: _run_large_csv_analysis(csv_bytes, filename, query, session_id))
 
     try:
-        df = read_tabular_file(csv_bytes, filename)
+        df = read_table(csv_bytes, filename)
     except Exception as e:
         print(f"[analysis] could not read {filename!r}: {type(e).__name__}: {e}", flush=True)
         return {"success": False, "resultType": "error", "resultData": None, "error": UNREADABLE_FILE_ERROR}
-
-    from storage import cache_layer
-    df, _cleaning_log = cache_layer.cached_rule_clean(df, csv_bytes, rule_based_clean)
 
     if file_url:
         from storage import session_cache

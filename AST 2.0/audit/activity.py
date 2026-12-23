@@ -37,6 +37,8 @@ def _imported(b: dict) -> str:
     return f"Imported {what} from {_SOURCES.get(b.get('source'), 'another place')}"
 
 
+_OUTSIDE = {"list_data": "asked for the list of files", "describe_dataset": "asked for the columns of a file", "list_answers": "asked for the list of saved answers",
+            "get_answer": "asked for a saved answer", "calculate": "asked for a calculation", "search_document": "searched in a document"}
 _SENT = {"question": "the question", "columns": "column names", "values": "values from the table", "results": "calculated results", "document": "text of the document"}
 
 
@@ -72,6 +74,8 @@ SENTENCES = {
     "privacy_changed": lambda b: f"Changed the privacy level to {({'standard': 'Standard', 'strict': 'Strict', 'no_ai': 'No AI'}).get(b.get('kind'), 'another one')}",
     "outside_changed": lambda b: {"off": "Switched AI programs outside of this app off", "figures": "Allowed figures for AI programs outside of this app",
                                   "figures_and_text": "Allowed figures and text of documents for AI programs outside of this app"}.get(b.get("kind"), "Changed what AI programs outside of this app get"),
+    "outside_call": lambda b: f"An AI program {_OUTSIDE.get(b.get('tool'), 'asked for something')}. {_n(b.get('rows'), 'line')} {'was' if b.get('rows') == 1 else 'were'} sent",
+    "outside_call_refused": lambda b: f"An AI program {_OUTSIDE.get(b.get('tool'), 'asked for something')}. It got nothing",
     "outside_token_made": lambda b: "An AI program got access",
     "outside_token_ended": lambda b: "An AI program lost its access",
     "column_marked": lambda b: "Marked a column as private" if b.get("kind") == "private" else "Marked a column as not private",

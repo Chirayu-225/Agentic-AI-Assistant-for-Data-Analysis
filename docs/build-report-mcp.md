@@ -31,3 +31,32 @@ One section for each step X1 to X6 of [the design](design/mcp-a2a.md). Every che
   - The page offers 7, 30 or 90 days.
   - `Sign out everywhere` says on the page that it also ends the access of these programs.
 - **Risks:** somebody who ends a token and makes a new one starts again with the limits that count for each token (X3). The 300 requests a minute of the person stay.
+
+## X3: reading
+
+- **Checks:** 177 modules: 176 passed in the full run, and `test_dataset_jobs` failed on a check that compared two build times to the second. The check was corrected (see below) and the module then passed 6 of 6 runs. Eval gate 56/56 with 0 verified-wrong, type check and build pass.
+- **Safeguards broken:** 37 of 37 caught; two unbroken controls passed.
+- **Migration:** `0022_outside_usage.sql`: calls and lines of each token on each day.
+- **Changes from the design:**
+  - A file that waits for "Allow the AI for this file" is listed with that state, and nothing is said about its columns. The yes is each person's own, as in the app.
+  - `list_answers` has no search by words. A search would tell what is in a title that is not given.
+  - The search in `list_data` looks at the names as they are given, after masking.
+  - A title is given only when every dataset behind the answer was checked and has no personal data. Otherwise only kind, date, file name and link.
+  - Of a saved answer only calculated summaries are given: a single number, or a table with at most 50 groups. For joins, follow-ups and Auto-Analyze reports only the title and the link, not the findings, because their words can quote a cell.
+  - Of a file with a private column in any of its versions, not even the masked question is given. The design allowed the masked title.
+  - The 5,000 lines a day are for the person, not for each token. Otherwise a new token would start at zero.
+  - A file whose first line looks like data is refused, because its values would leave as names of columns.
+  - A call that the token's own limit refuses is not counted for the person, so a program in a loop cannot lock the person out of the pages.
+  - A file over 50 MB is not described. The page works on such files in another way.
+- **Found while building:** the first version could write no audit entry for the personal workspace, because its id is the person's own and no entry may hold that. So nothing was given there. Entries now name teams only.
+- **An older test corrected:** `test_dataset_jobs` compared two audit trails with the second in which each was built, so it failed whenever a second passed in between. It now compares everything else and checks that both have a time. It has nothing to do with this step.
+- **Separate reviewer:** an agent that did not write the code tried to get more than allowed. Sign-in, roles, other workspaces, the switch, the levels and the limits held. It got data out in six ways, all through saved answers and names. Each is fixed and has a check of its own:
+  1. Names of people in old questions and tables, when the report about the file had missed the column.
+  2. Single rows, when a column was itself called `SUM(amount)`.
+  3. Names in the masked question, after the column with the names was removed from the file.
+  4. Phone numbers, email addresses and tax numbers in unusual forms: other countries, other scripts, dots and underscores.
+  5. One cell as a "calculated" number.
+  6. The first line of a file without names of columns.
+
+  Four smaller points are fixed too: a column marked private during a call, the answer to somebody who is removed during a call, the new token that started at zero, and the number of columns of a file that waits.
+- **Risks:** a name of a person in a file without any private column is not recognised, for example when somebody typed it into a question. File names are given to the outside program, and a name of a person in one is not recognised either. A first line of data that holds only words looks like names of columns.

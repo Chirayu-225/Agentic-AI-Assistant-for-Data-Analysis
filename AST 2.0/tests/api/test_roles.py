@@ -37,6 +37,7 @@ TEAM = {("POST", "/workspace/" + p) for p in ("rename", "invite", "withdraw", "r
 PERSON = {("GET", "/workspaces"), ("POST", "/workspaces"), ("POST", "/invitations/answer"), ("GET", "/me"), ("GET", "/me/deletion"), ("POST", "/me/delete"), ("GET", "/my-activity"), ("POST", "/auth/sign-out"), ("POST", "/outside-tokens/end"), ("GET", "/admin/stats"),
           ("GET", "/admin/service"), ("GET", "/admin/people"), ("GET", "/admin/jobs"), ("POST", "/admin/limit"), ("POST", "/admin/pause")}
 NO_USER = {("GET", "/health"), ("POST", "/auth/sign-in")}
+OUTSIDE = {("POST", "/outside/" + p) for p in ("list-data", "describe-dataset", "list-answers", "get-answer")}          # by access token: tests/api/test_outside_reading.py
 TEAM_TABLES = ("datasets", "dataset_versions", "documents", "history", "results", "result_sources", "jobs", "job_results", "workspace_members", "workspaces")
 
 
@@ -132,7 +133,7 @@ def main():
 
     print("== which routes there are ==")
     routes = {(m, r.path) for r in api.app.routes for m in r.methods - {"HEAD"}}
-    listed = [READS, DOWNLOADS, CHANGES, TEAM, PERSON, NO_USER]
+    listed = [READS, DOWNLOADS, CHANGES, TEAM, PERSON, NO_USER, OUTSIDE]
     check("every route is on one list here, with what it needs", routes == set().union(*listed) and sum(map(len, listed)) == len(routes), routes ^ set().union(*listed))
 
     print("\n== the team's things ==")

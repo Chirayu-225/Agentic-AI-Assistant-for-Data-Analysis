@@ -132,7 +132,8 @@ def main():
     held = working_table.get(asha.user_id, working_table.key(there["fileUrl"], of(asha).id))
     check("the backend goes on with the version the worker made", held is not None and "is_large" in held.cleaned_df.columns , held and list(held.cleaned_df.columns))
     trail = [send(w, "/clean/audit", {**f, "scope": "agent"}) for w, f in ((asha, there), (ben, here))]
-    check("... and so does the audit trail", trail[0] == trail[1] and trail[0] != trail_before, trail[0])
+    built = [t["summary"].pop("builtAt", None) for t in (*trail, trail_before)]              # each trail says when it was built, to the second
+    check("... and so does the audit trail", all(built) and trail[0] == trail[1] and trail[0] != trail_before, trail[0])
     latest = send(asha, "/jobs/latest", there)["jobs"]
     latest["clean_agent"]["result"]["ruleLog"].sort()
     check("opened again: the agent's report is there; the older analysis is not, because the data has changed", set(latest) == {"clean_agent"} and latest["clean_agent"]["result"] == second["result"], latest.keys())

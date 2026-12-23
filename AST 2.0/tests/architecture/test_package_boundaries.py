@@ -51,9 +51,9 @@ ALLOWED = {
     "rag": {"ingestion", "llm", "security", "storage"},
     "erasure": {"analysis", "audit", "auth", "llm", "rag", "security", "storage"},
     "jobs": {"analysis", "audit", "auth", "data_cleaning", "erasure", "ingestion", "llm", "rag", "security", "storage"},
-    "outside": {"analysis", "llm", "security", "storage"},
+    "outside": {"analysis", "audit", "auth", "ingestion", "jobs", "llm", "security", "storage"},
     "evaluation": {"analysis", "data_cleaning", "execution", "ingestion", "rag"},
-    "api": {"analysis", "audit", "auth", "data_cleaning", "erasure", "execution", "ingestion", "jobs", "llm", "rag",
+    "api": {"analysis", "audit", "auth", "data_cleaning", "erasure", "execution", "ingestion", "jobs", "llm", "outside", "rag",
             "security", "storage"},
 }
 
