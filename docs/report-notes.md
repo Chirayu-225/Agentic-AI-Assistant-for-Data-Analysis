@@ -224,6 +224,13 @@ Short sections for the project report, one for each feature. "Tested" means an a
 **How it was tested.** `test_outside_calculate.py` runs the plans of the evaluation questions and compares the figures with the page. It tries lists of rows, private columns, nonsense, huge plans, a disagreement, a slow calculation, a full disk, a role and a switch changed in the middle, and a file deleted just before saving.
 **Limits.** By comparing many large groups carefully, somebody could still work out a value of one person. A calculation that is too slow gives no answer but runs on until it ends.
 
+## Searching documents for an outside AI program
+
+**What it does.** The outside program can search one document and gets up to five passages with their place. It writes its own answer from them.
+**How it works.** The search is the one that the Documents page uses, with the model on this computer, so no AI is asked. An owner must have chosen *Figures and text* on the Privacy page. Personal data with a known form is masked. Each passage stands between two marks with a random number, so a text in the document cannot pretend that it has ended.
+**How it was tested.** `test_outside_passages.py` compares the passages with those of the page. It plants a forged end, an instruction and a web address in a document. It tries every position of the switch, both strict privacy levels, a document with much personal data, and a document that is deleted during the search.
+**Limits.** Names of people in a text are not masked. An instruction in a document still reaches the outside program, as marked data.
+
 ## Clean-up of old data
 
 **What it does.** A command lists data left from before accounts and removes it only when asked.

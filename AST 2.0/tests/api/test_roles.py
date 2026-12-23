@@ -37,7 +37,7 @@ TEAM = {("POST", "/workspace/" + p) for p in ("rename", "invite", "withdraw", "r
 PERSON = {("GET", "/workspaces"), ("POST", "/workspaces"), ("POST", "/invitations/answer"), ("GET", "/me"), ("GET", "/me/deletion"), ("POST", "/me/delete"), ("GET", "/my-activity"), ("POST", "/auth/sign-out"), ("POST", "/outside-tokens/end"), ("GET", "/admin/stats"),
           ("GET", "/admin/service"), ("GET", "/admin/people"), ("GET", "/admin/jobs"), ("POST", "/admin/limit"), ("POST", "/admin/pause")}
 NO_USER = {("GET", "/health"), ("POST", "/auth/sign-in")}
-OUTSIDE = {("POST", "/outside/" + p) for p in ("list-data", "describe-dataset", "calculate", "list-answers", "get-answer")}          # by access token: tests/api/test_outside_reading.py
+OUTSIDE = {("POST", "/outside/" + p) for p in ("list-data", "describe-dataset", "calculate", "search-document", "list-answers", "get-answer")}          # by access token: tests/api/test_outside_reading.py
 TEAM_TABLES = ("datasets", "dataset_versions", "documents", "history", "results", "result_sources", "jobs", "job_results", "workspace_members", "workspaces")
 
 

@@ -132,12 +132,17 @@ def main():
     every, other = file_of(cleo, table("MARKALL"), "all.csv"), file_of(cleo, table("MARKWAIT"), "wait.csv")
     job, waits = start(cleo, every), start(cleo, other)
     running(cleo, job)
-    threading.Timer(0.8, p.go).start()
-    now = asked()
+    now, seen = asked(), []
+
+    def let_go_when_it_is_being_deleted():               # not after a fixed time: before the deletion has begun, another call is right
+        with db.connect("ast_owner", autocommit=True) as own:
+            seen.append(until(lambda: own.execute("SELECT erasing FROM users WHERE id = %s", (cleo.user_id,)).fetchone() in ((True,), None), 30))
+        p.go()
+    threading.Thread(target=let_go_when_it_is_being_deleted).start()
     out = send(cleo, "/me/delete", {"confirm": "DELETE"})
     left = lambda: everywhere(db, "MARKALL") + everywhere(db, "MARKWAIT") + everywhere(db, cleo.user_id)
     check("the account is deleted with one job running and one waiting: nothing is left", out == {"success": True, "finished": True} and until(lambda: left() == [], 30), (out, left(), p.log[-4:]))
-    check("... and no further AI call was made", asked() == now, (asked(), now))
+    check("... and no further AI call was made", asked() == now and seen == [True], (asked(), now, seen))
     check("... the worker works on for others", ended(ben, start(ben, d))["status"] == "done", p.log[-4:])
     p.end()
     root.close()

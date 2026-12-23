@@ -88,3 +88,11 @@ One section for each step X1 to X6 of [the design](design/mcp-a2a.md). Every che
   - The switch of the owner is asked again just before saving.
   - The bridge does not mark this tool as reading only, because it adds an entry to History. An AI program may therefore ask for permission more often.
 - **Risks:** a calculation that takes longer than 30 seconds is not stopped, only its answer. It keeps the person's turn until it ends.
+
+## X6: searching documents
+
+- **Checks:** backend suite 179 of 180 in the full run. `tests.jobs.test_long_jobs`, which this step does not touch, let an AI call go after a fixed 0.8 seconds and expected the deletion of the account to have begun by then; on the busy computer it had not. The call is now let go at the moment the deletion begins, which is stricter, and the module passes in four runs at once. Eval gate 56/56 with 0 verified-wrong, type check and build pass.
+- **Safeguards broken:** 12 of 12 caught, and the unbroken control passes.
+- **Migration:** none.
+- **Changes from the design:** none.
+- **Risks:** names of people in a passage are not masked, as on the page. The text of a document can hold orders for the AI; it is marked, not removed.

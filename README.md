@@ -13,7 +13,7 @@ Ask plain-English questions about a spreadsheet and get numbers you can check. T
 
 | | |
 |---|---|
-| Automated test modules | **179**, all offline (no network, no API key) |
+| Automated test modules | **180**, all offline (no network, no API key) |
 | Eval gate | **56** hand-checked questions over 4 datasets: 56 correct, **0 wrong answers shown as verified** |
 | Adversarial suite | **92** attack checks: query-plan, sandbox, prompt injection, hijacked model, cross-session, resource |
 | Double computation | **10 of 10** injected engine faults caught; no false alarms over **2,500** random plans |
@@ -384,7 +384,7 @@ Open `http://localhost:3000` (`http://127.0.0.1:3000` leads there). [docs/manual
 
 ## Outside AI programs
 
-An AI program on this computer, such as Claude Desktop or Claude Code, can ask this app for file names, columns, saved answers and calculated summaries. It is off until an owner of the workspace turns it on. What it gets goes on to that program's provider.
+An AI program on this computer, such as Claude Desktop or Claude Code, can ask this app for file names, columns, saved answers, calculated summaries and passages of documents. It is off until an owner of the workspace turns it on. What it gets goes on to that program's provider.
 
 The connection is a small program of its own in `AST outside`. It holds no rules: every check is in the backend. It has its own Python environment, so nothing of it gets into the app's. Install it once, in PowerShell from the project folder:
 
@@ -402,7 +402,7 @@ python -m venv venv
 
 Then:
 
-1. **Privacy**, *AI programs outside of this app*: choose *Figures*.
+1. **Privacy**, *AI programs outside of this app*: choose *Figures*, or *Figures and text* to allow passages of documents too.
 2. **Account**, *AI programs with access*: make an access token. The page then shows the finished settings for Claude Desktop and the finished command for Claude Code. They are shown only this once.
 3. Claude Desktop: Settings, Developer, Edit Config. Paste, save, quit Claude Desktop completely and start it again. Claude Code: run the command in PowerShell. `claude mcp list` shows whether it is connected.
 
@@ -517,7 +517,7 @@ From the `AST 2.0` folder, in PowerShell (the whole suite takes several minutes)
 .\astfs\Scripts\python.exe run_tests.py
 ```
 
-That runs all 179 test modules, offline. Words after it run only the modules whose name contains them:
+That runs all 180 test modules, offline. Words after it run only the modules whose name contains them:
 
 ```powershell
 .\astfs\Scripts\python.exe run_tests.py storage llm
@@ -640,7 +640,7 @@ All routes are `POST` unless noted, take JSON, and require the `X-Service-Secret
 | `GET /workspace/deletion`, `POST /workspace/delete` | What goes with a team; delete it, for an owner who types its name |
 | `GET` and `POST /privacy`, `/privacy/preview`, `/privacy/column`, `/privacy/allow` | The privacy settings of the workspace; what a step would send; mark a column as private; allow the AI for one file with a lot of personal data |
 | `POST /privacy/outside`, `GET` and `POST /outside-tokens`, `POST /outside-tokens/end` | The owner's switch for AI programs outside of the app; list, make and end the access tokens for them |
-| `POST /outside/list-data`, `/outside/describe-dataset`, `/outside/calculate`, `/outside/list-answers`, `/outside/get-answer` | For AI programs outside of the app, with an access token only: files, columns, a calculated summary and saved answers |
+| `POST /outside/list-data`, `/outside/describe-dataset`, `/outside/calculate`, `/outside/search-document`, `/outside/list-answers`, `/outside/get-answer` | For AI programs outside of the app, with an access token only: files, columns, a calculated summary, passages of one document and saved answers |
 | `/analyze` | Answer a question (shortcut → plan → Python fallback) |
 | `/auto-analyze/start`, `/clean/agent/start` | Put Auto-Analyze or the Data Quality Agent into the queue; the answer is an id |
 | `/jobs/status`, `/jobs/cancel`, `/jobs/latest` | How such a job is going and what it answered; cancel it; what runs or was finished for one dataset |

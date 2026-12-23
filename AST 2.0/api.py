@@ -95,7 +95,7 @@ from auth import assertion as auth_assertion
 from auth import accounts, administration, outside_tokens, workspaces
 from auth import service as auth_service
 from erasure import erase, goes_with
-from outside import answers as outside_answers, calculate as outside_calculate, calls as outside_calls, files as outside_files
+from outside import answers as outside_answers, calculate as outside_calculate, calls as outside_calls, files as outside_files, passages as outside_passages
 from jobs import ai_calls, dataset as dataset_work, indexing, privacy
 from jobs.lease import Lease, Lost
 from ingestion import data_connectors
@@ -1184,6 +1184,11 @@ class OutsideCalculation(_Outside):
     plan: dict[str, Any]
 
 
+class OutsidePassages(_Outside):
+    document_id: str = Field(max_length=64)
+    question: str = Field(min_length=1, max_length=1000)
+
+
 class OutsideAnswers(_Outside):
     kind: Literal["all", "questions", "auto_analyze", "joins", "documents", "outside"] = "all"
     page_number: int = Field(default=1, ge=1, le=100_000)
@@ -1216,6 +1221,11 @@ def outside_describe_dataset(req: OutsideDataset, who: Outside):
 @app.post("/outside/calculate")
 def outside_calculation(req: OutsideCalculation, who: Outside):
     return _outside(who, "calculate", outside_tokens.COMPUTE, lambda: outside_calculate.calculate(who, req.dataset_id, req.plan))
+
+
+@app.post("/outside/search-document")
+def outside_search_document(req: OutsidePassages, who: Outside):
+    return _outside(who, "search_document", outside_tokens.DOCUMENTS, lambda: outside_passages.search(who.space, req.document_id, req.question))
 
 
 @app.post("/outside/list-answers")
