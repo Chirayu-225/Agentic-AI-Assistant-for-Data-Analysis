@@ -37,7 +37,9 @@ MISSING = {"n/a", "na", "null", "none", "nan", "nat", "#n/a", "#null!", "#value!
 DASHES = {"-", "--", "\u2013", "\u2014"}
 STAND_INS = {"-999", "-9999", "999", "9999", "999999", "9999999"}      # often written for "missing", and sometimes real
 SMALL_WINDOW = 1930             # 30 to 99 are 1930 to 1999, 00 to 29 are 2000 to 2029
-_WORDS = {"true": True, "yes": True, "y": True, "t": True, "1": True, "false": False, "no": False, "n": False, "f": False, "0": False}
+PAIRS = (("yes", "no"), ("y", "n"), ("true", "false"), ("t", "f"), ("1", "0"), ("on", "off"), ("enabled", "disabled"), ("ja", "nein"), ("oui", "non"), ("s\u00ed", "no"), ("si", "no"), ("sim", "n\u00e3o"),
+         ("\u2713", "\u2717"), ("\u2714", "\u2718"), ("\u2611", "\u2610"))      # each a way to say yes and no. S and N alone can be south and north
+_WORDS = {w: yes for pair in PAIRS for w, yes in zip(pair, (True, False))}
 _FOUR = re.compile(r"(?<!\d)(1[6-9]\d\d|2[01]\d\d)(?!\d)")
 
 
@@ -409,6 +411,8 @@ def _types(s: _Sheet, j: int) -> None:
     if native == "yes_no":
         s.ops.append(Op("parse_bool", (name,), {"yes": ["true"], "no": ["false"]}))
         return
+    if native not in ("number", "date") and _yes_no(s, name, rest):               # before the numbers: 1 and 0 can be among them
+        return
     total = sum(rest.values())
     numbers = {t for t in rest if s.cells[j][t] is not None}
     n_numbers = sum(rest[t] for t in numbers)
@@ -420,8 +424,6 @@ def _types(s: _Sheet, j: int) -> None:
     elif rest and n_dates > MOST * total:
         if _dates(s, name, rest, dates, tokens, dashes):
             return
-    elif rest and _yes_no(s, name, rest):
-        return
     _text(s, name, rest + Counter({t: counts[t] for t in dashes}), [*tokens, *dashes])
 
 
@@ -640,18 +642,30 @@ def _near(a: str, b: str) -> bool:
     return row[-1] <= most
 
 
+def _says(text: str) -> bool | None:
+    """Yes, no, or neither."""
+    if len(text) > 12:
+        return None
+    t = unicodedata.normalize("NFC", text).lower()
+    return _WORDS.get({"1.0": "1", "0.0": "0"}.get(t, t.removesuffix(".")))
+
+
 def _yes_no(s: _Sheet, name: str, rest: Counter) -> bool:
     seen = {t.lower() for t in rest}
     if seen == {"true", "false"} or seen in ({"true"}, {"false"}):
         s.ops.append(Op("parse_bool", (name,), {"yes": [t for t in rest if t.lower() == "true"] or ["true"], "no": [t for t in rest if t.lower() == "false"] or ["false"]}))
         return True
-    if not seen <= set(_WORDS) or seen <= {"1", "0"} or {_WORDS[t] for t in seen} != {True, False} or len(seen) < 3:
+    said = {t: v for t in rest if (v := _says(t)) is not None}
+    ways, others = {t.lower() for t in said}, sum(n for t, n in rest.items() if t not in said)
+    one_way = any(ways <= set(pair) for pair in PAIRS) or ways <= {"1", "0", "1.0", "0.0"}
+    if set(said.values()) != {True, False} or one_way or others > UNREAD_SHARE * sum(rest.values()):
         return False
-    q = Question("yes_no", name, f"`{name}` says yes and no in {len(seen)} ways.", (Choice("read", "Read them as yes and no"),), sum(rest.values()), s.rows(name, set(rest)))
+    more = f" {others:,} other value{'s' if others > 1 else ''} would be blank, with the text beside {'them' if others > 1 else 'it'}." if others else ""
+    q = Question("yes_no", name, f"`{name}` says yes and no in {len(ways)} ways.{more}", (Choice("read", "Read them as yes and no"),), sum(rest.values()), s.rows(name, set(rest)))
     answer = s.ask(q)
     if answer != "read":                                # waiting or kept: there is no second question about the same words
         return True
-    s.ops.append(Op("parse_bool", (name,), {"yes": [t for t in rest if _WORDS[t.lower()]], "no": [t for t in rest if not _WORDS[t.lower()]]}))
+    s.ops.append(Op("parse_bool", (name,), {"yes": [t for t in said if said[t]], "no": [t for t in said if not said[t]]}))
     return True
 
 

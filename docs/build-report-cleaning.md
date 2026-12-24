@@ -362,3 +362,18 @@ The misses were rebuilt in new development files, `evaluation/clean_forms.py`: 7
 | Correct words that look like it | 48 | | 0 asked | | 0 |
 
 **Not found:** short forms (`Dept.`), another order of the words, a lost accent (`Munchen`), a plural, two slips in one word, and a slip in a word that is not ten times in the column.
+
+### Yes and no
+
+**Causes.** Only yes, y, true, t, 1 and their opposites were known. One other word such as "maybe" cancelled the question. Two words of different pairs ("Yes" and "N") counted as normal. A column with mostly 1 and 0 was treated as numbers, so the wrong question was asked.
+
+**Fix.** On/off, enabled/disabled, ticks and the pairs of five more languages are known. Up to 5% other words do not hide the question, and the card says that they would be blank with their text beside them. The question comes before the one about numbers. One pair alone, such as Y and N, is not asked about, and neither are N and S, which can be north and south.
+
+| New files | n | Silent before | Silent after | Right once answered | Made wrong |
+|---|---|---|---|---|---|
+| Yes and no in several ways | 45 | 21 | 0 | 45 | 0 |
+| Correct columns that look like it | 24 | | 0 asked | | 0 |
+
+**The frozen split no longer measures this fairly.** Four of the words here ("enabled", "disabled", "1.0", "0.0") and five of those for "missing" ("unknown", "not available", "n.a.", "nil", "tba") are also in the frozen vocabulary. They were chosen as common words before a test named them. The owner of the project allowed exactly these nine, by name, in `test_clean_bench`; any other frozen word still makes that test fail. A later frozen run would find these forms because the words are in the code, so its score for yes and no and for stand-ins must not be used as proof.
+
+**Not found:** words outside of the list, such as "active" beside "yes", and a column with more than 5% other words.

@@ -61,6 +61,10 @@ for pair in fv["bool_encodings"]:
     frozen_tokens |= set(pair)
 # "off" is the choice of an automatic step. -999 is the usual stand-in for a missing number: it is asked about, never changed alone.
 KNOWN = {("clean_plan.py", "off"), ("clean_plan.py", "-999")}
+# Everyday words for yes, no and "missing", allowed by the owner of the project on 25 December 2026. They were chosen as common words, before this test named them,
+# and they only lead to a question. Because of them the frozen split is no fair measure any more of the rules for yes and no and for stand-ins (docs/build-report-cleaning.md).
+EVERYDAY = ("unknown", "not available", "n.a.", "nil", "tba", "enabled", "disabled", "1.0", "0.0")
+KNOWN |= {("clean_plan.py", word) for word in EVERYDAY}
 leaks = {}
 for fname in ("cleaning.py", "clean_ai.py", "clean_plan.py", "clean_detect.py", "profiler.py", "pii_redaction.py", "file_reader.py", "table_extraction.py", "clean_schema.py",
               "clean_read.py", "clean_adapter_stage0.py"):

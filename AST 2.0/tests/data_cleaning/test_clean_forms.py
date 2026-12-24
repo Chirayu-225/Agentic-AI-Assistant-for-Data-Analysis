@@ -105,8 +105,28 @@ def words():
     check("... in a file too: it is a question", len(asked(done, "spelling")) == 1 and listed(done) == texts, listed(done)[-1])
 
 
+def yes_and_no():
+    print("\n== yes and no ==")
+    the_forms("yes_no")
+    done = column(*["1"] * 40, *["0"] * 30, *["Yes"] * 4, *["No"] * 3)
+    check("1 and 0 with some words: asked as yes and no, and not as numbers", [q.rule for q in done.plan.questions if q.column == "v"] == ["yes_no"] and listed(done)[-1] == "No", done.plan.questions)
+    got = yes(*["1"] * 40, *["0"] * 30, *["Yes"] * 4, *["No"] * 3, rules=["yes_no"])
+    check("... and read so with the answer", listed(got) == ["True"] * 40 + ["False"] * 30 + ["True"] * 4 + ["False"] * 3, listed(got))
+    texts = ["yes"] * 20 + ["N"] * 20 + ["maybe"]
+    done = column(*texts)
+    check("one other word does not hide the question, and the card says what becomes of it", len(asked(done, "yes_no")) == 1 and "1 other value would be blank" in asked(done, "yes_no")[0].words, done.plan.questions)
+    got = yes(*texts, rules=["yes_no"])
+    check("... it is blank with its text beside it", listed(got)[-1] == "None" and got.result.columns["v_original"].values.tolist()[-1] == "maybe", listed(got))
+    kept = column(*texts, answers={asked(done, "yes_no")[0].id: "keep"})
+    check("“Keep as it is” leaves every text", listed(kept) == texts and not asked(kept, "yes_no"))
+    for name, texts in (("one pair", ["Yes", "No"] * 20), ("one pair and capital letters", ["Yes", "no", "YES", "No"] * 10), ("south and north", ["S", "N"] * 20), ("votes", ["yes", "no", "Y", "abstain"] * 10), ("only yes", ["yes", "Y", "true"] * 10),
+                        ("numbers", ["1", "0", "2", "3"] * 10), ("1 and 1.0", ["1", "0", "1.0"] * 10)):
+        check(f"{name}: not a question about yes and no", not asked(column(*texts), "yes_no"))
+
+
 def main():
     words()
+    yes_and_no()
     print(f"\n{'ALL PASSED' if not FAIL else 'FAILED: ' + ', '.join(FAIL)}")
     return 1 if FAIL else 0
 
