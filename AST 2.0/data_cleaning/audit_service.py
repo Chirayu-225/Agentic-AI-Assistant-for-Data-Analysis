@@ -52,6 +52,10 @@ def _validator_rules(vr: dict):
     return rules, ev
 
 
+class TooLarge(RuntimeError):
+    """str(e) is written for the user."""
+
+
 def build_audit(content: bytes, filename: str, session_id: str, file_url: str, scope: str = "clean", force: bool = False,
                 agent_day=None, ops: list | None = None):
     """-> (ledger, summary), from the store when this exact (session, file, scope) was built a moment ago. The steps the user
@@ -70,7 +74,9 @@ def build_audit(content: bytes, filename: str, session_id: str, file_url: str, s
             return hit
 
     if ops is not None:
-        from data_cleaning import clean_trail
+        from data_cleaning import clean_large, clean_trail
+        if len(content) > clean_large.TRAIL_UP_TO:
+            raise TooLarge("The list of changed cells is made for files up to 15 MB. “Look at the cleaning” shows every step, with how many cells it changed.")
         ledger, summary = clean_trail.build(content, filename, hashlib.sha256(content).hexdigest(), ops)
         return _kept(key, ledger, summary, scope, filename)
 

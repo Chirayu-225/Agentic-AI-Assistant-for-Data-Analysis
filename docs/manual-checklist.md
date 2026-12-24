@@ -212,6 +212,17 @@ Use a file with quantity, price and amount in at least 100 rows. Make one amount
 | Look at "Divide by 100" | The right row, before and after, and what happens to the sum |
 | Add a real order of 500 pieces with the right amount, in a new file | No question about it |
 
+## A large file
+
+Use a CSV file between 5 and 200 MB. The worker has to run.
+
+| Do | Expect |
+|---|---|
+| Open **Look at the cleaning** | "This large file is being looked at", with the seconds |
+| Close the page and open it again | The same job goes on. No second one starts |
+| Choose answers and press Apply | "Your choices are being applied and checked", then a new version |
+| Press Apply for another answer, then **Stop** | "This was stopped. Nothing was changed." The version is the one from before |
+
 ## Newer data with a recipe
 
 | Do | Expect |

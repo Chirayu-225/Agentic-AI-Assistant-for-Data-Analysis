@@ -149,10 +149,11 @@ export default function CleaningCards({ page, busy, onApply, onBack }: { page: C
       {old && others && (
         <div role="status" className="border border-warn-border bg-warn-bg/20 rounded-md px-3 py-2 text-base">
           <p>
-            The cleaning rules are new. {others.count === 0 ? "No figure changes." : `${others.count.toLocaleString("en-US")} ${others.count === 1 ? "thing changes" : "things change"}.`} The table that is used now stays until
+            {others.first ? "This file is over 50 MB and was used as it came until now, so figures can change. " : "The cleaning rules are new. "}
+            {others.first ? "" : others.count === 0 ? "No figure changes." : `${others.count.toLocaleString("en-US")} ${others.count === 1 ? "thing changes" : "things change"}.`} The table that is used now stays until
             you press the button below.
           </p>
-          {others.count > 0 && (
+          {others.count > 0 && !(others.first && others.rows[0] === others.rows[1]) && (
             <ul className="list-disc pl-5 text-sm text-muted">
               {others.rows[0] !== others.rows[1] && (
                 <li>

@@ -98,6 +98,12 @@ def _may_read(url: str, owner) -> bool:
                             {"f": url[len(SCHEME):]}).fetchone()[0]
 
 
+def path_of(url: str, owner) -> Optional[str]:
+    """For a process that reads the file itself and compares its SHA-256. None as in load()."""
+    path = _path_for(url, owner)
+    return path if path is not None and _may_read(url, owner) and os.path.isfile(path) else None
+
+
 def load(url: str, owner) -> Optional[bytes]:
     """The bytes, or None when this user has no such file: malformed, unknown and somebody else's are all the same. So is one
     whose content was altered on disk: its name says what it must be."""

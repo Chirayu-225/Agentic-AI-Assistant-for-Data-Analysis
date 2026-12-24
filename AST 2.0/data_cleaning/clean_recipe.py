@@ -16,10 +16,10 @@ from typing import Iterable, NamedTuple, Optional
 
 import numpy as np
 
-from data_cleaning import clean_engine, clean_plan, clean_versions, number_text, text_table
+from data_cleaning import clean_engine, clean_large, clean_plan, clean_versions, notice, number_text, text_table
 from data_cleaning.clean_plan import OFF, Known
 from security import sending
-from storage import cleaning_decisions, datasets, local_store, recipes, versions
+from storage import cleaning_decisions, cleaning_states, datasets, local_store, recipes, versions
 
 MOST_VALUES = 200               # different ones, in a column that is remembered by its values
 SIZE = 50                       # times larger or smaller than before
@@ -156,6 +156,8 @@ def run(space, dataset, recipe: recipes.Recipe, used: Iterable[str] = ()) -> Opt
                             also=lambda conn: cleaning_decisions.decide(conn, space, dataset.id, [(q, c, seen[q]) for q, c in carried.items()], right, recipe.version))
     except versions.Refused:
         return None
+    if clean_large.is_large(len(data)):                 # small ones are looked at when somebody asks
+        cleaning_states.keep(space, dataset.id, versions.current(space, dataset.id).id, notice.ENGINE, {**notice.packed_new(cleaned), "recipe": recipe.version})
     return Ran(datasets.get(space, str(dataset.id)), compare(recipe.expected, cleaned, used, {q.column for q in found.answered if q.id in own}), _said(recipe.expected, cleaned, found.carried),
                tuple(q.column for q, _ in found.carried if q.rule == "date_order"))
 

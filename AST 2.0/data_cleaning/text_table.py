@@ -25,6 +25,7 @@ from data_cleaning.clean_ops import Op, cell_text
 
 EXTRA = "extra_value"
 MOST_UNNAMED = 50
+MOST_CELLS = 5_000_000          # of a workbook, which is compressed: its size in MB says little
 EXCEL = (".xlsx", ".xlsm", ".xls", ".xlsb", ".ods")
 
 
@@ -110,10 +111,15 @@ def _excel(data: bytes, layout: Optional[Op], chosen: str) -> TextTable:
         from python_calamine import CalamineWorkbook
         book = CalamineWorkbook.from_filelike(io.BytesIO(data))
         found = {}
-        for name in book.sheet_names:
-            rows = book.get_sheet_by_name(name).to_python(skip_empty_area=False)
+        sheets_there = [(name, book.get_sheet_by_name(name)) for name in book.sheet_names]
+        if sum(s.height * s.width for _, s in sheets_there) > MOST_CELLS:
+            raise Unreadable(f"This workbook has over {MOST_CELLS // 1_000_000} million cells. Save the sheet as a CSV file and add that one.")
+        for name, sheet_there in sheets_there:
+            rows = sheet_there.to_python(skip_empty_area=False)
             filled = sum(1 for r in rows if sum(v != "" and v is not None for v in r) >= 2)
             found[name] = (rows, filled)
+    except Unreadable:
+        raise
     except Exception as e:  # noqa: BLE001 - whatever the workbook does, the user gets a sentence
         raise Unreadable(f"The workbook could not be opened ({type(e).__name__}).") from None
     with_table = [n for n, (_, filled) in found.items() if filled >= 2]

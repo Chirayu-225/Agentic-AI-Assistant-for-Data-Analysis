@@ -47,12 +47,13 @@ class Kind:
 
 
 INDEX, REPORT, AGENT, CHECK, FETCH = "index_document", "auto_analyze", "clean_agent", "check_feed", "fetch_feed"
-BRIEF, INVESTIGATE = "make_brief", "investigate"
+BRIEF, INVESTIGATE, CLEAN = "make_brief", "investigate", "clean_file"
 KINDS: dict[str, Kind] = {
     INDEX: Kind(SHORT, 1, "documents waiting to be indexed"),
     REPORT: Kind(LONG, 0),
     AGENT: Kind(LONG, 0),
     INVESTIGATE: Kind(LONG, 0),
+    CLEAN: Kind(LONG, 1, "files waiting to be cleaned"),
     CHECK: Kind(CHECKS, 3),
     BRIEF: Kind(CHECKS, 2),             # added by the clock too
     FETCH: Kind(CHECKS, 2),             # added by the clock, with the same two numbers (migration 0034)

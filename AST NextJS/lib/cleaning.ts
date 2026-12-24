@@ -62,8 +62,22 @@ export interface CleaningPage {
   steps?: { rule: string; on: boolean; count: number; items: CleaningStep[] }[];
   said?: { rule: string; column: string; count: number; words: string; failed: boolean }[];
   versions?: { number: number; words: string; at: string; now: boolean }[];
-  compared?: { rows: [number, number]; columns: { column: string; words: string }[]; count: number };
+  compared?: { rows: [number, number]; columns: { column: string; words: string }[]; count: number; first?: boolean }; // first: the file was used as it came
+  problem?: string; // why the last Apply on a large file changed nothing
+  working?: CleaningWork; // a large file: a job looks at it or applies the choices, and there are no cards yet
 }
+
+export interface CleaningWork {
+  job: string;
+  applies: boolean; // the choices of the last Apply, not only a look
+  status: string;
+  elapsed: number;
+  before: number; // jobs that come first
+  worker: boolean; // false: nothing works on the queue
+}
+
+/** How long to wait before asking again. A large file takes minutes. */
+export const ASK_AGAIN_MS = 4_000;
 
 export interface CleaningAnswer {
   question: string;

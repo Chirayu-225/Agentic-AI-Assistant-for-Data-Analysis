@@ -15,19 +15,22 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 from collections import defaultdict
 from typing import NamedTuple, Optional
 
 import numpy as np
 
-from data_cleaning import clean_apply, clean_engine, clean_ops, clean_plan, clean_recipe, clean_versions, text_table
+from data_cleaning import clean_apply, clean_engine, clean_large, clean_ops, clean_plan, clean_recipe, clean_versions, text_table
 from data_cleaning.clean_apply import Column
-from storage import cleaning_decisions, cleaning_lists, local_store, versions
+from ingestion.file_reader import LARGE_FILE_THRESHOLD_BYTES
+from storage import cleaning_decisions, cleaning_lists, cleaning_work, job_queue, local_store, versions
 
 EXAMPLES = 5
 MOST_ANSWERS = 300
+MISSING = "The stored file of this dataset is missing or was changed outside the app. Upload it again."
 NOT_YOURS = "Only the person who added this data decides about its cleaning. If that person is not there, an owner of the workspace can."
-TOO_LARGE = "This file is over 50 MB, so it is not cleaned."
+NOT_YET = "This file is large, and nobody looked at its cleaning yet. The person who added it can open this page."
 
 
 class Refused(RuntimeError):
@@ -48,6 +51,7 @@ class _State(NamedTuple):
     answers: dict
     now: clean_engine.Cleaned
     known: clean_plan.Known
+    before: dict                # {column: how it is now}, of the last one that was asked about
 
     @property
     def table(self):
@@ -57,23 +61,23 @@ class _State(NamedTuple):
 def _state(space, dataset) -> _State:
     data = local_store.load(dataset.url, space)
     if data is None:
-        raise Refused("The stored file of this dataset is missing or was changed outside the app. Upload it again.")
-    if too_large(data, dataset.name):
-        raise Refused(TOO_LARGE)
-    answers = cleaning_decisions.decided(space, dataset.id)
+        raise Refused(MISSING)
+    return state_of(data, dataset.name, cleaning_decisions.decided(space, dataset.id), _known(space, dataset), dataset.created_at)
+
+
+def _known(space, dataset) -> clean_plan.Known:
+    return clean_recipe.context(space, dataset) or clean_plan.Known()
+
+
+def state_of(data: bytes, filename: str, answers: dict, known: clean_plan.Known, day) -> _State:
+    """Follows from the file and the answers alone: here for a small file, in a process of its own for a large one (clean_large.py)."""
     try:
-        table = clean_engine.read(data, dataset.name, answers, dataset.created_at)
+        table = clean_engine.read(data, filename, answers, day)
     except text_table.Unreadable as e:
         raise Refused(str(e)) from None
     look = clean_plan.Look(table, answers)
-    known = clean_recipe.context(space, dataset) or clean_plan.Known()
     sha = hashlib.sha256(data).hexdigest()
-    return _State(data, sha, look, answers, clean_engine.with_plan(data, sha, table, clean_plan.plan(table, answers, look, known=known)), known)
-
-
-def too_large(data: bytes, filename: str) -> bool:
-    from ingestion.file_reader import should_use_large_csv_path
-    return should_use_large_csv_path(data, filename)
+    return _State(data, sha, look, answers, clean_engine.with_plan(data, sha, table, clean_plan.plan(table, answers, look, known=known)), known, {})
 
 
 # ── what a choice would do ───────────────────────────────────────────────────
@@ -83,11 +87,11 @@ def _column(s: _State, name: str, ops: list) -> clean_apply.Result:
     ours = [o for o in ops if name in o.columns]
     others = {c for o in ours for c in o.uses} - {name}
     ours += [o for o in ops if len(o.columns) == 1 and o.columns[0] in others and not o.uses - set(o.columns)]
-    return clean_apply.run_columns({n: s.table.cells[s.look.names.index(n)] for n in (name, *sorted(others))}, ours)
+    return clean_apply.run_columns({n: s.table.cells[s.look.names.index(n)] for n in (name, *sorted(others))}, ours, count=False)
 
 
-def _hash(column: Column) -> str:
-    codes, texts = clean_apply._texts(column)
+def _hash(column: Column, coded=None) -> str:
+    codes, texts = coded or clean_apply._texts(column)
     order = {t: i for i, t in enumerate(sorted(set(texts)))}
     number = np.array([order[t] for t in texts] or [0], dtype="<i8")[codes]
     return hashlib.sha256(json.dumps([column.kind, sorted(order)], ensure_ascii=False).encode() + number.tobytes()).hexdigest()
@@ -102,9 +106,13 @@ def _preview(s: _State, q: clean_plan.Question, key: str) -> dict:
     """What this choice does to the column, against the table as it is now."""
     name = q.column or _exchanged(s, q)[0]
     ops = clean_plan.plan(s.table, {**s.answers, q.id: key}, s.look, None if q.rule in _ACROSS else name, s.known).ops
-    after, before = _column(s, name, ops), _column(s, name, s.now.ops)
-    new, old, raw = after.columns[name], before.columns[name], s.table.cells[s.look.names.index(name)]
-    (nc, nt), (oc, ot) = clean_apply._texts(new), clean_apply._texts(old)
+    after = _column(s, name, ops)
+    if name not in s.before:                    # once for all choices about it
+        s.before.clear()
+        old = _column(s, name, s.now.ops).columns[name]
+        s.before[name] = old, clean_apply._texts(old)
+    new, (old, (oc, ot)), raw = after.columns[name], s.before[name], s.table.cells[s.look.names.index(name)]
+    nc, nt = coded = clean_apply._texts(new)
     a, b = np.array(nt or [""], dtype=object)[nc], np.array(ot or [""], dtype=object)[oc]
     other = a != b
     rows = q.rows or np.flatnonzero(other | (new.kind != old.kind)).tolist()
@@ -115,7 +123,7 @@ def _preview(s: _State, q: clean_plan.Question, key: str) -> dict:
             examples.append({"line": int(s.table.lines[i]), "before": raw[i][:200], "after": str(a[i])[:200]})
             if len(examples) == EXAMPLES:
                 break
-    out = {"kind": new.kind, "cells": int(other.sum()), "blank": int(((a == "") & (raw != "")).sum()), "examples": examples, "after": _hash(new)}
+    out = {"kind": new.kind, "cells": int(other.sum()), "blank": int(((a == "") & (raw != "")).sum()), "examples": examples, "after": _hash(new, coded)}
     if more := [c for c in after.columns if c not in s.look.names]:
         out["more"] = more
     if out["blank"] and name not in after.sides:
@@ -217,9 +225,9 @@ def _is_new(version) -> bool:
     return version is not None and version.kind == clean_versions.KIND
 
 
-def _compared(space, dataset, s: _State) -> dict:
+def _compared(old, s: _State) -> dict:
     """For a dataset that the cleaning from before made: what becomes other when the new one takes over."""
-    old, new = present(space, dataset, s.data), s.now.result
+    new = s.now.result
     out = []
     for name in dict.fromkeys([*map(str, old.columns), *new.columns]):
         if name not in old.columns or name not in new.columns:
@@ -242,27 +250,154 @@ def present(space, dataset, data: bytes):
     """The table that the app uses for this dataset now."""
     if dataset.version is not None and not dataset.version.is_original:
         return versions.load(space, dataset.version)
+    return _rule_cleaned(data, dataset.name)
+
+
+def _rule_cleaned(data: bytes, filename: str):
     from data_cleaning.cleaning import rule_based_clean
     from ingestion.file_reader import read_tabular_file
     from storage import cache_layer
-    return cache_layer.cached_rule_clean(read_tabular_file(data, dataset.name), data, rule_based_clean)[0]
+    return cache_layer.cached_rule_clean(read_tabular_file(data, filename), data, rule_based_clean)[0]
+
+
+def _found(s: _State) -> dict:
+    waits, done, steps = _cards(s)
+    return {"waits": waits, "done": done, "steps": steps, "stopped": "" if s.now.verdict.ok else " ".join(w for _, w in s.now.verdict.problems[:3]),
+            "said": [{"rule": f.rule, "column": f.column, "count": f.count, "words": f.words, "failed": f.result == "failed"} for f in s.now.plan.findings]}
+
+
+def found_in(s: _State, old, filename: str) -> dict:
+    """The same for a large file, as it is kept until the page is opened. `old`: the table that is used now, None for the file as it came."""
+    out = _found(s)
+    if s.now.verdict.ok:
+        if old is None and not raw_until_now(len(s.data), filename):
+            old = _rule_cleaned(s.data, filename)
+        out["compared"] = {"rows": [len(s.table), len(s.now.result.rows)], "columns": [], "count": 1, "first": True} if old is None else _compared(old, s)
+    return out
+
+
+def raw_until_now(size: int, filename: str) -> bool:
+    """A file that was used as it came, without any cleaning."""
+    return size > LARGE_FILE_THRESHOLD_BYTES and filename.lower().endswith((".csv", ".txt"))
+
+
+def remember(space, dataset, found: dict) -> None:
+    """A decision can only name a card that was shown."""
+    rows = [cleaning_decisions.Shown(c["question"], c["rule"], c["column"], c["count"], c["seen"], waits) for part, waits in (("waits", True), ("done", False), ("steps", False)) for c in found[part] if not c.get("fixed")]
+    cleaning_decisions.shown(space, dataset.id, rows, clean_engine.ENGINE)
 
 
 def page(space, dataset) -> dict:
     """str keys only, ready for the browser. Examples hold values of the file: they go to members of the workspace and nowhere else."""
+    if clean_large.is_large(_size(space, dataset)):
+        return _large_page(space, dataset)
     s = _state(space, dataset)
-    waits, done, steps = _cards(s)
-    rows = [cleaning_decisions.Shown(c["question"], c["rule"], c["column"], c["count"], c["seen"], c in waits) for c in [*waits, *done, *(x for x in steps if not x["fixed"])]]
-    cleaning_decisions.shown(space, dataset.id, rows, clean_engine.ENGINE)
-    right = cleaning_decisions.right(None, space, dataset.id)
+    found = _found(s)
+    remember(space, dataset, found)
+    if not _is_new(dataset.version) and s.now.verdict.ok:
+        found["compared"] = _compared(present(space, dataset, s.data), s)
+    return _page(space, dataset, found)
+
+
+def _page(space, dataset, found: dict) -> dict:
     hidden = lambda cards: [{k: v for k, v in c.items() if not k.startswith("_")} for c in cards]
-    out = {"right": right, "new": _is_new(dataset.version), "stopped": "" if s.now.verdict.ok else " ".join(w for _, w in s.now.verdict.problems[:3]),
-           "waiting": _grouped(hidden(waits)), "answered": hidden(done), "steps": _steps_grouped(steps),
-           "versions": _versions(space, dataset),
-           "said": [{"rule": f.rule, "column": f.column, "count": f.count, "words": f.words, "failed": f.result == "failed"} for f in s.now.plan.findings]}
-    if not out["new"] and s.now.verdict.ok:
-        out["compared"] = _compared(space, dataset, s)
+    out = {"right": cleaning_decisions.right(None, space, dataset.id), "new": _is_new(dataset.version), "stopped": found["stopped"],
+           "waiting": _grouped(hidden(found["waits"])), "answered": hidden(found["done"]), "steps": _steps_grouped(found["steps"]),
+           "versions": _versions(space, dataset), "said": found["said"]}
+    if not out["new"] and "compared" in found:
+        out["compared"] = found["compared"]
     return out
+
+
+# ── a large file: a job works it out (jobs/cleaning_job.py) ──────────────────
+
+def _size(space, dataset) -> int:
+    path = local_store.path_of(dataset.url, space)
+    if path is None:
+        raise Refused(MISSING)
+    return os.path.getsize(path)
+
+
+def _mine(dataset):
+    """The id of the version that is used now, None for the file as it came."""
+    return dataset.version.id if dataset.version is not None and not dataset.version.is_original else None
+
+
+def _about(space, dataset, answers: dict, known) -> str:
+    """What a look depends on. Another file, answer, version or set of rules needs another look."""
+    said = [dataset.file_sha256, clean_engine.ENGINE, str(_mine(dataset)), sorted(answers.items()), list(known)]
+    return hashlib.sha256(json.dumps(said, ensure_ascii=False, sort_keys=True, default=str).encode()).hexdigest()
+
+
+def order(space, dataset, work) -> tuple:
+    """-> (what the process is told, the version that is used now)"""
+    path = local_store.path_of(dataset.url, space)
+    if path is None:
+        raise Refused(MISSING)
+    answers, known = cleaning_decisions.decided(space, dataset.id), _known(space, dataset)
+    if _about(space, dataset, answers, known) != work.about:
+        raise Changed()
+    old, now = None, dataset.version
+    if work.answers is None and _mine(dataset) is not None and not _is_new(now):
+        old = (os.path.join(versions.folder(space), os.path.basename(now.path)), now.sha256)
+    cards = None if work.answers is None else {a["question"]: a["card"] for a in work.answers}
+    return clean_large.Order(path, dataset.name, dataset.file_sha256, answers, tuple(known), dataset.created_at, work.answers, cards, old), _mine(dataset)
+
+
+def _large_page(space, dataset) -> dict:
+    """What the job found, or how far it is: {"working": {...}}. Opening the page starts the job."""
+    about = _about(space, dataset, cleaning_decisions.decided(space, dataset.id), _known(space, dataset))
+    work = cleaning_work.newest(space, dataset.id)
+    if cleaning_work.is_open(work):
+        return _working(space, work)
+    look = cleaning_work.look(space, dataset.id, about)
+    if look is not None and look.found is not None:
+        problem = work.problem if work.about == about and work.answers is not None else ""           # the last Apply was stopped, and this is as it was
+        return {**_page(space, dataset, look.found), "problem": problem}
+    if look is not None and look.problem:
+        raise Refused(look.problem)
+    if not getattr(space, "may_change", False):
+        raise Refused(NOT_YET)
+    work, _ = cleaning_work.start(space, dataset.id, about)
+    return _working(space, work)
+
+
+def look_again(space, dataset) -> None:
+    """After a look that failed."""
+    if clean_large.is_large(_size(space, dataset)) and getattr(space, "may_change", False):
+        cleaning_work.start(space, dataset.id, _about(space, dataset, cleaning_decisions.decided(space, dataset.id), _known(space, dataset)))
+
+
+def _working(space, work) -> dict:
+    state = job_queue.get(space, str(work.job)).state
+    return {"right": "", "working": {"job": str(work.job), "applies": work.answers is not None, "status": state.status, "elapsed": state.elapsed, "before": state.before or 0,
+                                     "worker": state.status == "running" or job_queue.worker_is_running()}}
+
+
+def _large_apply(space, dataset, answers: list) -> dict:
+    about = _about(space, dataset, cleaning_decisions.decided(space, dataset.id), _known(space, dataset))
+    work = cleaning_work.look(space, dataset.id, about)
+    if work is None or work.found is None:
+        raise Changed()
+    there = _on_the_page(work.found["waits"], work.found["done"], work.found["steps"])
+    _all_offered(answers, there)
+    started, ours = cleaning_work.start(space, dataset.id, about, [{**a, "card": {k: there[a["question"]].get(k) for k in ("column", "_after")}} for a in answers])
+    if not ours:
+        raise Changed()
+    return {"applied": 0, "waiting": 0, "working": str(started.job)}
+
+
+def _on_the_page(waits: list, done: list, steps: list) -> dict:
+    return {c["question"]: c for c in [*waits, *done, *(x for x in steps if not x["fixed"])]}
+
+
+def _all_offered(answers: list, there: dict) -> None:
+    for a in answers:
+        card = there.get(a["question"])
+        if card is None or card["seen"] != a["seen"]:
+            raise Changed()
+        if a["choice"] not in ({c["key"] for c in card["choices"]} if "choices" in card else {clean_plan.OFF, clean_plan.ON}):
+            raise Refused("That choice is not offered.")
 
 
 def apply(space, dataset, answers: list, agree: bool = False) -> dict:
@@ -276,21 +411,17 @@ def apply(space, dataset, answers: list, agree: bool = False) -> dict:
         raise Refused("Nothing was chosen.")
     if not _is_new(dataset.version) and not agree:
         raise Refused("The cleaning rules are new, and some figures change. Agree to that first.")
+    if clean_large.is_large(_size(space, dataset)):
+        return _large_apply(space, dataset, answers)
     s = _state(space, dataset)
-    waits, done, steps = _cards(s)
-    there = {c["question"]: c for c in [*waits, *done, *(x for x in steps if not x["fixed"])]}
-    for a in answers:
-        card = there.get(a["question"])
-        if card is None or card["seen"] != a["seen"]:
-            raise Changed()
-        if a["choice"] not in ({c["key"] for c in card["choices"]} if "choices" in card else {clean_plan.OFF, clean_plan.ON}):
-            raise Refused("That choice is not offered.")
+    there = _on_the_page(*_cards(s))
+    _all_offered(answers, there)
     given = {**s.answers, **{a["question"]: a["choice"] for a in answers}}
     cleaned = clean_engine.clean(s.data, dataset.name, given, s.known, dataset.created_at)
     kept = lambda conn: cleaning_decisions.decide(conn, space, dataset.id, [(a["question"], a["choice"], a["seen"]) for a in answers], right)
     before = dataset.version.id if dataset.version is not None and not dataset.version.is_original else None
     try:
-        _as_shown(cleaned, answers, there)
+        as_shown(cleaned, answers, there)
         version = clean_versions.save(space, dataset, cleaned, decided=True, answers=given, also=kept, instead_of=before)
     except versions.Refused:
         raise Changed() from None
@@ -319,13 +450,13 @@ def _versions(space, dataset) -> list:
     return [{"number": v.number, "words": v.words, "at": v.created_at.isoformat(timespec="seconds"), "now": dataset.version is not None and v.id == dataset.version.id} for v in versions.history(space, dataset.id)]
 
 
-def _as_shown(cleaned, answers: list, there: dict) -> None:
+def as_shown(cleaned, answers: list, there: dict) -> None:
     """The column that comes out is the one that the card promised. Only for a column with one answer: two answers together were not on one card."""
     by_column = defaultdict(list)
     for a in answers:
         by_column[there[a["question"]]["column"]].append(a)
     for name, given in by_column.items():
-        want = there[given[0]["question"]].get("_after", {}).get(given[0]["choice"])
+        want = (there[given[0]["question"]].get("_after") or {}).get(given[0]["choice"])      # a step that is switched off has no picture of after
         if not name or len(given) > 1 or want is None or cleaned.result is None or len(cleaned.result.aside):
             continue
         if _hash(cleaned.result.columns[name]) != want:

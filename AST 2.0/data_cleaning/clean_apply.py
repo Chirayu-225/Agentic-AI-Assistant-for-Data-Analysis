@@ -118,6 +118,8 @@ def _distinct(values: np.ndarray):
 
 def _texts(c: Column):
     codes, uniques = _distinct(c.values)
+    if c.kind == NUMBER:
+        return codes, [cell_text(u) for u in uniques.tolist()]
     return codes, [cell_text(u) if not isinstance(u, np.datetime64) else cell_text(pd.Timestamp(u)) for u in uniques]
 
 
@@ -162,6 +164,7 @@ class _State:
         self.columns = columns
         self.rows = np.arange(len(next(iter(columns.values())).values) if columns else 0, dtype=np.int64)
         self.sides, self.aside, self.marks, self.effects = {}, [], [], {}
+        self.count = True               # work out the effect of each operation
 
     def get(self, name: str) -> Column:
         if name not in self.columns:
@@ -170,6 +173,9 @@ class _State:
 
     def put(self, op: Op, new: dict, unread: int = 0) -> None:
         """The columns that one operation gives, and its exact effect."""
+        if not self.count:
+            self.columns.update(new)
+            return
         parts, changed, blanks, seen = [], 0, 0, (None, None)
         for name, after in new.items():
             before = self.columns.get(name) or Column(TEXT, np.full(len(self.rows), "", dtype=object))
@@ -381,9 +387,10 @@ _RUN = {"trim": _trim, "set_blank": _set_blank, "keep_text": _keep_text, "parse_
         "set_aside_rows": _set_aside, "drop_copies": _copies, "fill": _fill, "flag": _flag}
 
 
-def run_columns(cells: dict, ops: Iterable[Op]) -> Result:
-    """The operations on some columns of text alone, to see what they would do there. {name: texts}"""
+def run_columns(cells: dict, ops: Iterable[Op], count: bool = True) -> Result:
+    """The operations on some columns of text alone, to see what they would do there. {name: texts}. `count`: False when nobody asks for their effects."""
     s = _State({n: Column(TEXT, c) for n, c in cells.items()})
+    s.count = count
     for op in in_order(ops):
         _RUN[op.name](s, op)
     return Result(s.columns, s.rows, s.effects, s.aside, s.sides, s.marks)

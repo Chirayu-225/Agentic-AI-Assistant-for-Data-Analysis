@@ -38,14 +38,30 @@ class Undone(NamedTuple):
     also: list                  # operations that could not stay without it
 
 
+def problem_of(cleaned: Cleaned, file_sha256: str) -> str:
+    """Why this may not become a version, or ""."""
+    if not cleaned.verdict.ok:
+        return "Cleaning was stopped and nothing was changed. " + " ".join(dict.fromkeys(words for _, words in cleaned.verdict.problems[:3]))
+    if cleaned.raw_sha256 != file_sha256:
+        return "Cleaning was stopped and nothing was changed. The file that was read is not the one of this dataset."
+    return ""
+
+
+def record_of(cleaned: Cleaned, decided: bool, answers: dict | None) -> cleaning_lists.Kept:
+    return cleaning_lists.Kept(cleaned.raw_sha256, clean_engine.ENGINE, cleaned.digest, [o.to_dict() for o in cleaned.ops], {k: e.to_dict() for k, e in cleaned.result.effects.items()}, decided, answers or {})
+
+
+def save_made(space, dataset, made: dict, checked: str, table, **more) -> uuid.UUID:
+    """What another process made and checked (clean_large.py). The database asks for "verified" and for the file of this dataset, as always."""
+    return versions.add(space, dataset.id, table, KIND, from_original=True, record=lambda conn, version_id: cleaning_lists.add(conn, space, dataset.id, version_id, cleaning_lists.Kept(**made), checked), **more)
+
+
 def save(space, dataset, cleaned: Cleaned, decided: bool = True, answers: dict | None = None, **more) -> uuid.UUID:
     """`decided`: False when the list holds automatic steps only. `answers`: what the list follows from. `more` goes to versions.add."""
-    if not cleaned.verdict.ok:
-        raise NotSaved("Cleaning was stopped and nothing was changed. " + " ".join(dict.fromkeys(words for _, words in cleaned.verdict.problems[:3])))
-    if cleaned.raw_sha256 != dataset.file_sha256:
-        raise NotSaved("Cleaning was stopped and nothing was changed. The file that was read is not the one of this dataset.")
+    if problem := problem_of(cleaned, dataset.file_sha256):
+        raise NotSaved(problem)
     table = cleaned.frame()
-    kept = cleaning_lists.Kept(cleaned.raw_sha256, clean_engine.ENGINE, cleaned.digest, [o.to_dict() for o in cleaned.ops], {k: e.to_dict() for k, e in cleaned.result.effects.items()}, decided, answers or {})
+    kept = record_of(cleaned, decided, answers)
     return versions.add(space, dataset.id, table, KIND, from_original=True,
                         record=lambda conn, version_id: cleaning_lists.add(conn, space, dataset.id, version_id, kept, cleaned.verdict.status), **more)
 

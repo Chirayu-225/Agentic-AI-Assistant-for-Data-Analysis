@@ -46,6 +46,8 @@ def run(name: str, rule: Callable[[], Iterable[Finding]]) -> list[Finding]:
     """The findings of one rule, or its one result. The only `except` around a rule."""
     try:
         found = list(rule())
+    except MemoryError:                     # a check left out because the memory ran out would give another result: everything stops
+        raise
     except Exception as e:  # noqa: BLE001 - whatever a rule does wrong is a result, and is said
         print(f"[cleaning] the check {name} failed: {type(e).__name__}", flush=True)
         return [Finding(name, FAILED, words=f"The check “{words(name)}” could not run.")]

@@ -1082,8 +1082,8 @@ export function openDataset(who: SignedIn, id: string): Promise<OpenDatasetRespo
   return callPythonService<OpenDatasetResponse>(who, `${datasetPath(id)}/open`, {}, FILE_READ_TIMEOUT_MS);
 }
 
-export async function getCleaning(who: SignedIn, id: string): Promise<CleaningPage> {
-  return (await send(who, "GET", `${datasetPath(id)}/cleaning`, undefined, FILE_READ_TIMEOUT_MS)).json();
+export async function getCleaning(who: SignedIn, id: string, again = false): Promise<CleaningPage> {
+  return (await send(who, "GET", `${datasetPath(id)}/cleaning${again ? "?again=true" : ""}`, undefined, FILE_READ_TIMEOUT_MS)).json();
 }
 
 export function goBackInCleaning(who: SignedIn, id: string, version: number, instead: number): Promise<CleaningDone> {

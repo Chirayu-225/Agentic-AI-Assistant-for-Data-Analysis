@@ -95,8 +95,8 @@ class Look:
         self.typed, self.seen_values, self.first = {}, {}, None          # for the checks of values: see _values
         years = {int(y) for counts in self.counts for t in list(counts)[:5000] if _as_date(t) for y in _FOUR.findall(t)}
         self.years = tuple(sorted(years))
-        self.cells = [{t: number_text.read_cell(t) for t in counts} for counts in self.counts]
-        comma = [_decimal_comma(cells) for cells in self.cells]
+        self.cells = [_Read((t, c) for t in counts if (c := number_text.read_cell(t)) is not None) for counts in self.counts]
+        comma = [_decimal_comma(counts, cells) for counts, cells in zip(self.counts, self.cells)]
         self.comma = [table.layout.params["delimiter"] == ";" or any(comma[:j] + comma[j + 1:]) for j in range(len(comma))]
 
 
@@ -352,8 +352,15 @@ def _as_date(t: str) -> bool:
     return any("0" <= c <= "9" for c in t) and any(clean_apply.date(t, {"order": o, "first_year": SMALL_WINDOW, "month_year": True}) is not None for o in ("day", "month"))
 
 
-def _decimal_comma(cells: dict) -> bool:
-    some = list(cells)[:200]
+class _Read(dict):
+    """{text: how it reads as a number}. A text that is not there is no number."""
+
+    def __missing__(self, text: str) -> None:
+        return None
+
+
+def _decimal_comma(texts, cells: dict) -> bool:
+    some = list(texts)[:200]
     read = [t for t in some if cells[t] is not None]
     return bool(read) and len(read) >= 0.8 * len(some) and number_text.read_column(read, known=cells).decimal == ","
 

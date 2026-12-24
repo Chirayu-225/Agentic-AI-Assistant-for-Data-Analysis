@@ -36,10 +36,11 @@ that is a close call. Two readers is debt: this one replaces file_reader's CSV p
 from __future__ import annotations
 
 import csv
-import io
 import re
 import sys
+from array import array
 from collections import Counter
+from itertools import islice
 from typing import NamedTuple, Optional
 
 from data_cleaning import number_text, total_rows
@@ -111,8 +112,33 @@ def _as(data: bytes, encoding: str):
     return data.decode("utf-8-sig" if bom else encoding), {"value": encoding, "bom": bom, "confidence": 1.0}
 
 
+def _lines(text: str):
+    """Every line with its end. An io.StringIO would need four times the memory of the text."""
+    at = 0
+    while (end := text.find("\n", at)) >= 0:
+        yield text[at:end + 1]
+        at = end + 1
+    if at < len(text):
+        yield text[at:]
+
+
+class _Raw:
+    """The text of a line of the file. The places of the lines are looked up when the first one is asked for."""
+
+    def __init__(self, text: str):
+        self.text, self.ends = text, None
+
+    def __call__(self, ln: int) -> str:
+        if self.ends is None:
+            self.ends, at = array("Q"), -1
+            while (at := self.text.find("\n", at + 1)) >= 0:
+                self.ends.append(at)
+            self.ends.append(len(self.text))
+        return self.text[self.ends[ln - 2] + 1 if ln > 1 else 0:self.ends[ln - 1]] if 0 < ln <= len(self.ends) else ""
+
+
 def _sniff(text: str):
-    lines = [l for l in text.split("\n") if l.strip()][:60]
+    lines = [l.rstrip("\n") for l in islice((l for l in _lines(text) if l.strip()), 60)]
     scored = []
     for d in DELIMS:
         widths = []
@@ -134,11 +160,12 @@ def _sniff(text: str):
 def _parse(text: str, delim: str):
     """[(start_line, fields)] with the PHYSICAL line where each record starts (a quoted field may span lines)."""
     recs, prev, err = [], 0, ""
-    rd = csv.reader(io.StringIO(text), delimiter=delim)
+    rd = csv.reader(_lines(text), delimiter=delim)
+    once = {}.setdefault                        # equal texts are kept once: a large file has few different ones in most columns
     try:
         for row in rd:
             end = rd.line_num
-            recs.append((prev + 1, row))
+            recs.append((prev + 1, [once(c, c) for c in row]))
             prev = end
     except csv.Error as e:
         err = str(e)
@@ -179,11 +206,19 @@ def _totals(rows, w: int) -> dict:
         return {}
     records = [r for i, (_, r) in enumerate(rows) if i not in labels and _filled(r) > 1]
     share = [sum(1 for r in records if j < len(r) and r[j].strip()) / max(len(records), 1) for j in range(w)]
-    signs = [number_text.read_column(Counter(r[j].strip() for r in records if j < len(r) and r[j].strip())).decimal or "." for j in range(w)]
+    asked = {j for i in labels for j, c in enumerate(rows[i][1][:w]) if c.strip()}         # only what a total row fills is ever compared
+    read = {}
+    for j in asked:
+        cells = number_text.read_column(Counter(r[j].strip() for r in records if j < len(r) and r[j].strip()))
+        sign = cells.decimal or "."
+        read[j] = {t: float(v) for t, c in cells.cells.items() if (v := c.value(sign)) is not None}
+        for i in labels:
+            t = rows[i][1][j].strip() if j < len(rows[i][1]) else ""
+            if t not in read[j] and (c := number_text.read_cell(t)) is not None and (v := c.value(sign)) is not None:
+                read[j][t] = float(v)
 
     def numbers(r):
-        cells = ((j, number_text.read_cell(c)) for j, c in enumerate(r[:w]) if c.strip())
-        return {j: float(v) for j, c in cells if c is not None and (v := c.value(signs[j])) is not None}
+        return {j: v for j, known in read.items() if j < len(r) and (v := known.get(r[j].strip())) is not None}
 
     seen, out = total_rows.Rows(w, share), {}
     last = max((i for i, (_, r) in enumerate(rows) if _filled(r) > 1 or i in labels), default=-1)
@@ -221,6 +256,8 @@ def read_records(records: list, layout: Layout = Layout()) -> dict:
         raw = {ln: " | ".join(c for c in r if c) for ln, r in records}
         res["structure"].update(encoding={"value": "", "bom": False, "confidence": 1.0}, delimiter={"value": "", "confidence": 1.0})
         _find(records, lambda ln: raw.get(ln, ""), res, layout.header)
+    except MemoryError:
+        raise
     except Exception as e:  # noqa: BLE001 — a failure is a result
         _fail(res, f"internal error: {type(e).__name__}: {e}")
     return res
@@ -230,6 +267,8 @@ def read(data: bytes, layout: Layout = Layout()) -> dict:
     res = _empty()
     try:
         _read(data, res, layout)
+    except MemoryError:
+        raise
     except Exception as e:  # noqa: BLE001 — the reader never crashes; a failure is a result
         res["status"], res["reason"] = "unreadable", f"internal error: {type(e).__name__}: {e}"
     return res
@@ -246,8 +285,7 @@ def _read(data: bytes, res: dict, layout: Layout) -> None:
         return
     text, enc = _decode(data) if not layout.encoding else _as(data, layout.encoding)
     text = text.replace("\r\n", "\n").replace("\r", "\n")
-    raw_lines = text.split("\n")
-    raw = lambda ln: raw_lines[ln - 1] if 0 < ln <= len(raw_lines) else ""
+    raw = _Raw(text)
     st = res["structure"]
     st["encoding"] = enc
     if enc["confidence"] < 0.5:
@@ -374,7 +412,7 @@ def _find(recs: list, raw, res: dict, given: Optional[int]) -> None:
     # rows: strip phantom fields, then totals, footers, repeated headers, ragged --
     rows = []
     for ln, r in body:
-        r = list(r)
+        r = list(r) if T else r
         for _ in range(T):
             if len(r) > w and not r[-1].strip():
                 r.pop()
@@ -416,14 +454,14 @@ def _find(recs: list, raw, res: dict, given: Optional[int]) -> None:
                 exclude[ln] = ("repeated_header", [])
     remaining = [(ln, r) for ln, r in rows if ln not in exclude]
     wellformed = [r for _, r in remaining if len(r) == w]
+    ragged = [(ln, r) for ln, r in remaining if len(r) != w and ln not in unsure and not (len(r) > w and not any(x.strip() for x in r[w:]))]
     prof = {}
-    for j in range(w):
+    for j in range(w) if ragged else ():
         col = [_cls(r[j]) for r in wellformed if r[j].strip()]
         if col:
             top, n = Counter(col).most_common(1)[0]
             prof[j] = top if n / len(col) >= 0.8 else "mixed"
     text_cols = [j for j, k in prof.items() if k == "text"]
-    ragged = [(ln, r) for ln, r in remaining if len(r) != w and ln not in unsure and not (len(r) > w and not any(x.strip() for x in r[w:]))]
     kept = []
     if remaining and len(ragged) / len(remaining) > RAGGED_BREAKER:
         res["asks"].append({"kind": "ragged_breaker", "reason": f"{len(ragged)} of {len(remaining)} rows have the wrong field count: "
@@ -435,7 +473,7 @@ def _find(recs: list, raw, res: dict, given: Optional[int]) -> None:
         bad = {ln for ln, _ in ragged}
         for ln, r in remaining:
             if ln not in bad:
-                kept.append((ln, (r + [""] * w)[:w]))
+                kept.append((ln, r if len(r) == w else (r + [""] * w)[:w]))
                 continue
             if len(r) > w:
                 tags = ["extra_field_unquoted_delimiter_suspected"] if len(text_cols) == 1 else []

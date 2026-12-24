@@ -177,3 +177,22 @@ One section for each step of section 19 of [the design](design/cleaning-engine.m
   - A step whose answer is about chosen rows is not repeated by a recipe.
 - **Time:** 100,000 rows with 10 columns: 8.8 s for all rules together, 2.1 s of it for these checks, on a busy computer. The goal is 10 s.
 - **Risks:** the benchmark holds only the mistakes that its author thought of. A wrong value that looks normal is not found.
+
+## Step 8: large files
+
+- **Checks:** 201 of 215 test modules passed in the full run, on a computer that was overloaded. 11 failed and 3 were skipped. Of these 14, 12 passed when run again with nothing else heavy beside them, `test_bridge` is skipped as in step 1, and `test_cleaning_job` showed a real fault (below). After it was fixed, that module and the 14 others that use the corrected file passed. Eval gate PASS, type check and build clean.
+- **Benchmark:** the same figures as after step 7. The reader is another one inside and gives the same result on all 145 files of the dev split.
+- **The same result as in memory:** files of 1 and 5 MB give exactly the same cards, the same list of operations and the same table in the job as in a request. Larger ones were not compared with a request. At 49 and 195 MB the job itself was run, and its second computation agreed.
+- **Time and memory:** On a computer that was busy with tests: 49 MB (860,749 rows): 9.5 minutes to look, 5.5 to apply. 195 MB (3,425,403 rows): 22.5 minutes to look, 21 to apply, both inside the limit of 4.6 GB. A job is stopped after 45 minutes.
+- **Safeguards broken:** 19, all caught. 4 of them were missed at first. Tests were added: a card that shows another result, a version that changed while the job worked, a cancel just before saving, and two pages that open at the same moment.
+- **Migration:** 0046, `cleaning_work`: one row for each look at a large file and for each press of Apply.
+- **What is new:** a file over 5 MB is looked at and cleaned by a job, in a process of its own with a memory limit (`data_cleaning/clean_large.py`, `jobs/cleaning_job.py`). Files over 50 MB, which were used as they came until now, can be cleaned. The page shows how far it is and has a Stop button.
+- **A job that stops leaves nothing:** cancelled, out of memory, out of time, killed, or the dataset deleted. The version, the decisions and the end of the job are one transaction.
+- **Changes from the design:**
+  - Not DuckDB in parts but the same Python reader as for small files, made to use less memory and half the time. Two readers would be two sets of rules about headers, totals and quotes. One reader cannot disagree with itself.
+  - The cards of a large file are kept in the database until the file changes, with their few examples. The design wants no example values there. Without them, every visit to the page would read the whole file again. They go with the dataset, and only members of the workspace can read them.
+  - The list of every changed cell is offered up to 15 MB.
+  - A workbook may have 5 million cells. A larger one is refused with a sentence.
+  - Newer data over 5 MB for a regular table is still cleaned in the step that brings it, not by this job.
+- **Found by the last tests:** switching off a step of a large file always failed, with nothing changed. The check of what the card had shown did not expect a card without a picture of the result. It is fixed, and a test does it.
+- **Risks:** a large file with many different texts needs more memory than one of the same size with few. If it is too much, the user reads that and nothing changes.

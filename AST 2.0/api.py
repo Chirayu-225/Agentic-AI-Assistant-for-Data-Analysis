@@ -1887,6 +1887,8 @@ def clean_audit(req: AuditRequest, space: Reads):
         return scrub_result(audit_service.audit_response(
             content, req.filename, this.owner, this.key, ops=_made_by(space, this), agent_day=this.agent_day, scope=req.scope, offset=req.offset, limit=req.limit,
             rule=req.rule, column=req.column, action=req.action, q=req.q, force=req.refresh))
+    except audit_service.TooLarge as e:
+        return {"success": False, "error": str(e)}
     except Exception as e:
         return _server_error(e)
 
@@ -1904,6 +1906,8 @@ def clean_audit_csv(req: AuditRequest, space: Downloads):
         this = _Open(req, space)
         return PlainTextResponse(audit_service.audit_csv(content, req.filename, this.owner, this.key, req.scope, agent_day=this.agent_day, ops=_made_by(space, this)),
                                  media_type="text/csv")
+    except audit_service.TooLarge as e:
+        return {"success": False, "error": str(e)}
     except Exception as e:
         return _server_error(e)
 
@@ -2177,8 +2181,8 @@ def _cleaning_page(space: Space, d: datasets.Dataset) -> dict:
 
 
 @app.get("/datasets/{dataset_id}/cleaning")
-def cleaning_page(dataset_id: str, space: Reads):
-    """What waits for a decision about the cleaning of a dataset, what was decided, and the automatic steps. A viewer sees it and decides nothing."""
+def cleaning_page(dataset_id: str, space: Reads, again: bool = False):
+    """`again`: a large file is looked at once more after that failed. What waits for a decision about the cleaning of a dataset, what was decided, and the automatic steps. A viewer sees it and decides nothing."""
     _limit("light", f"{space.person}:cleaning")
 
     def work():
@@ -2186,8 +2190,10 @@ def cleaning_page(dataset_id: str, space: Reads):
         if d is None:
             return NO_SUCH_DATASET
         try:
+            if again:
+                clean_review.look_again(space, d)
             return _cleaning_page(space, d)
-        except clean_review.Refused as e:
+        except (clean_review.Refused, job_queue.TooMany) as e:
             return {"success": False, "error": str(e)}
     return _dataset_route(work)
 
@@ -2206,8 +2212,10 @@ def cleaning_apply(dataset_id: str, req: CleaningAnswers, space: Changes):
             done = clean_review.apply(space, d, [a.model_dump() for a in req.answers], req.agree)
         except clean_review.Changed as e:
             return {"success": False, "changed": True, "error": str(e), "page": _cleaning_page(space, datasets.get(space, dataset_id))}
-        except (clean_review.Refused, clean_versions.NotSaved, versions.Gone) as e:
+        except (clean_review.Refused, clean_versions.NotSaved, versions.Gone, job_queue.TooMany) as e:
             return {"success": False, "error": str(e)}
+        if done.get("working"):                  # a large file: a job applies it, and writes the audit entry
+            return {"success": True, "applied": 0, "feeds": [], "page": _cleaning_page(space, d)}
         audit_log.record("cleaning_decided", decisions=done["applied"], waiting=done["waiting"])
         again = [{"name": name, "state": o.state, "reasons": bi_routes.reasons(o.reasons)} for name, o in arrivals.decided(space, datasets.get(space, dataset_id)) if o is not None]
         return {"success": True, "applied": done["applied"], "feeds": again, "page": _cleaning_page(space, datasets.get(space, dataset_id))}

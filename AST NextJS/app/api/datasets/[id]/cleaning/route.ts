@@ -8,12 +8,12 @@ import { decideCleaning, getCleaning, upstreamErrorResponse, INCOMPLETE_REQUEST 
 
 type Address = { params: Promise<{ id: string }> };
 
-export async function GET(_request: NextRequest, { params }: Address) {
+export async function GET(request: NextRequest, { params }: Address) {
   const who = await requireUser();
   if (who instanceof NextResponse) return who;
 
   try {
-    return NextResponse.json(await getCleaning(who, (await params).id));
+    return NextResponse.json(await getCleaning(who, (await params).id, request.nextUrl.searchParams.get("again") === "true"));
   } catch (err) {
     return upstreamErrorResponse(err, "The cleaning of this dataset could not be read");
   }

@@ -30,7 +30,7 @@ if __name__ == "__main__":
 from audit import audit_log
 from auth import service as auth_service
 from erasure import erase           # noqa: F401 - from now on this process follows the signals of a deletion
-from jobs import ai_calls, brief_job, check_job, clock, dataset_jobs, fetch_job, indexing, investigation_job
+from jobs import ai_calls, brief_job, check_job, cleaning_job, clock, dataset_jobs, fetch_job, indexing, investigation_job
 from jobs.lease import Lease, Lost
 from rag.warmup import start_warmup
 from llm import llm_provider, resilience
@@ -167,6 +167,7 @@ WORK: dict[str, Work] = {
     job_queue.INDEX: Work(indexing.run, lambda job, e: documents.fail(job, documents.FAILED)),
     job_queue.REPORT: Work(dataset_jobs.report),
     job_queue.AGENT: Work(dataset_jobs.agent),
+    job_queue.CLEAN: Work(cleaning_job.run, cleaning_job.failed),
     job_queue.CHECK: Work(check_job.run, check_job.failed),
     job_queue.BRIEF: Work(brief_job.run, brief_job.failed),
     job_queue.INVESTIGATE: Work(investigation_job.run, investigation_job.failed),

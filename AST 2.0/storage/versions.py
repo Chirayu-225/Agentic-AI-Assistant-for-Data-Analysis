@@ -151,6 +151,23 @@ def _read(data: bytes) -> pd.DataFrame:
     return df
 
 
+write_table = _write            # for the process that cleans a large file
+
+
+@dataclass(frozen=True)
+class Written:
+    """A table that another process wrote with write_table(). add() takes the file."""
+    path: str
+    rows: int
+    columns: int
+
+    def move_to(self, where: str, name: uuid.UUID) -> str:
+        with open(self.path, "rb") as fh:
+            sha = hashlib.file_digest(fh, "sha256").hexdigest()
+        os.rename(self.path, os.path.join(where, f"{name}{ENDING}"))
+        return sha
+
+
 def store_table(where: str, name: uuid.UUID, df: pd.DataFrame) -> str:
     """Writes the table for good, as <where>/<name>.parquet, and returns the file's SHA-256. Also for join results (saved.py)."""
     os.makedirs(where, exist_ok=True)
@@ -225,7 +242,7 @@ def _make_current(conn, owner, dataset_id, version_id) -> None:
     conn.execute("UPDATE datasets SET current_version_id = %s WHERE id = %s AND workspace_id = %s", (version_id, dataset_id, str(owner)))
 
 
-def add(owner, dataset_id, df: pd.DataFrame, kind: str, from_original: bool = False, also: Callable = lambda conn: None,
+def add(owner, dataset_id, df: pd.DataFrame | Written, kind: str, from_original: bool = False, also: Callable = lambda conn: None,
         record: Callable = lambda conn, version_id: None, instead_of: object = ANY) -> uuid.UUID:
     """Saves `df` as a new version, makes it the current one and returns its id. It comes from the version before it, or from the original
     when the step started there. The same step with the same result again goes back to the version it made.
@@ -234,7 +251,9 @@ def add(owner, dataset_id, df: pd.DataFrame, kind: str, from_original: bool = Fa
     current one any more."""
     in_use.refuse_if_stopped(owner)
     version_id = uuid.uuid4()
-    sha, path = store_table(folder(owner), version_id, df), f"{owner.folder}/versions/{version_id}{ENDING}"
+    made = isinstance(df, Written)
+    size = (df.rows, df.columns) if made else (len(df), len(df.columns))
+    sha, path = df.move_to(folder(owner), version_id) if made else store_table(folder(owner), version_id, df), f"{owner.folder}/versions/{version_id}{ENDING}"
     try:
         with database.transaction(owner) as conn:
             first, now = _first_and_current(conn, owner, dataset_id)
@@ -245,7 +264,7 @@ def add(owner, dataset_id, df: pd.DataFrame, kind: str, from_original: bool = Fa
                                  "AND (parent_version_id = %s OR id = %s)", (dataset_id, str(owner), sha, kind, parent, now)).fetchone()
             if known is None:
                 number = conn.execute("SELECT max(version_no) + 1 FROM dataset_versions WHERE dataset_id = %s AND workspace_id = %s", (dataset_id, str(owner))).fetchone()[0]
-                _insert(conn, owner, dataset_id, version_id, number, parent, kind, sha, len(df), len(df.columns), path)
+                _insert(conn, owner, dataset_id, version_id, number, parent, kind, sha, *size, path)
             else:
                 _repair(owner, known[0], version_id, sha)
             now = known[0] if known else version_id

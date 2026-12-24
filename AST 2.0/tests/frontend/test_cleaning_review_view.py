@@ -6,6 +6,7 @@ test_cleaning_review_view.py - the cards about cleaning, rendered from the web a
   * a person who does not decide sees the same cards, locked, with the name of who does
   * at most 12 cards at first; automatic steps, notes, decisions and versions are folded away
   * text from the file is shown as text
+  * a large file says how far its job is, and can be stopped
 
 Run from the "AST 2.0" folder:   python -m tests.frontend.test_cleaning_review_view
 """
@@ -22,6 +23,7 @@ def check(label, cond, detail=""):
 
 SCRIPT = r"""
 const C = load("components/CleaningCards").default, { effectWords } = load("lib/cleaning");
+const { Working } = load("components/CleaningReview");
 const choice = (key, more) => ({ key, words: "words of " + key, chosen: false, ...more });
 const item = (n, more) => ({ question: "q" + n, rule: "placeholder_number", column: "c" + n, words: "`c" + n + "` holds <b>999999</b>", count: 2, seen: "s" + n, chosen: "",
   choices: [choice("blank", { cells: 2, blank: 2, sum: ["100", "40"], examples: [{ line: 8, before: "999999", after: "" }] }), choice("keep", {})], ...more });
@@ -34,6 +36,8 @@ process.stdout.write(JSON.stringify({
   one: show({}), locked: show({ you: false, right: "" }), owner: show({ right: "owner: 7 days" }), many: show({ waiting: many }),
   group: show({ waiting: [{ rule: "x", count: 4, items: [item(1), item(2)] }] }), none: show({ waiting: [] }), stopped: show({ stopped: "The two computations differ." }),
   old: show({ new: false, compared: { rows: [40, 38], columns: [{ column: "amount", words: "adds up to 5, before to 9" }], count: 2 } }),
+  working: [{}, { status: "waiting", before: 2 }, { applies: true }, { worker: false }].map((more) => out(h(Working, { work: { job: "j", applies: false, status: "running", elapsed: 12.4, before: 0, worker: true, ...more }, onStop() {} }))),
+  first: show({ new: false, compared: { rows: [50, 48], columns: [], count: 1, first: true } }),
   answered: show({ answered: [item(9, { chosen: "blank" })] }),
   effect: effectWords(item(1).choices[0]), rows: effectWords({ key: "k", words: "", chosen: false, rows: 1, sums: [{ column: "a", before: "9", after: "7" }] }),
 }));
@@ -59,6 +63,11 @@ def main():
     check("a stopped cleaning is an alert", 'role="alert"' in seen["stopped"] and "The version before stays in use." in views.words(seen["stopped"]))
     old = views.words(seen["old"])
     check("a dataset from before says what changes and stays as it is until agreed", "The cleaning rules are new. 2 things change." in old and "38 rows, before 40" in old and "amount adds up to 5, before to 9" in old and "Use the new cleaning" in old, old)
+    works = [views.words(w) for w in seen["working"]]
+    check("a large file says how far it is", "is being looked at: 12 s so far" in works[0] and "waits for its turn, after 2 others" in works[1] and "being applied and checked" in works[2], works)
+    check("... or that nothing works on it, and can be stopped", "looked at" not in works[3] and all("Stop" in w and "the table that is used now stays" in w for w in works), works[3])
+    first = views.words(seen["first"])
+    check("a file that was never cleaned says so before it is", "was used as it came until now, so figures can change" in first and "48 rows, before 50" in first, first)
     check("a decision from before shows its choice", 'checked=""' in seen["answered"].split("decided before")[1])
     print("\n" + ("DONE - all passed" if not FAIL else f"DONE - {len(FAIL)} FAILURE(S): {FAIL}"))
     raise SystemExit(1 if FAIL else 0)

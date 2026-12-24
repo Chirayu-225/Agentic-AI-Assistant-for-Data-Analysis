@@ -147,13 +147,18 @@ def _still_open(found: Iterable[findings.Finding], table: pd.DataFrame, removed:
     return out
 
 
+def packed_new(done) -> dict:
+    return {**_packed(done.plan.findings), "open": [[q.rule, q.column, q.count, q.id] for q in done.plan.questions]}
+
+
 def _look_new(space, dataset: datasets.Dataset, version: versions.Version, content: bytes) -> dict:
     """A version of the new cleaning: its open questions follow from the file and the answers it was made with."""
-    from data_cleaning import clean_engine, clean_plan, clean_recipe
+    from data_cleaning import clean_engine, clean_large, clean_plan, clean_recipe
+    if clean_large.is_large(len(content)):              # the job kept it with the version. Working it out again here would take minutes
+        raise RuntimeError("the state of a large file is not there")
     record = cleaning_lists.get(space, dataset.id, version.id)
     done = clean_engine.clean(content, dataset.name, record.answers if record else {}, clean_recipe.context(space, dataset) or clean_plan.Known(), dataset.created_at)
-    out = _packed(done.plan.findings)
-    out["open"] = [[q.rule, q.column, q.count, q.id] for q in done.plan.questions]
+    out = packed_new(done)
     out["recipe"] = cleaning_decisions.recipe_of(space, dataset.id)
     if not done.verdict.ok:
         raise RuntimeError("the check did not agree")

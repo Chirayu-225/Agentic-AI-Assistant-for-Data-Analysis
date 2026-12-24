@@ -360,3 +360,13 @@ A test makes every allowed calculation on twelve made-up tables and shows that n
 **How it was tested.** Each kind of mistake is planted next to a correct case that looks the same. All columns are also renamed to `c1`, `c2`, `c3`, and the same questions have to come out.
 
 **Limits.** Wrong values inside the usual range are not found. All limits are start values from the development split.
+
+## Cleaning, step 8: large files
+
+**What it does.** A file over 5 MB is cleaned in the background. The page says how far it is. Files over 50 MB used to be left as they came. Now they are cleaned with the same rules.
+
+**How it works.** A worker starts a separate process with a memory limit. It does exactly what happens with a small file and writes one new table. Only when everything is checked does the new version replace the old one, in one step.
+
+**How it was tested.** Files of 1 and 5 MB were cleaned both ways, and the results are equal. Files of 49 and 195 MB were cleaned by the job, and both computations agreed. The job was also stopped in every way we could think of: cancelled, killed, out of memory, out of time, dataset deleted. Nothing was left behind.
+
+**Limits.** 200 MB is the largest upload. A file that needs more than 4.5 GB of memory is refused with a sentence.

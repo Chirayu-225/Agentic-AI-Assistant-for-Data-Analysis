@@ -367,24 +367,25 @@ def _lines(data: bytes, table) -> list:
         if len(table) + len(table.aside) + len(table.blank) + (p["header"] > 0) > table.records:
             out.append("There are more rows than lines in the sheet.")
         return out
-    text = data.decode("utf-8-sig" if p["encoding"] == "utf-8" else p["encoding"]).replace("\r\n", "\n").replace("\r", "\n")
-    reader, records, before = csv.reader(io.StringIO(text), delimiter=p["delimiter"]), {}, 0
-    for row in reader:
-        records[before + 1] = row
-        before = reader.line_num
-    named = set(table.lines.tolist()) | {a[0] for a in table.aside} | set(table.blank)
-    first = {line for line, row in records.items() if p["header"] and line < p["header"] and any(c.strip() for c in row)}
-    if len(named) != len(table) + len(table.aside) + len(table.blank):
+    named = {line: i for i, line in enumerate(table.lines.tolist())}
+    others = {a[0] for a in table.aside} | set(table.blank)
+    if len(named) != len(table) or len(others) != len(table.aside) + len(table.blank) or others & named.keys():
         out.append("A line of the file is counted twice.")
-    if set(records) - named - first - ({p["header"]} if p["header"] else set()):
+    width, seen, lost, wrong, before = len(table.names), 0, False, False, 0
+    # one line after the other, so that a large file is not in memory a second time
+    reader = csv.reader(io.TextIOWrapper(io.BytesIO(data), "utf-8-sig" if p["encoding"] == "utf-8" else p["encoding"], newline=None), delimiter=p["delimiter"])
+    for row in reader:
+        line, before = before + 1, reader.line_num
+        i = named.get(line)
+        if i is None:
+            lost |= not (line in others or p["header"] and (line == p["header"] or line < p["header"] and any(c.strip() for c in row)))
+            continue
+        seen += 1
+        wrong |= any(c[i] != (row[j] if j < len(row) else "") for j, c in enumerate(table.cells)) or any(c.strip() for c in row[width:])
+    if lost:
         out.append("A line of the file is neither in the table nor set aside.")
-    width = len(table.names)
-    for i, line in enumerate(table.lines.tolist()):
-        row = records.get(line, [])
-        want = (row + [""] * width)[:width]
-        if [c[i] for c in table.cells] != want or any(c.strip() for c in row[width:]):
-            out.append("A row of the table is not what the file has in that line.")
-            break
+    if wrong or seen != len(named):
+        out.append("A row of the table is not what the file has in that line.")
     return out
 
 
@@ -392,6 +393,8 @@ def check(data: bytes, table, ops: Iterable[Op], result, promised: Optional[dict
     """`promised`: {op id: Effect} as they were proposed or seen. Every one of them has to be there and equal."""
     try:
         problems = _check(data, table, in_order(ops), result, promised)
+    except MemoryError:
+        raise
     except Exception as e:  # noqa: BLE001 - whatever keeps it from checking, nothing is saved
         print(f"[cleaning] the check could not run: {type(e).__name__}", flush=True)
         return Verdict(COULD_NOT, [("", "The second computation could not run, so nothing was changed.")])
