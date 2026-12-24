@@ -17,7 +17,7 @@ from typing import Optional
 
 import pandas as pd
 
-from metrics import breakdown, catalogue, definition as defs, forecast, periods, source, unusual, values
+from metrics import breakdown, catalogue, definition as defs, forecast, notices, periods, source, unusual, values
 from monitoring import words
 from storage import feeds, metric_rows, versions
 
@@ -57,7 +57,7 @@ def where(space, feed: feeds.Feed, metric: metric_rows.Metric, period: str, star
     dataset, _ = catalogue.current(space, feed)
     table = source.read(space, dataset)
     private = catalogue.personal(space, dataset, table.columns)         # marked since the metric was made, perhaps
-    out = {"period": period, "against": against, "before": _side(before, period), "after": _side(after, period), "unit": d.unit, "name": metric.name, "version": metric.version_no,
+    out = {"period": period, "against": against, "before": _side(before, period), "after": _side(after, period), "unit": d.unit, "name": metric.name, "version": metric.version_no, "cleaning": notices.of_feed(space, feed, metric.definition),
            "data": _data(space, dataset, metric, d, table, found, before, after, period, private), "splits": [{"column": column, "withheld": PRIVATE} if column in private else _split(table, d, period, column, before, after) for column in d.splits] if splits else [], "note": NOTE}
     out["splits"].sort(key=lambda s: ("withheld" in s, -s.get("share", 0.0)))
     out["sentence"] = words.changed(metric.name, before.value, after.value, d.unit, before.start, after.start, period)

@@ -1,5 +1,6 @@
 "use client";
 
+import CleaningNotice from "@/components/CleaningNotice";
 import { useEffect, useState } from "react";
 import { Button, FIELD, Labelled, Problem, Waiting } from "@/components/BiParts";
 import { BriefText } from "@/components/BriefPage";
@@ -94,6 +95,7 @@ export function WhyFacts({ why }: { why: Why }) {
   return (
     <div className="flex flex-col gap-5">
       <p className="text-lg text-text break-words">{why.sentence}</p>
+      <CleaningNotice found={why.cleaning} />
       <div>
         <h3 className="font-mono text-[13px] text-muted tracking-widest mb-2">IS IT THE DATA?</h3>
         {why.data.length === 0 ? (

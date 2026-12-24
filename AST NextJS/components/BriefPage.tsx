@@ -1,5 +1,6 @@
 "use client";
 
+import CleaningNotice from "@/components/CleaningNotice";
 import { useCallback, useEffect, useState } from "react";
 import { Button, FIELD, Problem, Section, Waiting } from "@/components/BiParts";
 import { STATE } from "@/components/BriefsHome";
@@ -76,8 +77,9 @@ export function BriefFacts({ facts }: { facts: Brief["facts"] }) {
           </ul>
         </Section>
       )}
-      {(facts.remarks.length > 0 || facts.leftOut.length > 0) && (
+      {(facts.remarks.length > 0 || facts.leftOut.length > 0 || (facts.cleaning ?? []).length > 0) && (
         <Section title="ABOUT THE DATA">
+          <CleaningNotice found={facts.cleaning} />
           <ul className="flex flex-col gap-2 text-base text-text list-disc pl-5">
             {facts.remarks.map((r, i) => <li key={i} className="break-words">{r.metric}: {r.text}</li>)}
             {facts.leftOut.map((l) => <li key={l.feed} className="break-words">{l.feed} is left out: {l.completeTo ? `its data ends on ${dayWords(l.completeTo)}` : "it has no file"}.</li>)}

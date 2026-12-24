@@ -19,7 +19,7 @@ from audit import audit_log
 from jobs import ai_calls, dataset as dataset_work, privacy
 from jobs.lease import Lease, Lost
 from llm import resilience
-from metrics import catalogue, periods, source
+from metrics import catalogue, notices, periods, source
 from storage import database, feeds, in_use, job_queue, metric_rows, owner as acting, saved
 from storage.job_queue import Job
 
@@ -78,6 +78,7 @@ def run(job: Job, lease: Lease) -> bool:
         except (investigation.Refused, catalogue.Refused) as e:
             return _say(job, str(e))
         lease.finishing()
+        found["cleaning"] = notices.of_feed(space, feed, metric.definition)
         now = feeds.get(space, metric.feed_id)
         if now is None or not now.current or saved.source_of(catalogue.current(space, now)[0]) != saved.source_of(dataset) or metric_rows.get(space, metric.id) != metric:
             return _say(job, CHANGED)

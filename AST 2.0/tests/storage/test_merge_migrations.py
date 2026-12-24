@@ -4,7 +4,7 @@ test_merge_migrations.py - the migrations of two branches that were built at the
   * a new database gets all of them in order
   * a database at 0023 that holds saved results of every kind an outside program can make or read gets the rest: every row is the same afterwards
   * both end with the same tables, columns, rules, functions, triggers and rights
-  * a database that has regular tables already gets their files put together by the last migration
+  * a database that has regular tables already gets their files put together by migration 0041
   * every kind of saved result can still be saved, and the app reads the old ones
 
 Run from the "AST 2.0" folder:   python -m tests.storage.test_merge_migrations
@@ -134,8 +134,8 @@ def main():
         again = outside(token, "get-answer", type="result", id=mine["page"].rsplit("/", 1)[1])
         check("the access token still works, and a new calculation is saved", again["success"] and outside(token, "calculate", dataset_id=sales, plan={"select": [{"agg": "count", "as": "n"}]})["rows"] == [[60]], again)
         database.close()
-    print("\n== a database that has regular tables already, at the migration before the last one ==")
-    back = limited(len(every) - 1)
+    print("\n== a database that has regular tables already, at the migration before 0041 ==")
+    back = limited(numbers.index("0041"))
     with pg.database() as old:
         back()
         with filled.connect(pg.ADMIN) as source_db, old.connect(pg.ADMIN) as target:

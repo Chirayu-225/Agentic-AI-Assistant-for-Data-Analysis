@@ -45,7 +45,9 @@ export function briefParts(b: Brief): PdfPart[] {
   if (b.facts.alerts.length) add("head", "Open alerts when this was made");
   for (const a of b.facts.alerts) add("text", a.sentence);
   if (b.facts.moreAlerts) add("text", `And ${b.facts.moreAlerts} more.`);
-  if (b.facts.remarks.length || b.facts.leftOut.length) add("head", "About the data");
+  const open = b.facts.cleaning ?? [];
+  if (b.facts.remarks.length || b.facts.leftOut.length || open.length) add("head", "About the data");
+  for (const n of open) add("text", `${n.name ? `${n.name}: ` : ""}${n.text}`);
   for (const r of b.facts.remarks) add("text", `${r.metric}: ${r.text}`);
   for (const l of b.facts.leftOut) add("text", `${l.feed} is left out: ${l.completeTo ? `its data ends on ${dayWords(l.completeTo)}` : "it has no file"}.`);
   add("small", "Every figure was computed by code, except where it says typed.");

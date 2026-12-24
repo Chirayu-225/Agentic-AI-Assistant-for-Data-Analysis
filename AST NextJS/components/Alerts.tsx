@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { Button, FIELD, Problem } from "@/components/BiParts";
+import CleaningNotice from "@/components/CleaningNotice";
 import { useWorkspace, WorkspaceLink } from "@/components/OpenWorkspace";
 import { askBi } from "@/lib/askBi";
 import { dayWords, type Alert } from "@/lib/bi";
@@ -30,6 +31,7 @@ export function AlertRow({ alert, metricId, onChanged }: { alert: Alert; metricI
 
   return (
     <li className="px-5 py-4 flex flex-col gap-2">
+      <CleaningNotice found={alert.cleaning} />
       <p className="text-base text-text break-words">{alert.sentence}</p>
       <p className="font-mono text-[13px] text-muted break-words">
         <span className={alert.state === "open" ? "text-danger-soft" : ""}>{STATE[alert.state]}</span> · found on {dayWords(alert.at)}

@@ -10,6 +10,7 @@
  *                          could call the service directly
  */
 
+import type { OpenPoints } from "@/lib/openPoints";
 import { MOST_TEXT } from "@/lib/bi";
 import type { ServiceChange, ServicePart } from "@/lib/service";
 import type { NewOutsideToken, OutsidePrograms, OutsideRight, OutsideSwitch } from "@/lib/outside";
@@ -55,6 +56,8 @@ export interface AnalyzeRequest {
 }
 
 export interface AnalyzeResponse {
+  cleaning?: OpenPoints[]; // what is open in the cleaning of its data
+  cleaningSince?: string; // of a saved answer that was opened again
   saved?: SavedMark;
   success: boolean;
   resultType: "table" | "scalar" | "chart" | "error";
@@ -197,6 +200,7 @@ export interface ProfileRequest {
 }
 
 export interface ProfileResponse {
+  cleaning?: OpenPoints[]; // what is open in the cleaning of its data
   success: boolean;
   filename?: string;
   totalRows?: number;
@@ -839,6 +843,8 @@ export function redoChart(who: SignedIn, req: ChartRedoRequest): Promise<ChartRe
 }
 
 export interface AutoAnalyzeResponse {
+  cleaning?: OpenPoints[]; // what is open in the cleaning of its data
+  cleaningSince?: string; // of a saved answer that was opened again
   saved?: SavedMark;
   success: boolean;
   filename?: string;
@@ -869,6 +875,8 @@ export interface FollowUpRequest {
 }
 
 export interface FollowUpResponse {
+  cleaning?: OpenPoints[]; // what is open in the cleaning of its data
+  cleaningSince?: string; // of a saved answer that was opened again
   saved?: SavedMark;
   success: boolean;
   answer?: string;
@@ -964,6 +972,8 @@ export function exportJoinResult(who: SignedIn, req: { resultId: string; kind: "
 }
 
 export interface MultiTableQueryResponse {
+  cleaning?: OpenPoints[]; // what is open in the cleaning of its data
+  cleaningSince?: string; // of a saved answer that was opened again
   saved?: SavedMark;
   success: boolean;
   reasoning?: string;
@@ -1180,6 +1190,7 @@ export interface SavedItemResponse {
   item?: SavedItemRow;
   question?: string;
   response?: Record<string, unknown>; // the answer as it was: the shape depends on item.kind
+  cleaningSince?: string; // what became of the open points it was shown with
   redosUsed?: Record<number, number>;
   sources?: SavedSource[];
   error?: string;

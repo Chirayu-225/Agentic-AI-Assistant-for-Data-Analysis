@@ -159,6 +159,7 @@ Also look up the requests per day of both models on the limits page of your Groq
 | Make a small CSV with `dept_code` (`00123`, `00456`), `price` (`"12,50"`, `"8,90"`) and `sold` (`03/04/2026`, `05/06/2026`), upload it and open **Clean** | `00123` keeps its zeros. `price` and `sold` stay as written, and the report says why |
 | Upload an Excel file of your own with two sheets that hold tables | The report names the sheet that is used and the one that is not |
 | Upload a real export of yours with a total row, clean it and compare one sum with Excel | The same sum. The report says that the total row was set aside |
+| Ask a question about the `price` of that small CSV, then one about `dept_code` | The first has an amber line that names `price`. The second has a grey line. **What is open** lists the points |
 
 ## Where both meet (A)
 

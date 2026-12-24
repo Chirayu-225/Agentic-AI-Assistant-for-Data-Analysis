@@ -1,5 +1,6 @@
 "use client";
 
+import CleaningNotice from "@/components/CleaningNotice";
 import { useEffect, useRef, useState } from "react";
 import { BriefText } from "@/components/BriefPage";
 import { Button, FIELD, Labelled, Problem, Waiting } from "@/components/BiParts";
@@ -24,6 +25,7 @@ export function InvestigationFacts({ found }: { found: Investigation }) {
   return (
     <div className="flex flex-col gap-6">
       <BriefText lines={found.lines} />
+      {!found.why && <CleaningNotice found={found.cleaning} />}
       <div>
         <h3 className="font-mono text-[13px] text-muted tracking-widest mb-2">WHAT WAS DONE</h3>
         <ol className="flex flex-col gap-3">

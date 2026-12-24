@@ -19,7 +19,7 @@ from typing import Optional
 import pandas as pd
 
 from metrics import definition as defs
-from metrics import periods, source, values
+from metrics import notices, periods, source, values
 from metrics.definition import Definition, Unusable
 from security import pii_redaction, sending
 from security.question_mask import QuestionMask
@@ -99,7 +99,10 @@ def checked(space, feed: feeds.Feed, raw, table: pd.DataFrame, dataset: datasets
     return wanted
 
 
-def _computed(table: pd.DataFrame, wanted: Definition, period: str, complete_to: date) -> Series:
+def _computed(table: pd.DataFrame, wanted: Definition, period: str, complete_to: date, stopped: str = "") -> Series:
+    """`stopped`: why nothing can be computed over time (notices.why_no_dates)."""
+    if stopped:
+        return Series([], complete_to, problem=stopped)
     try:
         done = values.over_time(table, wanted, period, complete_to)
         return Series(done.values, complete_to, done.without_date, done.open)
@@ -113,7 +116,7 @@ def preview(space, feed: feeds.Feed, raw, period: str = periods.WEEK) -> tuple[s
     dataset, file = current(space, feed)
     table = source.read(space, dataset)
     wanted = checked(space, feed, raw, table, dataset)
-    return defs.sentence(wanted), _computed(table, wanted, period, file.complete_to)
+    return defs.sentence(wanted), _computed(table, wanted, period, file.complete_to, notices.why_no_dates(space, dataset, wanted.date))
 
 
 def from_answer(space, dataset_id, plan) -> tuple[feeds.Feed, Definition]:
@@ -164,10 +167,10 @@ def _keep(space, feed: feeds.Feed, metric: metric_rows.Metric, table: pd.DataFra
     now = feeds.get(space, feed.id)
     if dataset.version is None or now is None or now.current is None or now.current.version_id != dataset.version.id:
         return                                  # newer data came in between: that is computed for itself
-    done = {}
+    done, stopped = {}, notices.why_no_dates(space, dataset, metric.definition["date"])
     for period in wanted_periods:
         if metric_rows.run_of(space, metric.version_id, dataset.version.id, period, now.current.complete_to) is None:
-            done[period] = _computed(table, defs.read(metric.definition), period, now.current.complete_to)
+            done[period] = _computed(table, defs.read(metric.definition), period, now.current.complete_to, stopped)
     for period, s in done.items():
         metric_rows.keep(space, metric_rows.Run(metric.version_id, dataset.version.id, dataset.id, period, s.complete_to, s.problem, s.without_date, s.open_rows), s.values)
 
@@ -203,4 +206,4 @@ def series(space, feed: feeds.Feed, metric: metric_rows.Metric, period: str) -> 
     if found is not None:
         return found
     dataset, file = current(space, feed)
-    return _computed(source.read(space, dataset), defs.read(metric.definition), period, file.complete_to)
+    return _computed(source.read(space, dataset), defs.read(metric.definition), period, file.complete_to, notices.why_no_dates(space, dataset, metric.definition["date"]))

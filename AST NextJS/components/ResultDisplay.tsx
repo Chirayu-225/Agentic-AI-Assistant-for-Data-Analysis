@@ -2,6 +2,7 @@
 
 import dynamic from "next/dynamic";
 import type { AnalyzeResponse } from "@/lib/pythonClient";
+import CleaningNotice from "@/components/CleaningNotice";
 import Remembered from "@/components/Remembered";
 import ShowWork from "@/components/ShowWork";
 import { basisTooltip } from "@/lib/checkTooltips";
@@ -146,6 +147,7 @@ export default function ResultDisplay({ result, notes, onWithoutRules }: { resul
         </div>
       )}
 
+      <CleaningNotice found={result.cleaning} since={result.cleaningSince} />
       <Remembered found={result.remembered} onWithoutRules={onWithoutRules} />
       <ShowWork code={result.code} method={result.method} />
     </div>

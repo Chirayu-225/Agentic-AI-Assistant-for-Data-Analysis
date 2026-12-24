@@ -1,5 +1,6 @@
 "use client";
 
+import CleaningNotice from "@/components/CleaningNotice";
 import { useEffect, useRef, useState } from "react";
 import type { AutoAnalyzeResponse, AutoAnalyzeChart, ChartRedoResponse, FollowUpQaPair, FollowUpResponse, SavedMark } from "@/lib/pythonClient";
 import { Plot, themeTraces, themedLayout } from "@/components/ResultDisplay";
@@ -310,6 +311,7 @@ export default function AutoAnalyzeReport({
         insights,
         charts: chartResults,
         followUpQa: qaHistory,
+        openPoints: (report.cleaning ?? []).map((n) => n.text),
       });
     } finally {
       setDownloading(false);
@@ -320,6 +322,7 @@ export default function AutoAnalyzeReport({
     <div className="border border-accent/40 rounded-lg bg-panel p-5 mb-6">
       <FallbackNotice used={report.llmFallbackUsed} />
       <SaveNote saved={report.saved} className="mb-4" />
+      <CleaningNotice found={report.cleaning} since={report.cleaningSince} />
       <div className="flex items-center justify-between mb-4">
         <p className="font-mono text-sm text-accent tracking-widest">
           // AUTO-ANALYZE REPORT — {report.filename}

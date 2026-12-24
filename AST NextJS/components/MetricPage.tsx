@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { Button, Problem, Section, Waiting } from "@/components/BiParts";
+import CleaningNotice from "@/components/CleaningNotice";
 import DeleteDialog, { DeleteButton } from "@/components/DeleteDialog";
 import KpiForm from "@/components/KpiForm";
 import MetricForm from "@/components/MetricForm";
@@ -12,6 +13,7 @@ import SeriesChart from "@/components/SeriesChart";
 import WhyPanel from "@/components/WhyPanel";
 import { askBi } from "@/lib/askBi";
 import { dayWords, PERIODS, type Metric, type Outlook, type Period, type Series } from "@/lib/bi";
+import type { OpenPoints } from "@/lib/openPoints";
 import { change, figure } from "@/lib/figures";
 import { plainError } from "@/lib/plainError";
 import { inWorkspace } from "@/lib/workspaceAddress";
@@ -19,6 +21,7 @@ import { inWorkspace } from "@/lib/workspaceAddress";
 export interface OneMetric {
   metric: Metric;
   series: Series;
+  cleaning?: OpenPoints[];
   versions: { version: number; sentence: string; at: string }[];
 }
 
@@ -43,6 +46,7 @@ export function MetricValues({ shown, outlook }: { shown: OneMetric; outlook?: O
           </p>
         </div>
       )}
+      <CleaningNotice found={shown.cleaning} />
       {values.length > 0 && <SeriesChart points={[...values, ...(outlook?.steps ?? []).map((s) => ({ ...s, expected: true }))]} unit={metric.unit} title={metric.name} />}
       {outlook && (
         <p className="text-base text-text break-words">

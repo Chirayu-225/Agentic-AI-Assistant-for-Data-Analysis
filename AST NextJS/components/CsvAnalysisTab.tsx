@@ -1,5 +1,6 @@
 "use client";
 
+import CleaningNotice from "@/components/CleaningNotice";
 import { useEffect, useState } from "react";
 import { UploadedFile } from "@/components/FileUpload";
 import QueryPanel from "@/components/QueryPanel";
@@ -370,6 +371,7 @@ export default function CsvAnalysisTab({ file }: { file: UploadedFile | null }) 
             </p>
           )}
           {profile?.dataset && <VersionNotice filename={file.filename} facts={profile.dataset} />}
+          {profile && <CleaningNotice found={profile.cleaning} />}
           {profile && <DatasetProfile profile={profile} />}
           {profile && <NewerData key={file.url} fileUrl={file.url} filename={file.filename} />}
           {profile?.success && <SentToAi item={{ fileUrl: file.url, filename: file.filename }} version={stage} />}

@@ -58,14 +58,14 @@ from fastapi.encoders import jsonable_encoder
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 
-from analysis.analysis_service import run_analysis, run_analysis_from_cleaned_df
+from analysis.analysis_service import read_table, run_analysis, run_analysis_from_cleaned_df
 from rag.rag_service import answer_question, get_insights, has_index, NOT_FOUND as DOCUMENT_GONE
 from rag import index_files, old_chroma
 from rag.warmup import start_warmup
 from analysis.profile_service import get_profile, get_cleaning_report, get_pii_scan
 from data_cleaning.cleaning_agent import run_cleaning_agent
 from data_cleaning.fill_service import run_fill
-from data_cleaning import audit_service
+from data_cleaning import audit_service, notice
 from data_cleaning import scale_service
 from analysis.auto_analyze_service import run_auto_analyze, answer_followup, redo_chart
 from analysis.multi_table_service import run_multi_table_query
@@ -102,6 +102,7 @@ from outside import answers as outside_answers, calculate as outside_calculate, 
 from jobs import ai_calls, dataset as dataset_work, indexing, privacy
 from jobs.lease import Lease, Lost
 from ingestion import data_connectors
+from ingestion.file_reader import should_use_large_csv_path
 from llm.llm_provider import usage_stats as llm_usage_stats
 from llm import llm_provider, resilience
 
@@ -638,9 +639,9 @@ class _Open(dataset_work.Open):
 # ── saving what was answered (storage/saved.py) ──────────────────────────────
 # Only what the page shows is kept, named here field by field, so a field added to an answer later is not saved by accident.
 _ANSWER_FIELDS = ("success", "resultType", "resultData", "error", "unmappable", "abstained", "code", "method", "basis", "description",
-                  "rowsAnalyzed", "resultRows", "rowCount", "totalRowCount", "truncated", "llmFallbackUsed", "plan", "remembered")
+                  "rowsAnalyzed", "resultRows", "rowCount", "totalRowCount", "truncated", "llmFallbackUsed", "plan", "remembered", "cleaning")
 _JOIN_FIELDS = ("success", "reasoning", "code", "summary", "takeaway", "relationships", "notes", "tables", "resultType", "resultData",
-                "rowCount", "totalRowCount", "truncated", "columns", "joinCheck", "chart", "llmFallbackUsed")
+                "rowCount", "totalRowCount", "truncated", "columns", "joinCheck", "chart", "llmFallbackUsed", "cleaning")
 
 _savers = ThreadPoolExecutor(max_workers=4, thread_name_prefix="save")
 _only, _text = dataset_work.only, dataset_work.as_text
@@ -700,6 +701,10 @@ def _keep_report(this: _Open, out: dict) -> dict:
     return _keep(this.owner, out, work)
 
 
+def _with_cleaning(this: _Open, out: dict) -> dict:
+    return {**out, "cleaning": this.cleaning()} if out.get("success") else out
+
+
 def _keep_followup(this: _Open, req: FollowUpRequest, out: dict) -> dict:
     """In the history, and in the report it was asked about while that still stands for the same data."""
     if not out.get("success"):
@@ -712,7 +717,7 @@ def _keep_followup(this: _Open, req: FollowUpRequest, out: dict) -> dict:
         def add(body, _redos):
             return _text({**body, "followUps": [*body.get("followUps", []), pair]})
         added = bool(req.reportId) and saved.change_report(this.owner, req.reportId, source, add)
-        body = _only(out, ("success", "answer", "llmFallbackUsed")) | ({"reportId": req.reportId} if added else {})
+        body = _only(out, ("success", "answer", "llmFallbackUsed", "cleaning")) | ({"reportId": req.reportId} if added else {})
         item = saved.save_answer(this.owner, "follow_up", source, _plain(req.question, 4000), _text(body))
         return {"type": "answer", "id": str(item), **({"note": NOT_IN_REPORT} if req.reportId and not added else {})}
     return _keep(this.owner, out, work)
@@ -1320,6 +1325,15 @@ def remove_member(req: Member, space: Reads):
     return _team_route(space, "team_left" if left else "member_removed", lambda: workspaces.remove(space, req.person))
 
 
+def _names(cached, content, filename: str) -> list:
+    """The columns of the table a question was about, to find them in the code of its answer."""
+    if cached is not None:
+        return list(cached.cleaned_df.columns)
+    if should_use_large_csv_path(content, filename):
+        return []
+    return list(read_table(content, filename).columns)              # in memory: the question has just read it
+
+
 @app.post("/analyze")
 def analyze(req: AnalyzeRequest, space: Changes):
     _limit("medium", space.person, req.filename)
@@ -1343,6 +1357,8 @@ def analyze(req: AnalyzeRequest, space: Changes):
         if this.dataset is not None and isinstance(out, dict):      # which data the answer was computed from
             now = this.dataset.version
             out["datasetVersion"] = {"datasetId": str(this.dataset.id), "versionId": str(now.id) if now else None, "versionNo": now.number if now else 1}
+            if out.get("success"):
+                out["cleaning"] = this.cleaning(out, names=_names(cached, content, req.filename))
         return _keep_answer(this, req.query, scrub_result(out))
     except values.NotVerified:                      # the rows that a rule leaves out
         return {"success": False, "resultType": "error", "resultData": None, "error": catalogue.NOT_VERIFIED}
@@ -1694,7 +1710,7 @@ def profile(req: ProfileRequest, space: Reads):
                                         extra=f"{req.filename}|{this.version.id if this.version else ''}")
         if out.get("success"):
             this.was_read(out)
-            out = {**out, **this.facts()}
+            out = {**out, **this.facts(), "cleaning": this.cleaning()}
     except Exception as e:
         return _server_error(e)
     _audit_pii_scan("spreadsheet", out)
@@ -1911,7 +1927,7 @@ def auto_analyze(req: AutoAnalyzeRequest, space: Changes):
         this = _Open(req, space)
         with privacy.about(space, [this]):
             out = _model_request(lambda: run_auto_analyze(content, req.filename, space, **this.with_table()), "auto_analyze")
-        return _keep_report(this, scrub_result(out))
+        return _keep_report(this, _with_cleaning(this, scrub_result(out)))
     except Exception as e:
         return _server_error(e)
 
@@ -1946,14 +1962,15 @@ def auto_analyze_followup(req: FollowUpRequest, space: Changes):
     try:
         this = _Open(req, space)
         with privacy.about(space, [this]):
-            return _keep_followup(this, req, scrub_result(_model_request(lambda: answer_followup(
+            out = scrub_result(_model_request(lambda: answer_followup(
                 content, req.filename,
                 [i.model_dump() for i in req.insights],
                 req.question,
                 [qa.model_dump() for qa in req.priorQa],
                 space,
                 **this.with_table(),
-            ))))
+            )))
+        return _keep_followup(this, req, _with_cleaning(this, out))
     except Exception as e:
         return _server_error(e)
 
@@ -1986,6 +2003,8 @@ def multi_table_query(req: MultiTableQueryRequest, space: Changes):
     try:
         with privacy.about(space, opened):
             out = scrub_result(_model_request(lambda: run_multi_table_query(tables, req.query, space)))
+        if out.get("success"):
+            out["cleaning"] = [n for this, ds in zip(opened, req.datasets) for n in this.cleaning(name=ds.filename)]
         return _keep_join(opened, [ds.alias for ds in req.datasets], req.query, out)
     except Exception as e:
         return _server_error(e)
@@ -2187,6 +2206,18 @@ def _name_answers(space: Space, items: list[dict]) -> None:
         _with_names(space, place, [i for i in items if i["type"] == kind])
 
 
+def _cleaning_since(space: Space, s: saved.Saved, then: list[dict]) -> str:
+    said = []
+    for u in s.used:
+        now = notice.of_id(space, u.dataset_id)
+        if now is None:
+            continue
+        before = next((n for n in then if n.get("name", u.name) == u.name), None)
+        if text := notice.since(before, now):
+            said.append((f"{u.name}: " if len(s.used) > 1 else "") + text)
+    return " ".join(said)
+
+
 def _opened_item(space: Space, s: saved.Saved | None) -> dict:
     """The saved answer as it was, with the datasets it came from, then and now. Nothing is computed and no model is asked."""
     if s is None:
@@ -2195,9 +2226,10 @@ def _opened_item(space: Space, s: saved.Saved | None) -> dict:
     aliases = body.pop("aliases", {})
     if s.kind == saved.JOIN:
         body["resultId"] = str(s.id) if s.has_file else None
+    since = _cleaning_since(space, s, body["cleaning"]) if isinstance(body.get("cleaning"), list) else ""       # beside the answer, which stays what it was
     d, item = s.document, _item(s)
     _name_answers(space, [item])
-    return {"success": True, "item": item, "response": body, "redosUsed": s.redos, "question": body.pop("question", s.title), "sources": [
+    return {"success": True, "item": item, "response": body, "cleaningSince": since, "redosUsed": s.redos, "question": body.pop("question", s.title), "sources": [
         {"id": str(u.dataset_id), "name": u.name, "url": local_store.SCHEME + local_store.content_id(u.file_sha256), "alias": aliases.get(str(u.dataset_id)),
          "versionNo": u.version_no, "currentVersionNo": u.current_no, "changed": u.changed} for u in s.used],
         **({"document": {"id": str(d.document_id), "name": d.name, "url": local_store.SCHEME + local_store.content_id(d.file_sha256),

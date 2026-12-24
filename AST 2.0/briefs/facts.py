@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from datetime import date, timedelta
 from typing import Callable, Optional
 
-from metrics import catalogue, periods
+from metrics import catalogue, notices, periods
 from monitoring import rules, why, words
 from storage import brief_rows, feeds, kpi_rows, metric_rows
 
@@ -58,7 +58,7 @@ def gather(space, week: date, still: Callable[[], bool] = lambda: True) -> Gathe
         raise Refused(NOTHING_WATCHED)
     tables = {f.id: f for f in feeds.list_all(space)}
     metrics = {m.id: m for m in metric_rows.list_all(space)}
-    figures, used, versions, series = [], {}, [], {}
+    figures, used, versions, series, cleaning = [], {}, [], {}, []
     for k in watched:
         metric, feed = metrics.get(k.metric_id), tables.get(k.feed_id)
         if metric is None or not _whole(feed, week) or not still():
@@ -67,6 +67,8 @@ def gather(space, week: date, still: Callable[[], bool] = lambda: True) -> Gathe
         found = catalogue.kept(space, feed, metric, periods.WEEK)
         if found is None:
             raise Refused("The data changed while the brief was made. It is made again when the new values are there.")
+        if feed.id not in used:
+            cleaning += notices.of_feed(space, feed)
         used[feed.id] = brief_rows.Source(feed.id, feed.current.dataset_id, feed.current.version_id, feed.current.complete_to)
         versions.append(metric.version_id)
         series[str(metric.id)] = (feed, metric)
@@ -87,7 +89,7 @@ def gather(space, week: date, still: Callable[[], bool] = lambda: True) -> Gathe
     end = week + timedelta(days=6)
     alerts = [{"sentence": words.sentence(a.kind, a.period_start, a.facts), "start": a.period_start.isoformat()} for a in kpi_rows.alerts(space, kpi_rows.OPEN) if a.period_start <= end]
     facts = {"week": week.isoformat(), "name": periods.name(week, periods.WEEK), "figures": figures, "alerts": alerts[:MOST_ALERTS], "moreAlerts": max(0, len(alerts) - MOST_ALERTS), "remarks": remarks,
-             "leftOut": missing(space, week), "note": why.NOTE}
+             "leftOut": missing(space, week), "note": why.NOTE, "cleaning": cleaning}
     return Gathered(facts, versions, list(used.values()))
 
 

@@ -1,5 +1,6 @@
 "use client";
 
+import CleaningNotice from "@/components/CleaningNotice";
 import { useCallback, useEffect, useState } from "react";
 import { Button, Note, Problem, Section, Waiting } from "@/components/BiParts";
 import Investigate from "@/components/Investigate";
@@ -40,6 +41,7 @@ export function MetricRows({ metrics }: { metrics: ListedMetric[] }) {
               )}
               {m.last?.problem && <p className="text-sm text-danger-soft max-w-xs">{m.last.problem}</p>}
             </div>
+            <div className="basis-full"><CleaningNotice found={m.cleaning} /></div>
           </li>
         );
       })}

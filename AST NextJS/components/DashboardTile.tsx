@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { Button, Problem, Waiting } from "@/components/BiParts";
+import CleaningNotice from "@/components/CleaningNotice";
 import { useWorkspace, WorkspaceLink } from "@/components/OpenWorkspace";
 import { SavedAnswer, savedLabel } from "@/components/SavedItem";
 import SeriesChart from "@/components/SeriesChart";
@@ -22,6 +23,7 @@ export function MetricTile({ tile }: { tile: Tile }) {
   return (
     <>
       {tile.why && <p className="text-base text-text">{tile.why}</p>}
+      {tile.why && <CleaningNotice found={tile.cleaning} />}
       {now && series && (
         <>
           <p className="font-mono text-3xl text-text">{figure(now.value, unit)}</p>
@@ -29,6 +31,7 @@ export function MetricTile({ tile }: { tile: Tile }) {
             {now.name}
             {before && change(before.value, now.value, unit) && `, ${change(before.value, now.value, unit)} against ${before.name}`}. Complete up to {dayWords(series.completeTo)}.
           </p>
+          <CleaningNotice found={tile.cleaning} />
           <SeriesChart narrow points={[...values, ...(forecast?.steps ?? []).map((s) => ({ ...s, expected: true }))]} unit={unit} title={tile.title} />
           {forecast?.why && <p className="text-sm text-muted">No forecast. {forecast.why}</p>}
           {forecast?.steps && <p className="text-sm text-muted">Dashed: a forecast, with a range that holds about 8 of 10 values. {forecast.assumes}</p>}

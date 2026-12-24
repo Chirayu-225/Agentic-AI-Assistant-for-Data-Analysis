@@ -214,8 +214,9 @@ export function generateAutoAnalyzeReport(params: {
   insights: ReportInsight[];
   charts: ReportChart[];
   followUpQa: ReportQaPair[];
+  openPoints?: string[]; // what is open in the cleaning of the data
 }) {
-  const { filename, insights, charts, followUpQa } = params;
+  const { filename, insights, charts, followUpQa, openPoints = [] } = params;
   const doc = new jsPDF({ unit: "mm", format: "a4" });
 
   // ── Header / masthead ──
@@ -236,6 +237,13 @@ export function generateAutoAnalyzeReport(params: {
   doc.text(new Date().toLocaleString(), MARGIN, 28);
 
   let y = 42;
+  for (const line of openPoints) {
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(9.5);
+    const parts: string[] = doc.splitTextToSize(sanitizeForPdf(line), CONTENT_WIDTH);
+    doc.text(parts, MARGIN, y);
+    y += parts.length * 4.5 + 4;
+  }
 
   // ── Business Insights ──
   y = drawSectionHeader(doc, "Business Insights", y);

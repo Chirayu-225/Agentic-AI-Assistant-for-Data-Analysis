@@ -52,6 +52,7 @@ function load(rel) {
   const req = (n) => {
     if (n in STUBS) return STUBS[n];
     if (n.startsWith("@/lib/")) return load(n.replace("@/", "") + ".ts");
+    if (n.startsWith("@/components/")) return load(n.replace("@/", "") + ".tsx");
     return webRequire(n);
   };
   new Function("require", "module", "exports", out)(req, mod, mod.exports);

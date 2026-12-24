@@ -8,6 +8,8 @@
  *
  * Only the names in BI reach the Python service, which checks every value again. Deleting has its own address (lib/deletion.ts).
  */
+import type { OpenPoints } from "@/lib/openPoints";
+
 interface Offered {
   what: string; // for messages: "This regular table could not be ..."
   list: ("GET" | "POST")[];
@@ -102,6 +104,7 @@ export interface Metric {
   changedAt: string;
   definition: MetricDefinition;
   sentence: string; // made by the service from the definition
+  cleaning?: OpenPoints[]; // in a list
   unit: string;
   better: string;
 }
@@ -141,6 +144,7 @@ export interface Kpi {
   target: number | null;
   rules: KpiRule[];
   last: Series | null; // null: not computed yet
+  cleaning?: OpenPoints[];
 }
 
 export interface Alert {
@@ -150,6 +154,7 @@ export interface Alert {
   feedId: string;
   start: string;
   sentence: string;
+  cleaning?: OpenPoints[]; // of the file it was found in, as it is now
   state: "open" | "seen" | "closed";
   note: string;
   at: string;
@@ -213,6 +218,7 @@ export interface Why {
   data: { code: string; text: string }[];
   splits: WhySplit[];
   note: string;
+  cleaning?: OpenPoints[];
 }
 
 /** What the specialists found for one question, as it is saved. */
@@ -221,6 +227,7 @@ export interface Investigation {
   steps: { by: string; found: string[] }[];
   calls: number;
   lines: { text: string; ai?: boolean }[];
+  cleaning?: OpenPoints[];
   why?: Why;
   outlook?: Outlook;
 }
@@ -260,6 +267,7 @@ export interface Tile {
   period?: Period;
   metric?: Metric;
   series?: Series | null;
+  cleaning?: OpenPoints[];
   forecast?: Outlook | null;
 }
 
@@ -310,6 +318,7 @@ export interface Brief extends BriefRow {
     moreAlerts: number;
     remarks: { metric: string; text: string }[];
     leftOut: { feed: string; completeTo: string | null }[];
+    cleaning?: OpenPoints[]; // when it was made
   };
 }
 

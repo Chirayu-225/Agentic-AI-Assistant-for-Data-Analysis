@@ -1,5 +1,6 @@
 "use client";
 
+import CleaningNotice from "@/components/CleaningNotice";
 import { useCallback, useEffect, useState } from "react";
 import { AlertRow } from "@/components/Alerts";
 import { ALERTS_CHANGED } from "@/components/AlertsBadge";
@@ -32,6 +33,7 @@ export function KpiCard({ kpi, onChange, onStop }: { kpi: Kpi; onChange?: () => 
         <SmallLine values={values.map((v) => v.value)} target={kpi.target} />
       </div>
       {kpi.last?.problem && <p className="text-sm text-danger-soft">{kpi.last.problem}</p>}
+      <CleaningNotice found={kpi.cleaning} />
       {!kpi.last && <p className="text-sm text-muted">Not computed yet.</p>}
       {kpi.last && !kpi.last.problem && !now && <p className="text-sm text-muted">No {kpi.period} is finished in this data yet.</p>}
       {now && (

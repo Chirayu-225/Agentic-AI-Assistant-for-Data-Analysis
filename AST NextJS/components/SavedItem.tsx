@@ -1,5 +1,6 @@
 "use client";
 
+import CleaningNotice from "@/components/CleaningNotice";
 import { useWorkspace, WorkspaceLink } from "@/components/OpenWorkspace";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
@@ -92,7 +93,8 @@ export function SavedAnswer({
   onAnalyze: (file: UploadedFile) => void;
   onAddToJoin: (file: UploadedFile) => void;
 }) {
-  const { item, response, sources = [], redosUsed } = data;
+  const { item, sources = [], redosUsed } = data;
+  const response = data.response && { ...data.response, cleaningSince: data.cleaningSince };
   if (!item || !response) return null;
   if (item.kind === "auto_analyze") {
     const report = response as unknown as AutoAnalyzeResponse & { followUps?: FollowUpQaPair[] };
@@ -133,6 +135,7 @@ export function SavedAnswer({
       <div className="border border-border rounded-lg p-6 bg-panel">
         <FallbackNotice used={answer.llmFallbackUsed} />
         <MiniMarkdown text={answer.answer ?? ""} className="text-text text-base leading-relaxed" />
+        <CleaningNotice found={answer.cleaning} since={answer.cleaningSince} />
         {answer.reportId && (
           <WorkspaceLink href={`/history/result/${answer.reportId}`} className="inline-block mt-4 font-mono text-sm text-accent hover:underline">
             Open the Auto-Analyze report it was asked about

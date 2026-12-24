@@ -8,6 +8,7 @@ import json
 from fastapi.encoders import jsonable_encoder
 
 from audit import audit_log
+from data_cleaning import notice
 from security.secret_text import without_secrets
 from storage import cache_layer, datasets, versions, working_table
 
@@ -39,6 +40,13 @@ class Open:
         if self.owner.may_change and self.dataset is not None and self.dataset.version is None and isinstance(out, dict) and out.get("success") and out.get("totalRows") is not None:
             versions.record_original(self.owner, self.dataset.id, out["totalRows"], out["totalColumns"])
 
+    def cleaning(self, answer: dict | None = None, name: str = "", names=()) -> list[dict]:
+        """What is still open in the cleaning of this table, for something computed from it: nothing, or one notice. Looked up now."""
+        if self.dataset is None:
+            return []
+        said = notice.of(self.owner, self.dataset).about(notice.used_columns(answer, names) if answer is not None else None)
+        return [{**({"name": name} if name else {}), **said}] if said else []
+
     def facts(self) -> dict:
         """What the page shows when a dataset was cleaned before: which version this is, what made it and when."""
         if self.version is None:
@@ -59,7 +67,7 @@ def replace_damaged(this: Open, content: bytes, keep) -> None:
 
 # ── what is kept of an answer ────────────────────────────────────────────────
 # Only what the page shows, named here field by field, so a field added to an answer later is not saved by accident.
-_REPORT_FIELDS = ("success", "filename", "droppedUnverified", "chartsError", "timedOut", "llmFallbackUsed")
+_REPORT_FIELDS = ("success", "filename", "droppedUnverified", "chartsError", "timedOut", "llmFallbackUsed", "cleaning")
 _FINDING_FIELDS = ("finding", "action", "question", "code", "evidence", "verified")
 _CHART_FIELDS = ("title", "why", "resultType", "resultData", "code", "failed", "spec", "limitReached")
 

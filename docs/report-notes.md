@@ -306,3 +306,10 @@ A test makes every allowed calculation on twelve made-up tables and shows that n
 
 **What it does.** Next.js, the web framework, was updated to 15.5.31.
 **How it was tested.** The type check, the build and the test suite.
+
+## Open points beside every figure
+
+**What it does.** When cleaning found something that a person has to decide, every figure made from that data says so. The line is amber when the point is on a column that was used.
+**How it works.** The rules leave names of columns and counts, no values, for each version of a file. The line is looked up when the figure is shown, so it is never older than the page. A saved answer keeps what was said then and adds what became of it.
+**How it was tested.** One file goes through every page that shows a figure. A second test reads the source code and fails when a new page opens a table without asking.
+**Limits.** For an answer that ran code, the columns are found by their names in the code. If none is found, every point counts.

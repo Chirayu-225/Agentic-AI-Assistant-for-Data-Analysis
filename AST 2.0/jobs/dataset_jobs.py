@@ -83,6 +83,7 @@ def report(job: Job, lease: Lease) -> bool:
         if not out.get("success"):
             _say(job, out)
             return False
+        out["cleaning"] = this.cleaning()
         import psycopg
         report_id = uuid.uuid4()
         try:

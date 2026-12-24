@@ -20,7 +20,7 @@ from jobs import brief_job, investigation_job
 from jobs import dataset as dataset_work
 from jobs import privacy
 from llm.resilience import UserFacingError
-from metrics import catalogue, definition, periods, remembered, source, values
+from metrics import catalogue, definition, notices, periods, remembered, source, values
 from monitoring import arrivals, rules, sheet, why, words
 from auth import workspaces
 from storage import brief_rows, checks, dashboards, datasets, feeds, job_queue, kpi_rows, memory_rows, metric_rows, policy, saved, schedules
@@ -254,6 +254,21 @@ DECIDED = {"none": NO_SUCH_BRIEF, "not allowed": NO_SUCH_BRIEF,
 NO_VALUES = "It is not computed yet for the current data."
 
 
+def _watched(space) -> dict:
+    """The metric of each watched figure."""
+    metrics = {m.id: m for m in metric_rows.list_all(space)}
+    return {k.id: metrics.get(k.metric_id) for k in kpi_rows.list_all(space)}
+
+
+def _open_points(space, a: kpi_rows.Alert, watched: dict) -> list[dict]:
+    """What is open now in the file that an alert was found in. A file that was held raised none about a figure."""
+    metric = watched.get(a.kpi_id)
+    if metric is None:
+        return []
+    found = notices.of_dataset(space, a.dataset_id, a.facts.get("feed", ""), metric.definition)
+    return [{**n, "text": "This may be the data. " + n["text"]} if n["strong"] else n for n in found]
+
+
 def _tile(space, t: dashboards.Tile, tables: dict, all_metrics: dict) -> dict:
     """A figure of the current data, or a picture of the day it was asked. What cannot be shown says why, and never shows an older figure."""
     base = {"id": str(t.id), "what": t.what, "itemId": str(t.item_id)}
@@ -264,7 +279,7 @@ def _tile(space, t: dashboards.Tile, tables: dict, all_metrics: dict) -> dict:
     feed = m and tables.get(m.feed_id)
     if not feed:
         return {**base, "title": "", "why": "This metric is not available any more."}
-    base |= {"title": m.name, "period": t.period, "metric": _metric(m), "forecast": None, "series": None}
+    base |= {"title": m.name, "period": t.period, "metric": _metric(m), "forecast": None, "series": None, "cleaning": notices.of_feed(space, feed, m.definition)}
     if feed.current is None:
         return {**base, "why": f"The regular table {feed.name} is waiting for a file."}
     found = catalogue.kept(space, feed, m, t.period)
@@ -286,17 +301,17 @@ def _checked_rules(wanted: list[RuleSettings]) -> list:
     return [(r.kind, rules.read(r.kind, r.settings), r.enabled) for r in wanted]
 
 
-def _kpi(k: kpi_rows.Kpi, m: metric_rows.Metric, feed: feeds.Feed, s: Optional[catalogue.Series]) -> dict:
+def _kpi(k: kpi_rows.Kpi, m: metric_rows.Metric, feed: feeds.Feed, s: Optional[catalogue.Series], cleaning: list) -> dict:
     """`why`: what a rule cannot say now, in words, so that silence is never taken for "all is well"."""
     values_now = {v.start: v.value for v in s.values} if s else {}
     last = s.values[-1].start if s and s.values else None
     shown = [{"kind": r.kind, "settings": r.settings, "enabled": r.enabled, "why": rules.judge(r.kind, r.settings, k.period, values_now, last).why_not if last and r.enabled else ""} for r in k.rules]
     short = s and _series(catalogue.Series(s.values[-SHOWN:], s.complete_to, s.without_date, s.open_rows, s.problem), k.period)
-    return {"id": str(k.id), "metric": {**_metric(m), "feed": feed.name}, "period": k.period, "target": k.target, "rules": shown, "last": short}
+    return {"id": str(k.id), "metric": {**_metric(m), "feed": feed.name}, "period": k.period, "target": k.target, "rules": shown, "last": short, "cleaning": cleaning}
 
 
-def _alert(a: kpi_rows.Alert, names: dict) -> dict:
-    return {"id": str(a.id), "kind": a.kind, "kpiId": str(a.kpi_id) if a.kpi_id else None, "feedId": str(a.feed_id), "start": a.period_start.isoformat(), "sentence": words.sentence(a.kind, a.period_start, a.facts),
+def _alert(a: kpi_rows.Alert, names: dict, cleaning: list) -> dict:
+    return {"cleaning": cleaning, "id": str(a.id), "kind": a.kind, "kpiId": str(a.kpi_id) if a.kpi_id else None, "feedId": str(a.feed_id), "start": a.period_start.isoformat(), "sentence": words.sentence(a.kind, a.period_start, a.facts),
             "state": a.state, "note": a.note, "at": a.created_at.isoformat(timespec="seconds"), "handledAt": a.handled_at.isoformat(timespec="seconds") if a.handled_at else None,
             "handledBy": names.get(str(a.handled_by), workspaces.FORMER) if a.handled_at and names else None}
 
@@ -443,7 +458,8 @@ def add(app, tools: SimpleNamespace) -> None:
     def list_metrics(space: Reads):
         def work():
             tables = {f.id: f for f in feeds.list_all(space)}
-            return {"success": True, "metrics": [{**_metric(m), "feed": tables[m.feed_id].name, "last": _last(catalogue.kept(space, tables[m.feed_id], m, periods.WEEK), periods.WEEK)}
+            return {"success": True, "metrics": [{**_metric(m), "feed": tables[m.feed_id].name, "last": _last(catalogue.kept(space, tables[m.feed_id], m, periods.WEEK), periods.WEEK),
+                                                  "cleaning": notices.of_feed(space, tables[m.feed_id], m.definition)}
                                                  for m in metric_rows.list_all(space) if m.feed_id in tables]}
         return answer(work)
 
@@ -456,7 +472,7 @@ def add(app, tools: SimpleNamespace) -> None:
             if found is None:
                 return NO_SUCH_FEED
             said, values_now = catalogue.preview(space, found, req.definition, req.period)
-            return {"success": True, "sentence": said, "last": _last(values_now, req.period)}
+            return {"success": True, "sentence": said, "last": _last(values_now, req.period), "cleaning": notices.of_feed(space, found, req.definition if isinstance(req.definition.get("date"), str) else None)}
         return answer(work)
 
     def with_ai(space, feed_id: str, work) -> dict:
@@ -508,7 +524,7 @@ def add(app, tools: SimpleNamespace) -> None:
             if not found:
                 return NO_SUCH_METRIC
             shown = catalogue.series(space, found, m, period)
-            return {"success": True, "metric": {**_metric(m), "feed": found.name}, "series": _series(shown, period),
+            return {"success": True, "metric": {**_metric(m), "feed": found.name}, "series": _series(shown, period), "cleaning": notices.of_feed(space, found, m.definition),
                     "versions": [{"version": n, "sentence": definition.sentence(definition.read(d)), "at": at.isoformat(timespec="seconds")} for n, d, at in metric_rows.versions_of(space, m.id)]}
         return answer(work)
 
@@ -602,7 +618,7 @@ def add(app, tools: SimpleNamespace) -> None:
         k = kpi_rows.get(space, kpi_id)
         m = k and metric_rows.get(space, k.metric_id)
         found = m and feeds.get(space, m.feed_id)
-        return _kpi(k, m, found, catalogue.kept(space, found, m, k.period)) if found else None
+        return _kpi(k, m, found, catalogue.kept(space, found, m, k.period), notices.of_feed(space, found, m.definition)) if found else None
 
     @app.get("/kpis")
     def list_kpis(space: Reads):
@@ -610,7 +626,8 @@ def add(app, tools: SimpleNamespace) -> None:
             tables, metrics = {f.id: f for f in feeds.list_all(space)}, {m.id: m for m in metric_rows.list_all(space)}
             found = [k for k in kpi_rows.list_all(space) if k.metric_id in metrics and k.feed_id in tables]
             return {"success": True, "checking": bool(checks.running(space)),
-                    "kpis": [_kpi(k, metrics[k.metric_id], tables[k.feed_id], catalogue.kept(space, tables[k.feed_id], metrics[k.metric_id], k.period)) for k in found]}
+                    "kpis": [_kpi(k, metrics[k.metric_id], tables[k.feed_id], catalogue.kept(space, tables[k.feed_id], metrics[k.metric_id], k.period),
+                                  notices.of_feed(space, tables[k.feed_id], metrics[k.metric_id].definition)) for k in found]}
         return answer(work)
 
     @app.post("/kpis")
@@ -651,6 +668,9 @@ def add(app, tools: SimpleNamespace) -> None:
             return goes_with.kpi(space, kpi_id) is not None and kpi_rows.erase(space, feeds.as_id(kpi_id))
         return deleted(space, "kpi_deleted", NO_SUCH_KPI, work)
 
+    def alert_now(space, a: kpi_rows.Alert) -> dict:
+        return _alert(a, workspaces.names(space) if space.team else {}, _open_points(space, a, _watched(space)))
+
     @app.get("/alerts")
     def list_alerts(space: Reads, state: Literal["open", "seen", "closed", "all", "count"] = "open"):
         """"count": only how many are open, for the header."""
@@ -658,15 +678,15 @@ def add(app, tools: SimpleNamespace) -> None:
             out = {"success": True, "open": kpi_rows.count_open(space)}
             if state == "count":
                 return out
-            names = workspaces.names(space) if space.team else {}
-            return {**out, "alerts": [_alert(a, names) for a in kpi_rows.alerts(space, None if state == "all" else state)]}
+            names, watched = workspaces.names(space) if space.team else {}, _watched(space)
+            return {**out, "alerts": [_alert(a, names, _open_points(space, a, watched)) for a in kpi_rows.alerts(space, None if state == "all" else state)]}
         return answer(work)
 
     @app.get("/alerts/{alert_id}")
     def one_alert(alert_id: str, space: Reads):
         def work():
             found = kpi_rows.alert(space, alert_id)
-            return {"success": True, "alert": _alert(found, workspaces.names(space) if space.team else {})} if found else NO_SUCH_ALERT
+            return {"success": True, "alert": alert_now(space, found)} if found else NO_SUCH_ALERT
         return answer(work)
 
     @app.patch("/alerts/{alert_id}")
@@ -676,7 +696,7 @@ def add(app, tools: SimpleNamespace) -> None:
             if found is None or not kpi_rows.handle(space, found.id, req.state, req.note):
                 return NO_SUCH_ALERT
             audit_log.record("alert_handled", kind=req.state)
-            return {"success": True, "alert": _alert(kpi_rows.alert(space, found.id), workspaces.names(space) if space.team else {})}
+            return {"success": True, "alert": alert_now(space, kpi_rows.alert(space, found.id))}
         return answer(work)
 
     # ── work that comes back by itself ───────────────────────────────────────

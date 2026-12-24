@@ -1,5 +1,6 @@
 "use client";
 
+import CleaningNotice from "@/components/CleaningNotice";
 import FallbackNotice from "@/components/FallbackNotice";
 import type { UploadedFile } from "@/components/FileUpload";
 import JoinCheck from "@/components/JoinCheck";
@@ -95,6 +96,7 @@ export default function JoinResult({
         {result.joinCheck?.showing ?? `${(result.rowCount ?? 0).toLocaleString()} ROW(S)`}
       </p>
       <TableResult data={result.resultData} />
+      <CleaningNotice found={result.cleaning} since={result.cleaningSince} />
       <JoinResultActions resultId={result.resultId} onAnalyze={onAnalyze} onAddToJoin={onAddToJoin} />
       <JoinCheck check={result.joinCheck} />
       <ShowWork code={result.code} language="sql" method="generated_sql" />
