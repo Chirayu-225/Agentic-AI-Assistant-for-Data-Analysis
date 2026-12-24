@@ -189,6 +189,19 @@ Use the address A signs in with.
 | As A: leave the limit empty and save, then *Pause* B. As B: do anything | B is told that the account is paused, and cannot sign in again |
 | As A: *Resume* B. As B: sign in | Everything of B is still there |
 
+## Look at the cleaning
+
+Use a file with a column of dates such as 03/04/2026, one text among the amounts, and a city written in two ways.
+
+| Do | Expect |
+|---|---|
+| Open the file and press **Look at the cleaning** | "The cleaning rules are new", with what changes. No choice is ticked |
+| Choose a reading for the dates | Examples from your file, before and after |
+| Press **Use the new cleaning with 1 choices** | The card is gone, the others wait, and answers use the dates |
+| Untick one automatic step and press **Apply** | The column is as in the file again |
+| Open the versions and use version 1 | The table from before is back. The later version is still listed |
+| In a team, open the file as another editor | The same cards, locked, with the name of who decides |
+
 ## Delete
 
 | Do | Expect |

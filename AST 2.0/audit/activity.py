@@ -65,6 +65,8 @@ SENTENCES = {
     "rate_limited": lambda b: f"Too many requests. Asked to wait {_n(b.get('retry_after'), 'second')}",
     "join_result_export": lambda b: "A join result could not be downloaded" if b.get("kind") == "refused" else "Saved a join result as a dataset" if b.get("kind") == "dataset" else "Downloaded a join result",
     "dataset_renamed": lambda b: "Renamed a dataset",
+    "cleaning_went_back": lambda b: f"Went back to version {b.get('version') or 1} of a dataset",
+    "cleaning_decided": lambda b: f"Decided about the cleaning of a dataset: {_n(b.get('decisions'), 'choice')}",
     "dataset_opened": lambda b: f"Opened a dataset, version {b.get('version') or 1}",
     "document_opened": lambda b: "Opened a document",
     "dataset_deleted": lambda b: "Deleted a dataset",

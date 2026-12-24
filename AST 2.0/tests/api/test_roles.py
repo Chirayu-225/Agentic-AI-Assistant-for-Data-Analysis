@@ -30,10 +30,10 @@ DOC, DATA, ITEM, RESULT = "/documents/{document_id}", "/datasets/{dataset_id}", 
 FEED, METRIC, KPI, ALERT, SCHEDULE, BOARD, BRIEF = "/feeds/{feed_id}", "/metrics/{metric_id}", "/kpis/{kpi_id}", "/alerts/{alert_id}", "/schedules/{schedule_id}", "/dashboards/{dashboard_id}", "/briefs/{brief_id}"
 ENTRY = "/memory/{entry_id}"
 READS = {("POST", p) for p in ("/profile", "/pii/scan", "/clean", "/data-checks", "/clean/audit", "/jobs/status", "/jobs/latest", "/rag/index/status", "/privacy/preview", DATA + "/open", DOC + "/open")} \
-    | {("GET", p) for p in ("/workspace", "/privacy", "/outside-tokens", "/datasets", "/documents", "/history", "/results", "/feeds", "/metrics", "/kpis", "/alerts", "/schedules", "/dashboards", "/briefs", "/memory", DATA, DOC, ITEM, RESULT, FEED, FEED + "/columns", METRIC, METRIC + "/why", METRIC + "/forecast", KPI, ALERT, SCHEDULE, BOARD, BRIEF)}
+    | {("GET", p) for p in ("/workspace", "/privacy", "/outside-tokens", "/datasets", "/documents", "/history", "/results", "/feeds", "/metrics", "/kpis", "/alerts", "/schedules", "/dashboards", "/briefs", "/memory", DATA, DATA + "/cleaning", DOC, ITEM, RESULT, FEED, FEED + "/columns", METRIC, METRIC + "/why", METRIC + "/forecast", KPI, ALERT, SCHEDULE, BOARD, BRIEF)}
 DOWNLOADS = {("POST", "/clean/audit/csv"), ("POST", "/multi-table/result")}
 CHANGES = {("POST", p) for p in ("/upload", "/connect/google-drive", "/connect/mysql", "/connect/postgres", "/analyze", "/auto-analyze", "/auto-analyze/start", "/auto-analyze/chart",
-                                 "/auto-analyze/follow-up", "/clean/agent", "/clean/agent/start", "/clean/fill", "/clean/scale", "/clean/duplicates", "/jobs/cancel", "/rag/index",
+                                 "/auto-analyze/follow-up", "/clean/agent", "/clean/agent/start", "/clean/fill", "/clean/scale", "/clean/duplicates", DATA + "/cleaning", DATA + "/cleaning/back", "/jobs/cancel", "/rag/index",
                                  "/rag/index/start", "/rag/index/cancel", "/rag/query", "/rag/insights", "/multi-table/query", "/privacy/column", "/privacy/allow",
                                  "/feeds", "/feeds/offer", FEED + "/files", FEED + "/leave-out", FEED + "/daily", "/metrics", "/metrics/preview", "/metrics/from-words", "/metrics/suggestions", "/metrics/from-answer", "/kpis", "/dashboards", BOARD + "/pin", BOARD + "/unpin", "/briefs", "/briefs/schedule", BRIEF + "/decide", BRIEF + "/again", BRIEF + "/write", METRIC + "/explain", "/memory", "/memory/preview", "/metrics/investigate")} \
     | {("PATCH", DATA), ("PATCH", FEED), ("PATCH", METRIC), ("PATCH", KPI), ("PATCH", ALERT), ("PATCH", BOARD), ("PATCH", BRIEF), ("PATCH", ENTRY)} | {(m, p + d) for p in (DATA, DOC, ITEM, RESULT, FEED, METRIC, KPI, BOARD, BRIEF, ENTRY) for m, d in (("GET", "/deletion"), ("DELETE", ""))}
@@ -42,7 +42,7 @@ PERSON = {("GET", "/workspaces"), ("POST", "/workspaces"), ("POST", "/invitation
           ("GET", "/admin/service"), ("GET", "/admin/people"), ("GET", "/admin/jobs"), ("POST", "/admin/limit"), ("POST", "/admin/pause")}
 NO_USER = {("GET", "/health"), ("POST", "/auth/sign-in")}
 OUTSIDE = {("POST", "/outside/" + p) for p in ("list-data", "describe-dataset", "calculate", "search-document", "list-answers", "get-answer")}          # by access token: tests/api/test_outside_reading.py
-TEAM_TABLES = ("datasets", "dataset_versions", "documents", "history", "results", "result_sources", "jobs", "job_results", "workspace_members", "workspaces", "feeds", "feed_files", "metrics", "metric_versions", "metric_runs", "metric_values", "kpis", "alert_rules", "alerts", "schedules", "dashboards", "dashboard_tiles", "briefs", "brief_sources", "brief_writers", "memory_entries", "cleaning_states", "cleaning_lists")
+TEAM_TABLES = ("datasets", "dataset_versions", "documents", "history", "results", "result_sources", "jobs", "job_results", "workspace_members", "workspaces", "feeds", "feed_files", "metrics", "metric_versions", "metric_runs", "metric_values", "kpis", "alert_rules", "alerts", "schedules", "dashboards", "dashboard_tiles", "briefs", "brief_sources", "brief_writers", "memory_entries", "cleaning_states", "cleaning_lists", "cleaning_proposals", "cleaning_decisions")
 
 
 def check(label, cond, detail=""):
@@ -89,6 +89,7 @@ class Things:
         joined = send(who, "POST", "/multi-table/query", self.join()).json()
         self.joined, self.result = joined["resultId"], joined["saved"]["id"]
         self.dataset = next(d["id"] for d in send(who, "GET", "/datasets").json()["datasets"] if d["name"] == prefix + "orders.csv")
+        send(who, "GET", f"/datasets/{self.dataset}/cleaning")          # looked at once: what was shown is on record, and looking again adds nothing
         self.feed = send(who, "POST", "/feeds", self.regular(prefix + "Zanzibar sales")).json()["feed"]["id"]
         self.metric = send(who, "POST", "/metrics", self.measured(prefix + "Zanzibar rows")).json()["metric"]["id"]
         self.kpi = send(who, "POST", "/kpis", {"metricId": self.metric, **self.watched()}).json()["kpi"]["id"]
@@ -126,7 +127,7 @@ class Things:
                    "/rag/index": self.file(self.contract, "contract.txt"), "/rag/index/start": self.file(self.contract, "contract.txt"),
                    "/rag/index/status": {"jobId": self.doc}, "/rag/index/cancel": {"jobId": self.doc}, "/jobs/status": {"jobId": self.long}, "/jobs/cancel": {"jobId": self.long},
                    "/rag/query": {"docId": self.doc, "filename": "contract.txt", "query": "the notice period?"}, "/rag/insights": {"docId": self.doc, "filename": "contract.txt"},
-                   "/connect/google-drive": {"link": "x"}, "/connect/mysql": {}, "/connect/postgres": {}, DATA: {"name": "renamed.csv"}, "/feeds": self.regular(str(uuid.uuid4())), FEED: {"name": self.prefix + "Zanzibar sales"},
+                   "/connect/google-drive": {"link": "x"}, "/connect/mysql": {}, "/connect/postgres": {}, DATA: {"name": "renamed.csv"}, DATA + "/cleaning": {"answers": [], "agree": True}, DATA + "/cleaning/back": {"version": 1, "instead": 1}, "/feeds": self.regular(str(uuid.uuid4())), FEED: {"name": self.prefix + "Zanzibar sales"},
                    FEED + "/files": {"datasetId": self.dataset, "completeTo": "2026-11-21"}, FEED + "/leave-out": {"datasetId": self.dataset}, FEED + "/daily": {"link": "x"}, "/metrics": self.measured(str(uuid.uuid4())), "/metrics/preview": self.measured("x"), "/metrics/from-words": {"feedId": self.feed, "text": "number of orders"}, "/metrics/suggestions": {"feedId": self.feed}, "/kpis": {"metricId": self.metric, "period": "month"}, KPI: self.watched(), ALERT: {"state": "seen", "note": "n"}, "/metrics/investigate": {"question": f"Why did {self.prefix}Zanzibar rows change?"}, "/memory": {"kind": "note", "text": str(uuid.uuid4())}, "/memory/preview": {"kind": "note", "text": "x y"}, ENTRY: {"enabled": True}, BRIEF: {"seen": "0" * 64, "lines": ["x"]}, BRIEF + "/decide": {"seen": "0" * 64, "approve": True}, "/metrics/from-answer": {"answerId": self.answer}, "/dashboards": {"name": str(uuid.uuid4())}, BOARD: {"name": self.prefix + "Zanzibar page"}, BOARD + "/pin": {"what": "answer", "id": self.answer}, BOARD + "/unpin": {"tileId": self.tile},
                    METRIC: {**self.measured(self.prefix + "Zanzibar rows"), "version": 1}}
         return special.get(path, self.file())

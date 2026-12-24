@@ -33,6 +33,7 @@ from storage import checks, database, in_use, local_store
 
 ORIGINAL = "upload"
 ENDING = ".parquet"
+ANY = object()
 WORDS = {ORIGINAL: "Original file", "agent": "Data Quality Agent", "fill": "Blanks filled", "scale": "Values divided by 1000",
          "duplicates": "Repeated rows removed", "cleaning": "Cleaned"}
 
@@ -225,17 +226,20 @@ def _make_current(conn, owner, dataset_id, version_id) -> None:
 
 
 def add(owner, dataset_id, df: pd.DataFrame, kind: str, from_original: bool = False, also: Callable = lambda conn: None,
-        record: Callable = lambda conn, version_id: None) -> uuid.UUID:
+        record: Callable = lambda conn, version_id: None, instead_of: object = ANY) -> uuid.UUID:
     """Saves `df` as a new version, makes it the current one and returns its id. It comes from the version before it, or from the original
     when the step started there. The same step with the same result again goes back to the version it made.
     `also(conn)` runs in the same transaction, after that: when it raises, there is no new version. So does `record(conn, version id)`, for
-    what belongs to the version."""
+    what belongs to the version. `instead_of`: the id of the version this was made to replace, None for the original file. Refused when it is not the
+    current one any more."""
     in_use.refuse_if_stopped(owner)
     version_id = uuid.uuid4()
     sha, path = store_table(folder(owner), version_id, df), f"{owner.folder}/versions/{version_id}{ENDING}"
     try:
         with database.transaction(owner) as conn:
             first, now = _first_and_current(conn, owner, dataset_id)
+            if instead_of is not ANY and now != (first if instead_of is None else instead_of):
+                raise Refused("The cleaning of this data was changed meanwhile.")
             parent = first if from_original else now
             known = conn.execute("SELECT id FROM dataset_versions WHERE dataset_id = %s AND workspace_id = %s AND content_sha256 = %s AND kind = %s "
                                  "AND (parent_version_id = %s OR id = %s)", (dataset_id, str(owner), sha, kind, parent, now)).fetchone()
@@ -255,6 +259,20 @@ def add(owner, dataset_id, df: pd.DataFrame, kind: str, from_original: bool = Fa
         raise
     return known[0] if known else version_id
     # after any other error it is not certain whether the record was made: the file stays, and the next start decides
+
+
+def use(owner, dataset_id, version_id, instead_of, also: Callable = lambda conn: None) -> None:
+    """A version that is there becomes the current one, and `also(conn)` runs with it. Refused when `instead_of` is not the current one any more, Gone for another dataset's."""
+    in_use.refuse_if_stopped(owner)
+    with database.transaction(owner) as conn:
+        _, now = _first_and_current(conn, owner, dataset_id)
+        if now != instead_of:
+            raise Refused("The cleaning of this data was changed meanwhile.")
+        if conn.execute("SELECT 1 FROM dataset_versions WHERE id = %s AND dataset_id = %s AND workspace_id = %s", (version_id, dataset_id, str(owner))).fetchone() is None:
+            raise Gone("That version is not there.")
+        _make_current(conn, owner, dataset_id, version_id)
+        checks.soon(conn, owner, dataset_id=dataset_id)
+        also(conn)
 
 
 def _repair(owner, known: uuid.UUID, same: uuid.UUID, sha: str) -> None:

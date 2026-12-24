@@ -29,6 +29,8 @@ from data_cleaning.findings import FOUND, Finding
 UNREAD_SHARE = 0.05             # with more texts that cannot be read than this, the conversion is a question
 MOST = 0.5                      # with fewer numbers or dates than this, the column is text and nothing is asked
 KEEP = "keep"
+MOST_WORDS = 20                 # with a question of their own in one column
+OFF, ON = "off", "on"          # for an automatic step
 MISSING = {"n/a", "na", "null", "none", "nan", "nat", "#n/a", "#null!", "#value!", "#ref!", "#div/0!", "#name?", "#num!"}
 DASHES = {"-", "--", "\u2013", "\u2014"}
 STAND_INS = {"-999", "-9999", "999", "9999", "999999", "9999999"}      # often written for "missing", and sometimes real
@@ -71,19 +73,25 @@ class Plan(NamedTuple):
         return [*self.findings, *(Finding(q.rule, FOUND, q.column, q.count, q.words, True, q.rows) for q in self.questions)]
 
 
-class _Sheet:
-    """What is known of the whole file while the columns are looked at."""
+class Look:
+    """What is known of the whole file before any question is asked. It does not depend on answers, so many plans can use it."""
 
-    def __init__(self, table, answers: dict):
-        self.table, self.answers = table, answers
-        self.names = names_of(table)
+    def __init__(self, table):
+        self.table, self.names = table, names_of(table)
         self.counts = [clean_apply.counted(c) for c in table.cells]
-        self.ops, self.questions, self.findings, self.answered = [], [], [], []
         years = {int(y) for counts in self.counts for t in list(counts)[:5000] if _as_date(t) for y in _FOUR.findall(t)}
         self.years = tuple(sorted(years))
         self.cells = [{t: number_text.read_cell(t) for t in counts} for counts in self.counts]
         comma = [_decimal_comma(cells) for cells in self.cells]
         self.comma = [table.layout.params["delimiter"] == ";" or any(comma[:j] + comma[j + 1:]) for j in range(len(comma))]
+
+
+class _Sheet:
+    """One plan in the making."""
+
+    def __init__(self, look: Look, answers: dict):
+        self.table, self.names, self.counts, self.cells, self.years, self.comma, self.answers = look.table, look.names, look.counts, look.cells, look.years, look.comma, answers
+        self.ops, self.questions, self.findings, self.answered = [], [], [], []
 
     def ask(self, q: Question) -> str:
         """The key of the answer, or "" while it waits."""
@@ -117,8 +125,14 @@ def names_of(table) -> list:
     return out
 
 
-def plan(table, answers: dict | None = None) -> Plan:
-    s = _Sheet(table, answers or {})
+def step_of(op: Op) -> str:
+    """Names an automatic step, so that it can be switched off and stays off when its parameters change a little."""
+    return f"step:{op.name}:{hashlib.sha256(repr(op.columns).encode()).hexdigest()[:16]}"
+
+
+def plan(table, answers: dict | None = None, look: Look | None = None, column: str | None = None) -> Plan:
+    """`look`: the one of this table, when it is there already. `column`: only what is about this column."""
+    s = _Sheet(look or Look(table), answers or {})
     s.ops += [table.layout, Op("name_columns", (), {"names": s.names})]
     done = []
 
@@ -129,12 +143,14 @@ def plan(table, answers: dict | None = None) -> Plan:
             del s.ops[before[0]:], s.questions[before[1]:], s.answered[before[2]:]
             done.extend(x._replace(column=s.names[args[0]] if args else "") for x in out if x.result == findings.FAILED)
         return out
-    rule("structure", _structure)
-    for j in range(len(s.names)):
+    if column is None:
+        rule("structure", _structure)
+    for j in range(len(s.names)) if column is None else [s.names.index(column)]:
         rule("spaces", _spaces, j)
         rule("types", _types, j)
-    rule("exact_copies", _copies)
-    return Plan(s.ops, s.questions, [*s.findings, *{(f.rule, f.column): f for f in done}.values()], s.answered)
+    if column is None:
+        rule("exact_copies", _copies)
+    return Plan([o for o in s.ops if s.answers.get(step_of(o)) != OFF or o.name in ("use_layout", "name_columns")], s.questions, [*s.findings, *{(f.rule, f.column): f for f in done}.values()], s.answered)
 
 
 # ── the file ─────────────────────────────────────────────────────────────────
@@ -409,8 +425,8 @@ def _yes_no(s: _Sheet, name: str, rest: Counter) -> bool:
         return False
     q = Question("yes_no", name, f"`{name}` says yes and no in {len(seen)} ways.", (Choice("read", "Read them as yes and no"),), sum(rest.values()), s.rows(name, set(rest)))
     answer = s.ask(q)
-    if answer != "read":
-        return not answer                               # while it waits, there is no second question about the same words
+    if answer != "read":                                # waiting or kept: there is no second question about the same words
+        return True
     s.ops.append(Op("parse_bool", (name,), {"yes": [t for t in rest if _WORDS[t.lower()]], "no": [t for t in rest if not _WORDS[t.lower()]]}))
     return True
 
@@ -437,11 +453,18 @@ def _text(s: _Sheet, name: str, rest: Counter, tokens: list) -> None:
             words = words[:-1]
         groups[words.casefold() if t.isascii() else words][t] += n
     if len(groups) <= 1000 and len(groups) <= max(10, 0.5 * sum(rest.values())):
-        joined = {t: max(sorted(seen), key=lambda x: (seen[x], x)) for seen in groups.values() if len(seen) > 1 for t in seen}
-        joined = {t: best for t, best in joined.items() if t != best}
-        if joined:
-            n = sum(rest[t] for t in joined if t in rest)
-            q = Question("spelling", name, f"{len(joined):,} value{'s' if len(joined) > 1 else ''} of `{name}` differ{'' if len(joined) > 1 else 's'} from another one only in capital letters, spaces or a full stop.",
+        pairs = []                                      # one question for each word, so that each has its own tick
+        for seen in groups.values():
+            if len(seen) > 1:
+                best = max(sorted(seen), key=lambda x: (seen[x], x))
+                pairs.append(({t: best for t in seen if t != best}, sum(n for t, n in seen.items() if t != best)))
+        pairs.sort(key=lambda p: (-p[1], sorted(p[0])))
+        if len(pairs) > MOST_WORDS:
+            more = pairs[MOST_WORDS:]
+            pairs = [*pairs[:MOST_WORDS], ({t: b for p, _ in more for t, b in p.items()}, sum(n for _, n in more))]
+        for joined, n in pairs:
+            words = len(joined)
+            q = Question("spelling", name, f"{words:,} value{'s' if words > 1 else ''} of `{name}` differ{'' if words > 1 else 's'} from another one only in capital letters, spaces or a full stop.",
                          (Choice("join", "Write them the same way"),), n, s.rows(name, set(joined)), tuple(sorted(joined.items())))
             if s.ask(q) == "join":
                 forms = {**{t: joined.get(best, best) for t, best in forms.items()}, **joined}

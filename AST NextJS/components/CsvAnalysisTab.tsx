@@ -1,6 +1,7 @@
 "use client";
 
 import CleaningNotice from "@/components/CleaningNotice";
+import CleaningReview from "@/components/CleaningReview";
 import { useEffect, useState } from "react";
 import { UploadedFile } from "@/components/FileUpload";
 import QueryPanel from "@/components/QueryPanel";
@@ -76,6 +77,7 @@ function FinishedBefore({ what, at }: { what: string; at: string | null }) {
 
 export default function CsvAnalysisTab({ file }: { file: UploadedFile | null }) {
   const [stage, setStage] = useState<PipelineStage>("idle");
+  const [reviewing, setReviewing] = useState(false); // the cards about the cleaning are open
   const [profile, setProfile] = useState<ProfileResponse | null>(null);
   const [cleaning, setCleaning] = useState<CleanResponse | null>(null);
   const agent = useLongJob<CleanAgentResponse>(file, "/api/clean/agent");
@@ -147,6 +149,23 @@ export default function CsvAnalysisTab({ file }: { file: UploadedFile | null }) 
       cancelled = true;
     };
   }, [file]);
+
+  // After choices about the cleaning, the table is another one: its profile is read again, and answers from before leave the page.
+  async function reloadProfile() {
+    if (!file) return;
+    try {
+      const res = await ask("/api/profile", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ fileUrl: file.url, filename: file.filename }) });
+      setProfile((await res.json()) as ProfileResponse);
+    } catch (err) {
+      setProfile({ success: false, error: plainError(err) });
+    }
+    setCleaning(null);
+    setFillChoices({});
+    setScaleChoices({});
+    setLive(null);
+    setResult(null);
+    setStage("ready");
+  }
 
   // What was started for this file before: it may still run, or have finished while the page was closed.
   const { found: agentFound } = agent;
@@ -372,6 +391,14 @@ export default function CsvAnalysisTab({ file }: { file: UploadedFile | null }) 
           )}
           {profile?.dataset && <VersionNotice filename={file.filename} facts={profile.dataset} />}
           {profile && <CleaningNotice found={profile.cleaning} />}
+          {profile?.success && profile.datasetId && !reviewing && (
+            <div>
+              <button onClick={() => setReviewing(true)} className="px-4 py-2 rounded-md border border-border font-mono text-base text-accent">
+                Look at the cleaning
+              </button>
+            </div>
+          )}
+          {profile?.success && profile.datasetId && reviewing && <CleaningReview key={profile.datasetId} datasetId={profile.datasetId} onApplied={() => void reloadProfile()} />}
           {profile && <DatasetProfile profile={profile} />}
           {profile && <NewerData key={file.url} fileUrl={file.url} filename={file.filename} />}
           {profile?.success && <SentToAi item={{ fileUrl: file.url, filename: file.filename }} version={stage} />}

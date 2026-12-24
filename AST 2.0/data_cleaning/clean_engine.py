@@ -59,8 +59,20 @@ def read(data: bytes, filename: str, answers: dict | None = None) -> text_table.
 def clean(data: bytes, filename: str, answers: dict | None = None) -> Cleaned:
     sha = hashlib.sha256(data).hexdigest()
     table = read(data, filename, answers)
-    found = clean_plan.plan(table, answers)
-    return _done(data, sha, table, found, found.ops)
+    return with_plan(data, sha, table, clean_plan.plan(table, answers))
+
+
+def with_plan(data: bytes, sha: str, table, found: clean_plan.Plan) -> Cleaned:
+    """A step whose groundwork was switched off cannot run and goes too."""
+    ops = list(found.ops)
+    while True:
+        try:
+            return _done(data, sha, table, found._replace(ops=ops), ops, result=clean_apply.run(table, ops))
+        except clean_apply.CannotRun as e:
+            left = [o for o in ops if o.id != getattr(e, "op_id", "")]
+            if len(left) == len(ops):
+                return _done(data, sha, table, found, ops)
+            ops = left
 
 
 def replay(data: bytes, filename: str, ops: list, sha256: str, promised: dict | None = None) -> Cleaned:
@@ -73,9 +85,9 @@ def replay(data: bytes, filename: str, ops: list, sha256: str, promised: dict | 
     return _done(data, sha, table, clean_plan.Plan(ops, [], [], []), ops, promised)
 
 
-def _done(data: bytes, sha: str, table, found, ops: list, promised: dict | None = None) -> Cleaned:
+def _done(data: bytes, sha: str, table, found, ops: list, promised: dict | None = None, result=None) -> Cleaned:
     try:
-        result = clean_apply.run(table, ops)
+        result = result or clean_apply.run(table, ops)
     except (clean_apply.CannotRun, clean_ops.Invalid) as e:
         return Cleaned(sha, table, found, ops, None, clean_check.Verdict(clean_check.COULD_NOT, [("", str(e))]))
     return Cleaned(sha, table, found, clean_ops.in_order(ops), result, clean_check.check(data, table, ops, result, promised))

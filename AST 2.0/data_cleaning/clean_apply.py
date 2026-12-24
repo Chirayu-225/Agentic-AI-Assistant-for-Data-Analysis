@@ -374,8 +374,16 @@ _RUN = {"trim": _trim, "set_blank": _set_blank, "keep_text": _keep_text, "parse_
         "set_aside_rows": _set_aside, "drop_copies": _copies, "fill": _fill, "flag": _flag}
 
 
-def run(table, ops: Iterable[Op]) -> Result:
-    """`table`: a text_table.TextTable, read with the use_layout of the list."""
+def run_columns(cells: dict, ops: Iterable[Op]) -> Result:
+    """The operations on some columns of text alone, to see what they would do there. {name: texts}"""
+    s = _State({n: Column(TEXT, c) for n, c in cells.items()})
+    for op in in_order(ops):
+        _RUN[op.name](s, op)
+    return Result(s.columns, s.rows, s.effects, s.aside, s.sides, s.marks)
+
+
+def run(table, ops: Iterable[Op], watch=None) -> Result:
+    """`table`: a text_table.TextTable, read with the use_layout of the list. `watch(op, the columns and rows before it, the state after it)`: for the audit trail."""
     ordered = in_order(ops)
     names = next((o.params["names"] for o in ordered if o.name == "name_columns"), None) or table.names
     if len(names) != len(table.cells):
@@ -387,11 +395,14 @@ def run(table, ops: Iterable[Op]) -> Result:
         elif op.name == "name_columns":
             s.effects[op.id] = Effect(changed=sum(a != b for a, b in zip(names, table.names)))
         else:
+            columns, rows = dict(s.columns), s.rows
             try:
                 _RUN[op.name](s, op)
             except CannotRun as e:
                 e.op_id = op.id
                 raise
+            if watch is not None:
+                watch(op, columns, rows, s)
     return Result(s.columns, s.rows, s.effects, s.aside, s.sides, s.marks)
 
 

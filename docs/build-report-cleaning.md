@@ -114,3 +114,19 @@ One section for each step of section 19 of [the design](design/cleaning-engine.m
   - `audit_ledger.py` stays as it is, because `audit` may import nothing of the app. The trail is made from the operations in step 5, and that closes both gaps.
 - **Not there yet:** the app does not use this pipeline before step 5. "Several rows for one key" needs the roles of columns, which come with step 7.
 - **Risks:** a large file is read into memory as text. Until step 8, files over 50 MB stay uncleaned, as before.
+
+## Step 5: a person reviews and decides
+
+- **Checks:** 211 of 212 test modules pass on the committed code and 1 is skipped (as in step 1). The full run had 5 failures. 2 went over their time limit on a busy computer and passed alone. 3 were real: the lists of all routes in `test_roles`, `test_user_isolation` and `test_sign_in_rules` did not know the new routes. They do now, so each of them is tried as owner, editor, viewer, former member and stranger. Eval gate PASS, type check and build clean.
+- **Benchmark:** unchanged on all three measures. This step adds who decides, not what is found.
+- **Safeguards broken:** 22 of 22 are caught. In the first round 3 were not: two checks of who decides, where only the database said no, and the comparison with what the card promised. Each has a test now.
+- **Migration:** `0044_cleaning_decisions.sql`: `cleaning_proposals` (what a page showed: rule, column, counts and a digest, never a value from a cell) and `cleaning_decisions` (who, when, which choice, by which right). `ast_cleaning_right()` says who may decide, and a trigger on `datasets` holds the same rule for the table in use.
+- **What is new:** **Look at the cleaning** on the page of a file. Each card shows a sentence, the choices, what each choice does to the figures, and up to five examples read from the file at that moment. Equal questions share one card. The automatic steps are in one folded list and each can be taken back. The audit trail of such a table is made from its operations, for every cell.
+- **Who decides:** the person who added the file. An owner can when that person is gone, may only look, or has not reacted for 7 days. The decision keeps by which right it was made.
+- **Changed for users:** another editor could clean any file until now. That is refused now, also by the old buttons, by the Data Quality Agent and by the database.
+- **Changes from the design:**
+  - The state of a cleaning is only the uploaded file and the decisions. An undo is a decision as well, so nothing has to be kept twice.
+  - The 7 days begin when the page has shown a question for the first time.
+  - "Set aside" and "Leave blank" are offered where they fit, not on every card.
+- **Not switched on:** a file gets the new cleaning only when a person presses **Use the new cleaning**. Whether new files get it at once is decided after step 7, when it is as good as the old one for every kind of defect.
+- **Risks:** the examples show values of the file to members of the workspace. They are not kept and not logged.

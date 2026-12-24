@@ -38,15 +38,16 @@ class Undone(NamedTuple):
     also: list                  # operations that could not stay without it
 
 
-def save(space, dataset, cleaned: Cleaned) -> uuid.UUID:
+def save(space, dataset, cleaned: Cleaned, decided: bool = True, answers: dict | None = None, **more) -> uuid.UUID:
+    """`decided`: False when the list holds automatic steps only. `answers`: what the list follows from. `more` goes to versions.add."""
     if not cleaned.verdict.ok:
         raise NotSaved("Cleaning was stopped and nothing was changed. " + " ".join(dict.fromkeys(words for _, words in cleaned.verdict.problems[:3])))
     if cleaned.raw_sha256 != dataset.file_sha256:
         raise NotSaved("Cleaning was stopped and nothing was changed. The file that was read is not the one of this dataset.")
     table = cleaned.frame()
-    kept = cleaning_lists.Kept(cleaned.raw_sha256, clean_engine.ENGINE, cleaned.digest, [o.to_dict() for o in cleaned.ops], {k: e.to_dict() for k, e in cleaned.result.effects.items()})
+    kept = cleaning_lists.Kept(cleaned.raw_sha256, clean_engine.ENGINE, cleaned.digest, [o.to_dict() for o in cleaned.ops], {k: e.to_dict() for k, e in cleaned.result.effects.items()}, decided, answers or {})
     return versions.add(space, dataset.id, table, KIND, from_original=True,
-                        record=lambda conn, version_id: cleaning_lists.add(conn, space, dataset.id, version_id, kept, cleaned.verdict.status))
+                        record=lambda conn, version_id: cleaning_lists.add(conn, space, dataset.id, version_id, kept, cleaned.verdict.status), **more)
 
 
 def kept(space, dataset):

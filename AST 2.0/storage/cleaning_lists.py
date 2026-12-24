@@ -18,17 +18,19 @@ class Kept(NamedTuple):
     digest: str
     ops: list                   # of dicts, as clean_ops.Op.to_dict() gives them
     effects: dict               # {op id: dict}
+    decided: bool = True        # whether somebody decided something in it, or it holds automatic steps only
+    answers: dict = {}          # {question: choice} that the list follows from
 
 
 def add(conn, space, dataset_id, version_id, kept: Kept, checked: str) -> None:
     """Does nothing when the version is one that is there already: the same version has the same list."""
-    conn.execute("INSERT INTO cleaning_lists (version_id, dataset_id, workspace_id, raw_sha256, engine, digest, ops, effects, checked) "
-                 "VALUES (%s, %s, %s, %s, %s, %s, %s::jsonb, %s::jsonb, %s) ON CONFLICT (version_id) DO NOTHING",
-                 (version_id, dataset_id, str(space), kept.raw_sha256, kept.engine, kept.digest, json.dumps(kept.ops, ensure_ascii=False), json.dumps(kept.effects), checked))
+    conn.execute("INSERT INTO cleaning_lists (version_id, dataset_id, workspace_id, raw_sha256, engine, digest, ops, effects, checked, decided, answers) "
+                 "VALUES (%s, %s, %s, %s, %s, %s, %s::jsonb, %s::jsonb, %s, %s, %s::jsonb) ON CONFLICT (version_id) DO NOTHING",
+                 (version_id, dataset_id, str(space), kept.raw_sha256, kept.engine, kept.digest, json.dumps(kept.ops, ensure_ascii=False), json.dumps(kept.effects), checked, kept.decided, json.dumps(kept.answers)))
 
 
 def get(space, dataset_id, version_id) -> Optional[Kept]:
     with database.transaction(space) as conn:
-        row = conn.execute("SELECT raw_sha256, engine, digest, ops, effects FROM cleaning_lists WHERE workspace_id = %s AND dataset_id = %s AND version_id = %s",
+        row = conn.execute("SELECT raw_sha256, engine, digest, ops, effects, decided, answers FROM cleaning_lists WHERE workspace_id = %s AND dataset_id = %s AND version_id = %s",
                            (str(space), dataset_id, version_id)).fetchone()
     return Kept(*row) if row else None

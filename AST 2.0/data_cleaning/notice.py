@@ -19,7 +19,7 @@ import pandas as pd
 
 from data_cleaning import findings
 from ingestion.file_reader import read_tabular_file, should_use_large_csv_path
-from storage import cache_layer, cleaning_states, datasets, local_store, versions
+from storage import cache_layer, cleaning_decisions, cleaning_lists, cleaning_states, datasets, local_store, versions
 
 ENGINE = 1                      # another number when the rules find something else in the same file
 TOO_LARGE = "This file is over 50 MB. It was not cleaned, and the figure was not computed twice."
@@ -30,7 +30,9 @@ OPEN = {"date_reading": "dates that can be read in two ways", "date_order": "dat
         "percent_or_number": "percentages and plain numbers together", "placeholder_number": "numbers that may stand for “missing”", "total_label": "rows called “Total” that are not a sum",
         "exact_copies": "exact copies of rows", "same_key": "several rows for one key", "sheet": "more than one sheet with a table", "structure": "lines that could not be read safely",
         "units": "units", "mixed_dates": "dates in several formats", "future_dates": "dates in the future", "percent_scale": "a percent scale that may be mixed", "magnitude": "values that may be 100 times too large",
-        "negative": "negative values where others are positive", "end_before_start": "an end before its start", "swapped": "values that may be swapped", "near_copies": "rows that are nearly the same"}
+        "negative": "negative values where others are positive", "end_before_start": "an end before its start", "swapped": "values that may be swapped", "near_copies": "rows that are nearly the same",
+        "spelling": "words written in more than one way", "placeholder_text": "words that may stand for “missing”", "dash": "dashes that mean zero or missing", "yes_no": "yes and no in several ways",
+        "unread_text": "texts among numbers or dates", "number_reading": "numbers that can be read in two ways", "spaces": "spaces that may belong to a code"}
 _TEXT_ONLY = {"date_order", "decimal_sign", "currencies", "percent_or_number"}      # open only as long as the column is text
 DATE_QUESTIONS = {"date_order", "date_reading"}
 
@@ -139,12 +141,26 @@ def _still_open(found: Iterable[findings.Finding], table: pd.DataFrame, removed:
     return out
 
 
+def _look_new(space, dataset: datasets.Dataset, version: versions.Version, content: bytes) -> dict:
+    """A version of the new cleaning: its open questions follow from the file and the answers it was made with."""
+    from data_cleaning import clean_engine
+    record = cleaning_lists.get(space, dataset.id, version.id)
+    done = clean_engine.clean(content, dataset.name, record.answers if record else {})
+    out = _packed(done.plan.findings)
+    out["open"] = [[q.rule, q.column, q.count, q.id] for q in done.plan.questions]
+    if not done.verdict.ok:
+        raise RuntimeError("the check did not agree")
+    return out
+
+
 def _look(space, dataset: datasets.Dataset, version: Optional[versions.Version]) -> dict:
     from data_cleaning.cleaning import rule_based_clean
     from data_cleaning.value_validators import validate_values
     content = local_store.load(dataset.url, space)
     if content is None:
         raise FileNotFoundError("the stored file is missing")
+    if version is not None and version.kind == "cleaning":
+        return _look_new(space, dataset, version, content)
     if version is None and should_use_large_csv_path(content, dataset.name):
         return {"notCleaned": TOO_LARGE}
     if should_use_large_csv_path(content, dataset.name):
@@ -181,10 +197,21 @@ def of_version(space, dataset: datasets.Dataset, version: Optional[versions.Vers
     number = version.number if version else 1
     try:
         state = _state(space, dataset, version)
+        opened = state.get("open", ())
+        if opened and version is not None and version.kind == "cleaning":
+            settled = cleaning_decisions.decided(space, dataset.id)         # “keep as it is” closes a question and changes no table. Any other answer is in another version
+            opened = [o for o in opened if settled.get(o[3]) != "keep"]
+        now = dataset.version.id if dataset.version is not None and not dataset.version.is_original else None
+        mine = version.id if version is not None and not version.is_original else None
+        stopped = now == mine and cleaning_decisions.stopped(space, dataset.id, now)
     except Exception as e:  # noqa: BLE001 - whatever keeps it from being looked up is said, never taken for "nothing is open"
         print(f"[cleaning] the state of a dataset could not be read: {type(e).__name__}", flush=True)
         return Notice(number, unknown=True)
-    return Notice(number, tuple(Open(*o) for o in state.get("open", ())), tuple(state.get("failed", ())), state.get("notCleaned", ""), tuple(state.get("limited", ())))
+    counted: dict = {}                                  # several words of one column are one point
+    for rule, column, count, *_ in opened:
+        counted[rule, column] = counted.get((rule, column), 0) + count
+    return Notice(number, tuple(Open(*key, count) for key, count in counted.items()), tuple(state.get("failed", ())), state.get("notCleaned", ""), tuple(state.get("limited", ())),
+                  stopped=stopped, who="the person who added this data" if version is not None and version.kind == "cleaning" else "")
 
 
 def of(space, dataset: datasets.Dataset) -> Notice:

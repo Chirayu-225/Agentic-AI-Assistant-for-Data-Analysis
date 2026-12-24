@@ -13,6 +13,8 @@ No model is involved anywhere in here.
 """
 from __future__ import annotations
 
+import hashlib
+
 import pandas as pd
 
 from audit import audit_ledger as al
@@ -51,10 +53,10 @@ def _validator_rules(vr: dict):
 
 
 def build_audit(content: bytes, filename: str, session_id: str, file_url: str, scope: str = "clean", force: bool = False,
-                agent_day=None):
+                agent_day=None, ops: list | None = None):
     """-> (ledger, summary), from the store when this exact (session, file, scope) was built a moment ago. The steps the user
     took come from the saved version of the dataset, so the trail is the same after a restart. `agent_day` is the day the
-    agent ran: what was a future date then is judged as of that day, not of today."""
+    agent ran: what was a future date then is judged as of that day, not of today. `ops`: the list of a version of the new cleaning."""
     from storage import cache_layer
     from storage import working_table
     from data_cleaning.cleaning import rule_based_clean
@@ -66,6 +68,11 @@ def build_audit(content: bytes, filename: str, session_id: str, file_url: str, s
         hit = al.store_get(key)
         if hit is not None:
             return hit
+
+    if ops is not None:
+        from data_cleaning import clean_trail
+        ledger, summary = clean_trail.build(content, filename, hashlib.sha256(content).hexdigest(), ops)
+        return _kept(key, ledger, summary, scope, filename)
 
     raw = read_tabular_file(content, filename)
     clean, log = cache_layer.cached_rule_clean(raw, content, rule_based_clean)
@@ -105,6 +112,10 @@ def build_audit(content: bytes, filename: str, session_id: str, file_url: str, s
                        default_rule="AI-suggested safe change, or your answer", removed_reason="Removed at your request")
         final = work.cleaned_df
     summary = ledger.summary(final, dup_columns=[c for c in clean.columns if c in final.columns])
+    return _kept(key, ledger, summary, scope, filename)
+
+
+def _kept(key, ledger, summary: dict, scope: str, filename: str):
     summary["scope"] = scope
     summary["filename"] = filename
     from datetime import datetime, timezone
@@ -115,14 +126,14 @@ def build_audit(content: bytes, filename: str, session_id: str, file_url: str, s
 
 
 def audit_response(content, filename, session_id, file_url, scope="clean", offset=0, limit=100,
-                   rule=None, column=None, action=None, q=None, force=False, agent_day=None) -> dict:
-    ledger, summary = build_audit(content, filename, session_id, file_url, scope, force=force, agent_day=agent_day)
+                   rule=None, column=None, action=None, q=None, force=False, agent_day=None, ops=None) -> dict:
+    ledger, summary = build_audit(content, filename, session_id, file_url, scope, force=force, agent_day=agent_day, ops=ops)
     page = ledger.page(offset=offset, limit=limit, rule=rule, column=column, action=action, q=q)
     return {"success": True, "summary": summary, **page}
 
 
-def audit_csv(content, filename, session_id, file_url, scope="clean", agent_day=None) -> str:
-    ledger, _ = build_audit(content, filename, session_id, file_url, scope, agent_day=agent_day)
+def audit_csv(content, filename, session_id, file_url, scope="clean", agent_day=None, ops=None) -> str:
+    ledger, _ = build_audit(content, filename, session_id, file_url, scope, agent_day=agent_day, ops=ops)
     return ledger.to_csv()
 
 

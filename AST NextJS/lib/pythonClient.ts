@@ -10,6 +10,7 @@
  *                          could call the service directly
  */
 
+import type { CleaningAnswer, CleaningDone, CleaningPage } from "@/lib/cleaning";
 import type { OpenPoints } from "@/lib/openPoints";
 import { MOST_TEXT } from "@/lib/bi";
 import type { ServiceChange, ServicePart } from "@/lib/service";
@@ -211,6 +212,7 @@ export interface ProfileResponse {
   preview?: Record<string, unknown>[];
   previewCount?: number;
   piiReport?: PiiReport | null;
+  datasetId?: string;
   dataset?: DatasetFacts; // absent while the dataset is still the original file
   error?: string;
 }
@@ -1078,6 +1080,18 @@ export async function renameDataset(who: SignedIn, id: string, name: string): Pr
 
 export function openDataset(who: SignedIn, id: string): Promise<OpenDatasetResponse> {
   return callPythonService<OpenDatasetResponse>(who, `${datasetPath(id)}/open`, {}, FILE_READ_TIMEOUT_MS);
+}
+
+export async function getCleaning(who: SignedIn, id: string): Promise<CleaningPage> {
+  return (await send(who, "GET", `${datasetPath(id)}/cleaning`, undefined, FILE_READ_TIMEOUT_MS)).json();
+}
+
+export function goBackInCleaning(who: SignedIn, id: string, version: number, instead: number): Promise<CleaningDone> {
+  return callPythonService<CleaningDone>(who, `${datasetPath(id)}/cleaning/back`, { version, instead }, FILE_READ_TIMEOUT_MS);
+}
+
+export function decideCleaning(who: SignedIn, id: string, answers: CleaningAnswer[], agree: boolean): Promise<CleaningDone> {
+  return callPythonService<CleaningDone>(who, `${datasetPath(id)}/cleaning`, { answers, agree }, FILE_READ_TIMEOUT_MS);
 }
 
 // ── Documents (storage/documents.py) ─────────────────────────────────────────

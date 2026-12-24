@@ -65,7 +65,7 @@ from rag.warmup import start_warmup
 from analysis.profile_service import get_profile, get_cleaning_report, get_pii_scan
 from data_cleaning.cleaning_agent import run_cleaning_agent
 from data_cleaning.fill_service import run_fill
-from data_cleaning import audit_service, notice
+from data_cleaning import audit_service, clean_review, clean_versions, notice
 from data_cleaning import scale_service
 from analysis.auto_analyze_service import run_auto_analyze, answer_followup, redo_chart
 from analysis.multi_table_service import run_multi_table_query
@@ -78,6 +78,7 @@ from storage import working_table
 from security.error_scrub import scrub_result
 from audit import activity, audit_ledger, audit_log
 from storage import cache_layer
+from storage import cleaning_decisions
 from security import rate_limiter, sending
 from security.secret_text import without_secrets
 from storage import local_store
@@ -1393,6 +1394,8 @@ def _start_job(kind: str, req, space) -> dict:
         this = _Open(req, space)
         if this.dataset is None:
             return _no_file(req.fileUrl)
+        if kind == job_queue.AGENT and (refused := _may_clean(space, this)):
+            return refused
         job_id, _ = job_queue.start(space, kind, this.dataset.id)
         return {"success": True, "jobId": str(job_id)}
     except job_queue.TooMany as e:
@@ -1710,7 +1713,7 @@ def profile(req: ProfileRequest, space: Reads):
                                         extra=f"{req.filename}|{this.version.id if this.version else ''}")
         if out.get("success"):
             this.was_read(out)
-            out = {**out, **this.facts(), "cleaning": this.cleaning()}
+            out = {**out, **this.facts(), "cleaning": this.cleaning(), **({"datasetId": str(this.dataset.id)} if this.dataset else {})}
     except Exception as e:
         return _server_error(e)
     _audit_pii_scan("spreadsheet", out)
@@ -1809,6 +1812,8 @@ def clean_agent(req: CleanAgentRequest, space: Changes):
 
     try:
         this = _Open(req, space)
+        if refused := _may_clean(space, this):
+            return refused
         saved = []
 
         def keep(table):
@@ -1839,7 +1844,10 @@ def clean_fill(req: FillRequest, space: Changes):
         return err
 
     try:
-        return scrub_result(run_fill(content, req.filename, space, _Open(req, space).key, unknown=req.unknown,
+        this = _Open(req, space)
+        if refused := _may_clean(space, this):
+            return refused
+        return scrub_result(run_fill(content, req.filename, space, this.key, unknown=req.unknown,
                                   unknown_columns=req.unknownColumns))
     except Exception as e:
         return _server_error(e)
@@ -1856,7 +1864,10 @@ def clean_scale(req: ScaleRequest, space: Changes):
         return err
 
     try:
-        return scrub_result(scale_service.run_scale_fix(content, req.filename, space, _Open(req, space).key, req.columns))
+        this = _Open(req, space)
+        if refused := _may_clean(space, this):
+            return refused
+        return scrub_result(scale_service.run_scale_fix(content, req.filename, space, this.key, req.columns))
     except Exception as e:
         return _server_error(e)
 
@@ -1873,7 +1884,7 @@ def clean_audit(req: AuditRequest, space: Reads):
     try:
         this = _Open(req, space)
         return scrub_result(audit_service.audit_response(
-            content, req.filename, this.owner, this.key, agent_day=this.agent_day, scope=req.scope, offset=req.offset, limit=req.limit,
+            content, req.filename, this.owner, this.key, ops=_made_by(space, this), agent_day=this.agent_day, scope=req.scope, offset=req.offset, limit=req.limit,
             rule=req.rule, column=req.column, action=req.action, q=req.q, force=req.refresh))
     except Exception as e:
         return _server_error(e)
@@ -1890,7 +1901,7 @@ def clean_audit_csv(req: AuditRequest, space: Downloads):
     try:
         from fastapi.responses import PlainTextResponse
         this = _Open(req, space)
-        return PlainTextResponse(audit_service.audit_csv(content, req.filename, this.owner, this.key, req.scope, agent_day=this.agent_day),
+        return PlainTextResponse(audit_service.audit_csv(content, req.filename, this.owner, this.key, req.scope, agent_day=this.agent_day, ops=_made_by(space, this)),
                                  media_type="text/csv")
     except Exception as e:
         return _server_error(e)
@@ -1906,7 +1917,10 @@ def clean_duplicates(req: CleanAgentRequest, space: Changes):
         return err
 
     try:
-        return scrub_result(audit_service.remove_duplicates(content, req.filename, space, _Open(req, space).key))
+        this = _Open(req, space)
+        if refused := _may_clean(space, this):
+            return refused
+        return scrub_result(audit_service.remove_duplicates(content, req.filename, space, this.key))
     except Exception as e:
         return _server_error(e)
 
@@ -2134,6 +2148,102 @@ def open_dataset(dataset_id: str, space: Reads):
         audit_log.record("dataset_opened", version=d.version.number if d.version else 1)
         return {"success": True, "url": d.url, "filename": d.name, "versionNo": d.version.number if d.version else 1}
     return _dataset_route(work)
+
+
+class CleaningAnswer(BaseModel):
+    question: str = Field(max_length=200)
+    choice: str = Field(max_length=300)
+    seen: str = Field(max_length=64)
+
+
+class CleaningBack(BaseModel):
+    version: int = Field(ge=1, le=1_000_000)
+    instead: int = Field(ge=1, le=1_000_000)          # the one in use when the page was opened
+
+
+class CleaningAnswers(BaseModel):
+    answers: list[CleaningAnswer] = Field(max_length=clean_review.MOST_ANSWERS)
+    agree: bool = False
+
+
+def _cleaning_page(space: Space, d: datasets.Dataset) -> dict:
+    page = clean_review.page(space, d)
+    who = ""
+    if space.team:
+        maker = added_by.who(space, "datasets", [str(d.id)]).get(str(d.id))
+        who = workspaces.names(space).get(maker or "", workspaces.FORMER)
+    return {"success": True, "name": d.name, "versionNo": d.version.number if d.version else 1, "who": who, "you": str(page["right"]) != "", **page}
+
+
+@app.get("/datasets/{dataset_id}/cleaning")
+def cleaning_page(dataset_id: str, space: Reads):
+    """What waits for a decision about the cleaning of a dataset, what was decided, and the automatic steps. A viewer sees it and decides nothing."""
+    _limit("light", f"{space.person}:cleaning")
+
+    def work():
+        d = datasets.get(space, dataset_id)
+        if d is None:
+            return NO_SUCH_DATASET
+        try:
+            return _cleaning_page(space, d)
+        except clean_review.Refused as e:
+            return {"success": False, "error": str(e)}
+    return _dataset_route(work)
+
+
+@app.post("/datasets/{dataset_id}/cleaning")
+def cleaning_apply(dataset_id: str, req: CleaningAnswers, space: Changes):
+    """One press of Apply: one version, or nothing. The database checks once more who decides, and that each card is the newest one."""
+    _limit("light", f"{space.person}:cleaning")
+
+    def work():
+        d = datasets.get(space, dataset_id)
+        if d is None:
+            return NO_SUCH_DATASET
+        audit_log.bind(dataset_id=str(d.id), filename=d.name[:80])
+        try:
+            done = clean_review.apply(space, d, [a.model_dump() for a in req.answers], req.agree)
+        except clean_review.Changed as e:
+            return {"success": False, "changed": True, "error": str(e), "page": _cleaning_page(space, datasets.get(space, dataset_id))}
+        except (clean_review.Refused, clean_versions.NotSaved, versions.Gone) as e:
+            return {"success": False, "error": str(e)}
+        audit_log.record("cleaning_decided", decisions=done["applied"], waiting=done["waiting"])
+        return {"success": True, "applied": done["applied"], "page": _cleaning_page(space, datasets.get(space, dataset_id))}
+    return _dataset_route(work)
+
+
+def _made_by(space: Space, this: _Open) -> list | None:
+    """The operations that made the table in use, when the new cleaning did."""
+    return clean_versions.list_of(space, this.dataset) if this.dataset is not None and this.version is not None and this.version.kind == clean_versions.KIND else None
+
+
+@app.post("/datasets/{dataset_id}/cleaning/back")
+def cleaning_back(dataset_id: str, req: CleaningBack, space: Changes):
+    """An earlier version becomes the one in use again. Nothing is deleted, and the way forward stays open."""
+    _limit("light", f"{space.person}:cleaning")
+
+    def work():
+        d = datasets.get(space, dataset_id)
+        if d is None:
+            return NO_SUCH_DATASET
+        try:
+            clean_review.back(space, d, req.version, req.instead)
+        except clean_review.Refused as e:
+            return {"success": False, "error": str(e)}
+        audit_log.bind(dataset_id=str(d.id), filename=d.name[:80])
+        audit_log.record("cleaning_went_back", version=req.version)
+        return {"success": True, "page": _cleaning_page(space, datasets.get(space, dataset_id))}
+    return _dataset_route(work)
+
+
+def _may_clean(space: Space, this: _Open) -> dict | None:
+    """The answer for somebody who may not decide about the cleaning of this data, or None. The database holds the same rule.
+    The tools from before start from their own cleaning, so on a table of the new one they would throw its decisions away."""
+    if this.dataset is None:
+        return None
+    if cleaning_decisions.right(None, space, this.dataset.id):
+        return {"success": False, "error": "This data is cleaned with the new rules. Open “Look at the cleaning” to decide about it."} if _made_by(space, this) is not None else None
+    return {"success": False, "error": "Only the person who added this data decides about its cleaning. If that person is not there, an owner of the workspace can."}
 
 
 def _doc_row(doc: documents.Document) -> dict:

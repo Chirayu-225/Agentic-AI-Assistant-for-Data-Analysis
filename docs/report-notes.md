@@ -330,3 +330,13 @@ A test makes every allowed calculation on twelve made-up tables and shows that n
 **How it was tested.** Each operation has examples worked out by hand. The two computations were compared on more than 1.8 million made-up texts. Each safeguard was broken on purpose to see that a test notices.
 
 **Limits.** The check shows that a step was done exactly. It cannot show that the step was a good idea.
+
+## Cleaning, step 5: a person decides
+
+**What it does.** Whatever has two readings, or could lose something, waits as a question. The person who added the file sees what each choice does to the figures before choosing.
+
+**How it works.** A card carries a digest of exactly what it would do, down to every cell. A decision names that digest. When the card is another one by now, nothing is applied and the new card is shown. All choices of one press make one version. Every earlier version can be used again.
+
+**How it was tested.** With an owner, an editor, a viewer and a stranger, through the pages and directly against the database. Two approvals at the same moment give one version and one message.
+
+**Limits.** The check proves that the choice was carried out exactly. Whether it was the right choice is up to the person.
