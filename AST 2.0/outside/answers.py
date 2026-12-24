@@ -2,8 +2,8 @@
 answers.py - the saved answers of a workspace, as an AI program outside of this app may see them.
 
 They were made for a person's own screen, so less is given here: a table or figure only when it was calculated as a summary of a file that
-never had a private column, and never code, passages, single rows or findings in words. An answer that used a metric or something the workspace
-remembers is given without its question and figures. Of a file about people not even the question is
+never had a private column, and never code, passages, single rows or findings in words. In a workspace that has
+metrics, regular tables, dashboards or remembered words, no question and no answer to one is given: each can hold such a name. Of a file about people not even the question is
 given, because it is what a person typed and can name somebody. The link to the page is always there.
 """
 from __future__ import annotations
@@ -13,7 +13,7 @@ import re
 from outside import files, leaving
 from outside.files import link, opened
 from outside.leaving import COUNTS, FIGURES, NAMES, TEXT, NotGiven, Own, Passage, says
-from storage import documents, policy, saved
+from storage import documents, given_outside, policy, saved
 
 NO_ANSWER = "There is no such saved answer in this workspace."
 IN_THE_APP = Own("Open the app to see this answer.")
@@ -38,11 +38,11 @@ def _plain(space, items: list) -> set:
     return {i for i in [i for i in ids if reports.get(i) == "none"][:MOST_OPENED] if files.is_plain(space, i)}
 
 
-def _title(space, s: saved.Saved, may: frozenset, plain: set):
-    """The title, or None. It is what a person typed, so it can name somebody."""
+def _title(space, s: saved.Saved, may: frozenset, plain: set, own_words: bool):
+    """The title, or None. It is what a person typed, so it can name somebody, or a metric."""
     if s.kind == saved.REPORT:
         return Own(s.title)
-    if s.marks.get("teams"):                    # it can hold a word that the team explained to the app, or the name of a metric
+    if own_words and s.kind != saved.OUTSIDE:
         return None
     if s.document is not None or s.kind in saved.DOCUMENT_ANSWERS:
         doc = documents.get(space, s.document.document_id) if s.document and TEXT in may else None
@@ -67,7 +67,8 @@ def list_answers(space, kind: str = "all", page: int = 1):
     found, total = saved.list_items(space, kind, "", page, only=GIVEN)
     may = leaving.allowed(space)
     plain = _plain(space, found) if FIGURES in may else set()
-    titles = [_title(space, s, may, plain) for s in found]
+    own_words = given_outside.own_words(space)
+    titles = [_title(space, s, may, plain, own_words) for s in found]
     about_text = any(t and s.document for t, s in zip(titles, found))
     kinds = {k for t in titles for k in _kinds(t)} or {NAMES, COUNTS}
     return says({"answers": [_about(space, s) | ({"title": t} if t else {}) for s, t in zip(found, titles)], "total": total, "page_number": page,
@@ -117,13 +118,15 @@ def get_answer(space, kind: str, item_id: str):
     if s is None or s.kind not in GIVEN:
         raise NotGiven(NO_ANSWER, "not_found")
     may, out, kinds = leaving.allowed(space), {"note": IN_THE_APP}, ()
-    if s.kind in saved.DOCUMENT_ANSWERS:
+    if s.kind not in (saved.OUTSIDE, saved.REPORT) and given_outside.own_words(space):
+        pass                                        # the question, a name in the figures or the text can be one of the team's own words
+    elif s.kind in saved.DOCUMENT_ANSWERS:
         if TEXT in may:
             out, kinds = _of_a_document(space, s)
     elif s.kind == saved.JOIN:
-        title = _title(space, s, may, _plain(space, [s]))
+        title = _title(space, s, may, _plain(space, [s]), False)
         out, kinds = {**out, **({"title": title} if title else {})}, (FIGURES,) if title else ()
-    elif FIGURES in may and s.used and not saved.of_the_team(s.body):
+    elif FIGURES in may and s.used:
         try:
             out, kinds = _of_a_table(space, s)
         except NotGiven as e:                       # the file is held back or cannot be read: the rest is said all the same

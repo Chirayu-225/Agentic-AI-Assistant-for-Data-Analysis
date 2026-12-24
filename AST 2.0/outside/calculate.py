@@ -19,14 +19,16 @@ import psycopg
 
 from audit import audit_log
 from outside import leaving, summaries
-from outside.files import NO_DATASET, link, opened
+from outside.files import CHANGED, NO_DATASET, link, opened
 from outside.leaving import COUNTS, FIGURES, NAMES, NotGiven, Own, says
 from security import clean_text
 from security.secret_text import without_secrets
-from storage import in_use, saved, work_locks
+from storage import given_outside, in_use, saved, work_locks
 
 MOST_S = 30
 MOST_PLAN = 10_000              # characters
+ONE_FILE = ("This file is about people and belongs together with other files, as newer data of a regular table, a cleaned version or the result of a join. Of such files only the first "
+            "one that was asked for figures gives any: two of them could be compared, and the difference can be a single person. Open the app for this one.")
 TOO_LONG = "This calculation is too long. Ask for less at once."
 BUSY = "Another calculation for you is still running. Wait until it has ended."
 TOO_SLOW = f"This calculation took longer than {MOST_S} seconds, so nothing was given. Ask for less, or open the app."
@@ -85,7 +87,18 @@ def calculate(caller, dataset_id: str, plan: dict):
 
     def work():
         with opened(space, dataset_id) as t:
-            return t.dataset, summaries.summarise(plan, t.frame, t.private, t.guarded, t.earlier)
+            def mine(take: bool) -> None:
+                state = given_outside.first(space, t.dataset, take)
+                if state != given_outside.YES and (t.guarded or state != given_outside.OTHER):
+                    raise NotGiven(*{given_outside.OTHER: (ONE_FILE, "one_file"), given_outside.CHANGED: (CHANGED, "changed")}.get(state, (leaving.UNREADABLE, "not_a_member")))
+
+            def still(figure, columns):
+                mine(True)                                      # asked, whatever the answer will be: a refusal tells something too
+                return given_outside.columns(space, t.dataset, figure, columns)
+            mine(False)                                         # before anything is said about the file
+            found = summaries.summarise(plan, t.frame, t.private, t.guarded, still)
+            mine(True)
+            return t.dataset, found
     dataset, found = _in_time(space, work)
     leaving.refuse_unless(space, NAMES, COUNTS, FIGURES)                    # an owner may have changed the switch meanwhile
     audit_log.bind(filename=dataset.name[:80], dataset_id=str(dataset.id))

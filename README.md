@@ -13,7 +13,7 @@ Ask plain-English questions about a spreadsheet and get numbers you can check. T
 
 | | |
 |---|---|
-| Automated test modules | **202**, all offline (no network, no API key) |
+| Automated test modules | **203**, all offline (no network, no API key) |
 | Eval gate | **56** hand-checked questions over 4 datasets: 56 correct, **0 wrong answers shown as verified** |
 | Adversarial suite | **92** attack checks: query-plan, sandbox, prompt injection, hijacked model, cross-session, resource |
 | Double computation | **10 of 10** injected engine faults caught; no false alarms over **2,500** random plans |
@@ -170,7 +170,7 @@ Code computes every figure here, twice (DuckDB and pandas), and shows none that 
 - **My datasets**: every uploaded or imported table is listed with its source, rows, versions and date, and opens again without an upload. Each change that cleaning makes (the Data Quality Agent, a fill, a divide by 1000, removed repeats) is saved as a new version, never changed, and deleted only by its owner. Questions, Auto-Analyze, joins, the profile and the audit trail all use the current version, also after a restart. Every spreadsheet answer names the version it was computed from.
 - **History**: answers, follow-ups, answers about documents, Auto-Analyze reports and join results are saved as they were shown, with the dataset version or the document's index they were computed from, and open again without a model call. A saved answer keeps its status: cross-checked only if it was, BETA for joins and documents. When the data has changed or the document was indexed again since, the page says so and offers to ask again. Keys, tokens and passwords are taken out before saving. If saving fails, the answer is still shown, with a note.
 - **Deleting**: every dataset, document, saved answer, report and join result has a Delete button. The confirmation first lists what goes with it and what stays. Files go too: an upload once nothing else uses it, and a document's text, by building the user's index folder again from the documents that are left. An editor deletes what they added, as long as no colleague has saved an answer, a result or a cleaned version of it. An owner deletes everything. An owner can delete a whole team by typing its name. *Delete my data* on the Account page removes the account with the personal workspace and the teams where nobody else is. For a team with others and no second owner, the page asks who shall take it over, or whether it goes too. What the person added to other teams stays, shown as added by a former member. If the app is stopped halfway, the next start finishes the deletion. What was done stays in the audit log without names, file names or contents, and its chain still verifies.
-- **What deleting cannot reach**: text that was already sent to the AI provider, your own backups of the computer or the database, files you downloaded, and places on the disk that were freed but not yet written over.
+- **What deleting cannot reach**: text that was already sent to the AI provider, your own backups of the computer or the database, files you downloaded, and places on the disk that were freed but not yet written over. While other files of a regular table are there, the SHA-256 of a deleted one is kept, so that it is recognised if it comes back.
 - **Resilience**: a circuit breaker per provider (opens after 3 failures in a row, 60 s cooldown, one trial call), automatic failover from Groq to Gemini, and one time budget per request that caps every model call (120 s; 180 s for the cleaning agent, 300 s for Auto-Analyze). The Groq client's own retries are off; at most two retries on a short outage are ours, and none starts that could not finish inside the request's time. The backup call gets one short retry on a 502/503/504 or a 429 that asks for a brief wait, never more. When both fail, every feature shows one plain sentence that names the real cause for each provider (a used-up daily quota, a per-minute limit, a busy model) and never raw HTTP text. Every model-backed endpoint marks an answer from the second provider with `llmFallbackUsed`, and the web app shows "Answered by the backup model, so this may be slower or less detailed". Backup calls count against the daily cap like any other.
 
 ---
@@ -297,7 +297,7 @@ Use letters and digits in the `ast_app` password, or percent-encode other charac
 
 ### 3. Run the migrations
 
-*When you update an app that is in use:* stop it first. After migration `0010`, documents that were being indexed or were interrupted are put into the queue, and are indexed when the worker first runs. Migration `0011` changes how the worker takes its jobs, so the app and a worker that you started by itself must both be stopped before it.
+*When you update an app that is in use:* stop it first. After migration `0010`, documents that were being indexed or were interrupted are put into the queue, and are indexed when the worker first runs. Migration `0011` changes how the worker takes its jobs, so the app and a worker that you started by itself must both be stopped before it. The numbers go from `0023` to `0030`: nothing is missing. After migration `0041`, datasets that were made from a join before it give no figures to AI programs outside of the app, because it is not known any more whether they are about people.
 
 *If you used the app when it still kept document indexes in Chroma:* stop the app and make a copy of `AST 2.0\data` first. After migration `0009`, the next start copies each index into files of its own, without computing it again. It compares passages and vectors, and only then removes the old `chroma` folder of that user. Documents can be used meanwhile. If one cannot be copied, the folder stays, the backend log says `[index] document <id>: ...`, and the page offers to index that document again. When the log says *Chroma is not needed any more* (or no `chroma` folder is left under `data\users`), `chromadb` can be taken out of `requirements.txt` and uninstalled. An earlier version of the app cannot read the new files.
 
@@ -429,7 +429,9 @@ To end it, press **End access** on the Account page. To take it out of the progr
 claude mcp remove --scope user ai-data-assistant
 ```
 
-It gets nothing of metrics, alerts, briefs, dashboards, investigations or the memory. An answer that used one of them is listed without its title and figures. In a regular table, what is known about people in one file counts for all newer ones, and a file that differs from an earlier one in fewer than five rows gives no figure.
+It gets nothing of metrics, alerts, briefs, dashboards, investigations or the memory. Once a workspace has one of them, saved answers are listed without their titles and figures, because these can hold such names.
+
+Of the files about people in one regular table, only the first one that was asked for figures gives any, also after it was deleted. Two of them could be compared, and the difference can be a single person. The same counts for a dataset made from a join with a file about people: it gives no figures.
 
 If it does not work: the app must be running. Claude Desktop writes what went wrong to `%APPDATA%\Claude\logs`.
 
@@ -537,7 +539,7 @@ From the `AST 2.0` folder, in PowerShell (the whole suite takes several minutes)
 .\astfs\Scripts\python.exe run_tests.py
 ```
 
-That runs all 202 test modules, offline. Words after it run only the modules whose name contains them:
+That runs all 203 test modules, offline. Words after it run only the modules whose name contains them:
 
 ```powershell
 .\astfs\Scripts\python.exe run_tests.py storage llm

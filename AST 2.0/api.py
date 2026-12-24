@@ -638,7 +638,7 @@ class _Open(dataset_work.Open):
 # ── saving what was answered (storage/saved.py) ──────────────────────────────
 # Only what the page shows is kept, named here field by field, so a field added to an answer later is not saved by accident.
 _ANSWER_FIELDS = ("success", "resultType", "resultData", "error", "unmappable", "abstained", "code", "method", "basis", "description",
-                  "rowsAnalyzed", "resultRows", "rowCount", "totalRowCount", "truncated", "llmFallbackUsed", "plan", "remembered", "metric")
+                  "rowsAnalyzed", "resultRows", "rowCount", "totalRowCount", "truncated", "llmFallbackUsed", "plan", "remembered")
 _JOIN_FIELDS = ("success", "reasoning", "code", "summary", "takeaway", "relationships", "notes", "tables", "resultType", "resultData",
                 "rowCount", "totalRowCount", "truncated", "columns", "joinCheck", "chart", "llmFallbackUsed")
 
@@ -1996,7 +1996,7 @@ def multi_table_result(req: JoinResultRequest, space: Downloads):
     """A join result this user made, as a file or as a new dataset. No model is called and no query is run again."""
     _limit("light", space.person)
     try:
-        out = export_result(space, req.resultId, req.kind)
+        out = export_result(space, req.resultId, req.kind, lambda sources: not all(outside_files.is_plain(space, i) for i in sources))
     except Exception as e:
         return _server_error(e)
     audit_log.record("join_result_export", kind=req.kind if out["success"] else "refused", rows=out.get("rows"))

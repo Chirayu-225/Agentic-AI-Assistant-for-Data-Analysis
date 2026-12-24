@@ -96,7 +96,7 @@ def main():
     check("Open leads to the right address, and says what it opens", 'href="/history/answer/1"' in o["rows"] and 'href="/history/result/4"' in o["rows"] and 'aria-label="Open countries"' in o["rows"])
     check("nothing there yet: what to do, for each tab", [words(x).split(".")[0] for x in o["empty"]] == ["Nothing is saved yet", "Nothing is saved yet", "You have no saved reports yet", "You have no saved join results yet", "You have no saved answers about documents yet", "There are no calculations by AI programs outside of this app yet", "No explanation of a metric is saved yet"], o["empty"])
     check("nothing found: says what was looked for", "No saved answer mentions “x&lt;i&gt;”." in o["none"])
-    check("the six tabs and a labelled search box, on the tab and search of the address", all(t in words(o["page"]) for t in ("All Questions Auto-Analyze Joins Documents AI programs", "SEARCH QUESTIONS AND DATASETS"))
+    check("the seven tabs and a labelled search box, on the tab and search of the address", all(t in words(o["page"]) for t in ("All Questions Auto-Analyze Joins Documents Metrics AI programs", "SEARCH QUESTIONS AND DATASETS"))
           and re.search(r'aria-pressed="true"[^>]*>Joins<', o["page"]) and 'value="north"' in o["page"], words(o["page"]))
 
     print("\n== a saved answer ==")

@@ -185,7 +185,7 @@ def rights(db, a):
         check("no table of the design is missing", set(tables) == {*OWNED, "users", "identities", "sessions", "audit_entries", "erasures",
                                                                   "schema_migrations", "usage_all", "usage_models", "request_counts",
                                                                   "workspaces", "workspace_members", "workspace_invitations", "workspace_policy",
-                                                                  "dataset_column_rules", "ai_confirmations", "processes", "service_daily", "outside_tokens", "usage_outside"}, tables)
+                                                                  "dataset_column_rules", "ai_confirmations", "processes", "service_daily", "outside_tokens", "usage_outside", "outside_first", "outside_columns", "dataset_sources", "family_files"}, tables)
         check("... and the app only reads workspaces, members and privacy settings, and has no right on invitations", [t for t in tables if t.startswith("workspace") and right(t, "SELECT")] == ["workspace_members", "workspace_policy", "workspaces"]
               and not [t for t in tables if t.startswith("workspace") for w in ("INSERT", "UPDATE", "DELETE") if right(t, w)]
               and not c.execute("SELECT count(*) FROM information_schema.column_privileges WHERE grantee = 'ast_app' AND table_name LIKE 'workspace%' AND privilege_type <> 'SELECT'").fetchone()[0])
@@ -195,7 +195,7 @@ def rights(db, a):
         check("TRUNCATE, REFERENCES and TRIGGER nowhere", not [t for t in tables for w in ("TRUNCATE", "REFERENCES", "TRIGGER") if right(t, w)])
         check("whole-row UPDATE nowhere: only named columns", not [t for t in tables if right(t, "UPDATE")])
         check("nothing at all on audit entries and on counted requests: only through functions", not any(
-            right(t, w) for t in ("audit_entries", "request_counts", "outside_tokens", "usage_outside") for w in ("SELECT", "INSERT", "UPDATE", "DELETE")))
+            right(t, w) for t in ("audit_entries", "request_counts", "outside_tokens", "usage_outside", "outside_first", "outside_columns", "dataset_sources", "family_files") for w in ("SELECT", "INSERT", "UPDATE", "DELETE")))
         updatable = {(r[0], r[1]) for r in c.execute("SELECT table_name, column_name FROM information_schema.column_privileges "
                                                      "WHERE grantee = 'ast_app' AND privilege_type = 'UPDATE'")}
         check("the columns the app may change are the intended ones", updatable == {

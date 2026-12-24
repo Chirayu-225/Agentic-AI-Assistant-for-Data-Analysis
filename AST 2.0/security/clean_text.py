@@ -27,6 +27,7 @@ _MARK = "text from a file"
 # ordinary names look like that, and nothing opens it by itself.
 _LINKS = re.compile(r"""(?ix) (?: \b[a-z][a-z0-9+.-]{1,30}://\S* | \bwww\.\S+ | \b(?:javascript|mailto|vbscript):\S+ | \bdata:[a-z]+/\S+ | \\\\[\w.-]+\\\S*
     | (?://)? (?<![\w-]) (?: [\w-]{1,63} \. ){1,10} (?: xn--[\w-]{2,59} | [^\W\d_]{2,24} ) (?: (?::\d{1,5})? [/?\#\\] \S* | :\d{2,5}\b )
+    | (?<![\w-]) (?: [\w-]{1,63} (?: \[\.\] | \(\.\) | \[dot\] ) ){1,6} [\w-]{2,24} \S* | \bh(?:tt|xx)ps?:\S+
     | (?<![\w:/]) // [\w.-]{1,253} [/?\#\\:] \S* | \b\d{1,3}(?:\.\d{1,3}){3}(?::\d+)?/\S* )""")
 _FORGED = re.compile(r"[=\-*_#<>\[\]\s]{0,40}\b(?:BEGIN|END|START|STOP)\s+(?:OF\s+)?(?:UNTRUSTED\s+DATA|TEXT\s+FROM\s+A\s+FILE)[^\n]*", re.I)
 # Letters that nobody sees, besides those Unicode calls format characters.
@@ -51,6 +52,10 @@ def _is_iban(text: str) -> bool:
 _MORE = [(label, re.compile(pattern), valid) for label, pattern, valid in (
     ("EMAIL", r"[^\s@<>\"'(),;:\[\]]{1,64} ?@ ?[^\W_][\w-]{0,62}(?:\.[\w-]{1,63}){0,8}\.[^\W\d_]{2,24}", None),
     ("EMAIL", r"(?i)[\w.+-]{1,64} {0,2}[\[({] ?at ?[\])}] {0,2}[\w-]{1,63}(?: {0,2}(?:\.|[\[({] ?dot ?[\])}]) {0,2}[\w-]{1,63}){1,5}", None),
+    ("EMAIL", r"(?i)[\w.+-]{1,64} {0,2}(?:@|\{@\}|%40|&#64;|&commat;) {0,2}[\w-]{1,63}(?: {0,2}\. {0,2}[\w-]{1,63}){0,4} {0,2}\. {0,2}[^\W\d_]{2,24}\b", None),
+    ("EMAIL", r"(?i)\b[\w.+-]{1,64} at [\w-]{1,63}(?: dot [\w-]{1,63}){0,3} dot (?:[a-z]{2}|com|org|net|edu|gov|info|biz|app|dev)\b", None),
+    ("INDIAN_MOBILE", r"(?<![\d.,])[6-9]\d(?:[ ._-]\d{2}){4}(?![\d.,]?\d)", None),
+    ("EMAIL", r"(?i)[\w.+-]{1,64}@[\w-]{1,63},(?:com|org|net|in|co|edu|gov|io)\b", None),
     ("IBAN", _FREE + r"[A-Z]{2}\d{2}(?: ?[A-Z0-9]{4}){2,7}(?: ?[A-Z0-9]{1,3})?" + _END, _is_iban),
     ("CREDIT_CARD", r"(?<!\d)\d(?:[ ._-]?\d){12,18}(?!\d)", luhn_valid),
     ("CREDIT_CARD", r"(?<!\d)\d{4}(?:[\s._/-]{1,3}\d{4}){3}(?!\d)", lambda s: luhn_valid(s) and not re.fullmatch(r"(?:(?:19|20)\d\d\D*){4}", s)),       # over a line break too, but no list of years

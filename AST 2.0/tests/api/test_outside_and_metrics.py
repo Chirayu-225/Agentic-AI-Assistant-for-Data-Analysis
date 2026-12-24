@@ -4,7 +4,7 @@ test_outside_and_metrics.py - where the access for AI programs outside of the ap
   * nothing of the second group is given: no explanation, investigation, name of a metric, remembered word or figure that used one, also not by its id
   * newer data of a regular table is about people when a file before it was: without the column, after a deletion, when it is held, when a column is
     marked later, and when nobody was there (the daily sheet)
-  * two files that differ in a few rows cannot be compared
+  * of the files about people of a regular table only one gives figures (test_outside_together.py tries the ways around that)
   * deleting a file, an account, a pause, the privacy levels and the limits cover both
 
 Run from the "AST 2.0" folder:   python -m tests.api.test_outside_and_metrics
@@ -34,8 +34,8 @@ def main():
         import api
     from fastapi.testclient import TestClient
     from llm import llm_provider
-    from outside import files, summaries as sm
-    from storage import brief_rows, saved, schedules
+    from outside import calculate
+    from storage import brief_rows, schedules
     asked, replies = [], []
     llm_provider._call_groq, llm_provider.fallback_configured = (lambda prompt, *a, **k: (asked.append(prompt), replies.pop(0) if replies else "")[1]), lambda: False
     db = signed.database()
@@ -130,9 +130,9 @@ def main():
     counted = rows("SELECT (SELECT count(*) FROM history) + (SELECT count(*) FROM results WHERE kind NOT IN ('explanation', 'investigation'))")[0][0]
     check("the number of answers does not count them", lists["all"]["total"] == counted == len(lists["all"]["answers"]), (lists["all"]["total"], counted))
     check("the tab of metrics cannot be asked for", tool("list-answers", kind="metrics").status_code == 422)
-    used = {i for i, body in ((i, saved.get_answer(asha.user_id, i)) for i, kind in everything if kind == "answer") if saved.of_the_team(body.body)}
-    check("figures that used a metric, a word, a note or a rule are not given, the others are", len(used) >= 3 and all("value" not in opened[i] and "title" not in opened[i] for i in used)
-          and any("value" in o for i, o in opened.items() if i not in used), (len(used), opened))
+    typed = [o for o in opened.values() if o["success"] and o["kind"] not in ("calculation for an AI program", "Auto-Analyze report")]
+    check("in this workspace no typed question and no answer to one is given: each can hold such a name", len(typed) >= 4 and not any({"title", "value", "rows", "answer"} & set(o) for o in typed)
+          and not any("title" in a for a in lists["questions"]["answers"]) and any("value" in o for o in opened.values()), typed)
     routes = [(m, r.path) for r in api.app.routes if getattr(r, "endpoint", None) and r.endpoint.__module__ == "bi_routes" for m in r.methods]
     with contextlib.redirect_stdout(log):
         let_in = [(m, p) for m, p in routes if plain.request(m, p.replace("{", "").replace("}", ""), headers={**H, "authorization": f"Bearer {token}"}, json={}).status_code not in (401, 403)]
@@ -154,28 +154,25 @@ def main():
     check("(the first file is about people)", guarded(one) and closed(one))
     two, _ = upload(asha, "staff 2.csv", staff(base, name=False))
     state = newer(asha, people, two)
-    check("without the column with the names: still about people", state["state"] == "current" and guarded(two) and closed(two), (state, guarded(two)))
-    check("... and what is the same in both files is given", calc(two)["success"] and calc(two)["rows"] == calc(one)["rows"], calc(two))
+    check("without the column with the names: still about people", state["state"] == "current" and guarded(two) is True, (state, guarded(two)))
+    check("the file that was asked first gives its sum, and is the only one", closed(one) and calc(one)["success"] and calc(two) == {"success": False, "error": calculate.ONE_FILE} and calc(one)["success"])
     three, _ = upload(asha, "staff 3.csv", staff([*base, ("New Person", "East", 77777.0)], name=False))
     newer(asha, people, three)
-    refused = calc(three)
-    check("one person more than last week: no sum, so the new salary cannot be worked out", refused == {"success": False, "error": sm.CHANGED_LITTLE}, refused)
-    check("... nor by team, by a condition or as a number of rows", not any(calc(three, **p)["success"] for p in ({"group_by": ["team"]}, {"filters": [{"column": "team", "op": "=", "value": "East"}]}, {"select": [{"agg": "count", "as": "n"}]})))
+    check("one person more than last week: nothing, so the new salary cannot be worked out", calc(three)["error"] == calc(three, group_by=["team"])["error"] == calc(three, select=[{"agg": "count", "as": "n"}])["error"] == calculate.ONE_FILE)
+    said = tool("describe-dataset", dataset_id=three).json()
+    check("... not even the number of rows", said["rows"] is None and all(c["blanks"] is c["different_values"] is None for c in said["columns"]) and {d["id"]: d["rows"] for d in tool("list-data").json()["datasets"]}[three] is None, said)
     check("... the page of the app still answers", isinstance(send(asha, "POST", "/analyze", {"fileUrl": rows("SELECT 'local://' || left(file_sha256, 32) FROM datasets WHERE id = %s", three)[0][0], "filename": "staff 3.csv", "query": "what is the sum of amount?"}).get("resultData"), float))
-    many, _ = upload(asha, "staff 4.csv", staff([*base, *((f"New {i}", "East" if i % 2 else "West", 100.0 + i) for i in range(16))], name=False))
-    newer(asha, people, many)
-    check("sixteen more: given", calc(many)["success"], calc(many))
     held, _ = upload(asha, "staff held.csv", staff(base[:20], name=False).rename(columns={"day": "date"}))
     check("in a file that is held it is the same", newer(asha, people, held)["state"] == "held" and guarded(held) is True)
 
-    for d in (one, two, three, many):
+    for d in (one, two, three):
         send(asha, "DELETE", f"/datasets/{d}")
     check("(the regular table waits for a file)", send(asha, "GET", f"/feeds/{people}")["feed"]["current"] is None)
     after, _ = upload(asha, "staff 5.csv", staff(base, name=False, y=2))
     newer(asha, people, after)
-    check("after every file with names was deleted: newer data is still about people", guarded(after) and closed(after))
+    check("after every file with names was deleted: newer data is still about people", guarded(after) and closed(after) and calc(after)["error"] == calculate.ONE_FILE)
     send(asha, "DELETE", f"/feeds/{people}")
-    check("... also after the regular table was deleted", guarded(after) and closed(after))
+    check("... also after the regular table was deleted", guarded(after) and closed(after) and calc(after)["error"] == calculate.ONE_FILE)
     check("the names of the columns are kept as hashes only", not rows("SELECT 1 FROM datasets WHERE known_private::text ~ 'customer' UNION ALL SELECT 1 FROM feeds WHERE known_private::text || marked_private::text ~ 'customer'"))
 
     print("\n== a column that a person marks ==")
@@ -185,15 +182,16 @@ def main():
     b, fb = upload(asha, "desk 2.csv", staff(base, name=False, x=2))
     newer(asha, desks, b)
     by_team = {"group_by": ["team"], "select": [{"column": "team"}, *total["select"]]}
-    check("(before: it can be used)", calc(a, **by_team)["success"] and calc(b, **by_team)["success"])
+    marked = lambda d: {c["name"]: c["private"] for c in tool("describe-dataset", dataset_id=d).json()["columns"]}["team"]
+    check("(before: it is not private)", marked(a) is marked(b) is False and guarded(a) is guarded(b) is False)
     mark(asha, fa, True)
-    check("marked in the earlier file: private in the newer one at once", calc(a, **by_team)["success"] is calc(b, **by_team)["success"] is False and guarded(b) is True)
-    check("an owner's word for one file counts for that one", mark(asha, fb, False)["success"] and calc(b, **by_team)["success"] and calc(a, **by_team)["success"] is False)
+    check("marked in the earlier file: private in the newer one at once", marked(a) is marked(b) is guarded(b) is True and calc(b, **by_team)["success"] is False)
+    check("an owner's word for one file counts for that one", mark(asha, fb, False)["success"] and marked(b) is False and marked(a) is True)
     for d in (a, b):
         send(asha, "DELETE", f"/datasets/{d}")
     c, _ = upload(asha, "desk 3.csv", staff(base, name=False, x=3))
     newer(asha, desks, c)
-    check("after the marked file was deleted, the mark is on the next one, also for the app's own AI", dict(rows("SELECT name, private FROM dataset_column_rules WHERE dataset_id = %s", c)) == {"team": True} and calc(c, **by_team)["success"] is False)
+    check("after the marked file was deleted, the mark is on the next one, also for the app's own AI", dict(rows("SELECT name, private FROM dataset_column_rules WHERE dataset_id = %s", c)) == {"team": True} and marked(c) is True)
 
     print("\n== nobody is there: the daily sheet ==")
     from ingestion import data_connectors
@@ -226,7 +224,7 @@ def main():
     was = rows("SELECT id, known_private, marked_private FROM feeds ORDER BY id"), rows("SELECT id, known_private FROM datasets ORDER BY id")
     tried = as_ben("SELECT ast_file_arrived(%s, %s, ARRAY['x'], ARRAY['x'])", daily, brought), as_ben("SELECT ast_file_arrived(%s, %s, ARRAY['x'], ARRAY['x'])", bens, brought)
     check("nobody changes what is known about the files of another workspace", tried == ((False,), (False,)) and was == (rows("SELECT id, known_private, marked_private FROM feeds ORDER BY id"), rows("SELECT id, known_private FROM datasets ORDER BY id")), tried)
-    check("the app cannot take it away", {as_ben("UPDATE datasets SET known_private = '{}'"), as_ben("UPDATE feeds SET known_private = '{}'"), as_ben("SELECT ast_share_private(%s, '{}', '{}')", bens)} == {"InsufficientPrivilege"})
+    check("the app cannot take it away", {as_ben("UPDATE datasets SET known_private = '{}'"), as_ben("UPDATE feeds SET known_private = '{}'"), as_ben("SELECT ast_share_private(%s, '{}', '{}')", bens), as_ben("DELETE FROM outside_first"), as_ben("SELECT count(*) FROM outside_columns"), as_ben("SELECT count(*) FROM family_files"), as_ben("SELECT count(*) FROM dataset_sources")} == {"InsufficientPrivilege"})
 
     print("\n== levels, the switch, a pause and the limits ==")
     levels = {}

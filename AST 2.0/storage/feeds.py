@@ -110,6 +110,7 @@ def put(space, feed_id, dataset_id, state: str, complete_to: date, reasons: list
     `seen`: (dataset id, version id) of the current file this was compared with, or None. The regular table is locked, so of two files
     that arrive together the second one is compared with the first."""
     with database.transaction(space) as conn:
+        conn.execute("SELECT ast_family_lock()")
         if not conn.execute("SELECT 1 FROM feeds WHERE id = %s AND workspace_id = %s FOR UPDATE", (feed_id, str(space))).fetchone():
             return False
         now = conn.execute("SELECT f.dataset_id, d.current_version_id FROM feed_files f JOIN datasets d ON d.id = f.dataset_id WHERE f.feed_id = %s AND f.workspace_id = %s AND f.state = 'current'",
@@ -146,15 +147,6 @@ def leave_out(space, feed_id, dataset_id) -> bool:
     with database.transaction(space) as conn:
         return conn.execute("UPDATE feed_files SET state = 'replaced' WHERE feed_id = %s AND dataset_id = %s AND workspace_id = %s AND state = 'held'",
                             (feed_id, dataset_id, str(space))).rowcount > 0
-
-
-def earlier_files(space, dataset_id) -> list[str]:
-    """The other files of the regular tables this one is in that were added to the workspace before it, the oldest first."""
-    with database.transaction(space) as conn:
-        return [str(r[0]) for r in conn.execute(
-            "SELECT DISTINCT d.id, d.created_at FROM feed_files f JOIN feed_files g ON g.feed_id = f.feed_id AND g.workspace_id = f.workspace_id JOIN datasets d ON d.id = g.dataset_id "
-            "JOIN datasets me ON me.id = f.dataset_id WHERE f.dataset_id = %s AND f.workspace_id = %s AND (d.created_at, d.id) < (me.created_at, me.id) ORDER BY d.created_at, d.id",
-            (dataset_id, str(space))).fetchall()]
 
 
 def needed_columns(space, feed_id) -> dict[str, str]:

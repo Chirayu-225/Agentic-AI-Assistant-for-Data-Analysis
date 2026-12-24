@@ -24,8 +24,8 @@ from metrics import source
 from metrics.definition import Unusable, kind
 from metrics.periods import words
 from security import sending
-from security.private_columns import private_columns
-from storage import datasets, feeds, policy, versions
+from security.private_columns import names_hash, private_columns
+from storage import datasets, feeds, given_outside, policy, versions
 
 MAY_ACCEPT = ("cleaned", "older", "starts_later")
 _KIND = {"num": "numbers", "str": "text", "bool": "yes and no", "datetime": "dates", "other": "values of different kinds"}
@@ -103,6 +103,12 @@ def _about_people(space, dataset: datasets.Dataset, table: pd.DataFrame) -> dict
     return {"found": sorted(found), "columns": sorted(set(map(sending.key, table.columns)))}
 
 
+def _looked(space, dataset: datasets.Dataset, people: dict) -> None:
+    """So that it need not be read again for an AI program outside of the app."""
+    if NOT_KNOWN not in people["found"]:
+        given_outside.looked(space, dataset, map(names_hash, people["found"]))
+
+
 def _misfits(table: pd.DataFrame, needed: dict[str, str]) -> list[dict]:
     out = []
     for column, wanted in needed.items():
@@ -133,9 +139,11 @@ def begin(space, name: str, date_column: str, dataset: datasets.Dataset, complet
         raise Refused("Choose a column with dates. Without one, nothing can be said about weeks or months.")
     day = _checked_day(complete_to, known[date_column])
     versions.record_original(space, dataset.id)             # values are kept for a version, so there has to be one
+    people = _about_people(space, dataset, table)
     made = feeds.make(space, name, date_column)
-    if not feeds.put(space, made, dataset.id, feeds.CURRENT, day, [], None, **_about_people(space, dataset, table)):
+    if not feeds.put(space, made, dataset.id, feeds.CURRENT, day, [], None, **people):
         raise Refused("The regular table was changed meanwhile. Reload the page.")
+    _looked(space, dataset, people)
     return feeds.get(space, made)
 
 
@@ -164,6 +172,7 @@ def arrive(space, feed_id, dataset: datasets.Dataset, complete_to: date, accepte
         if state == feeds.HELD and before is not None and before.dataset_id == dataset.id:
             raise Refused(" ".join(map(reason_words, left)))        # it cannot hold itself: it stays as it is
         if feeds.put(space, feed.id, dataset.id, state, complete_to, left, (before.dataset_id, before.version_id) if before else None, **people):
+            _looked(space, dataset, people)
             return Outcome(state, left)
     raise Refused("Several files arrived at the same moment. Try again.")
 

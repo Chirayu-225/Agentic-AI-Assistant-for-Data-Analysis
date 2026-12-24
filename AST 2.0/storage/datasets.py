@@ -54,21 +54,23 @@ def clean_name(name: str) -> str:
     return text or "upload"
 
 
-def record(owner, sha256: str, name: str, size: int, source: str, origin: Optional[uuid.UUID] = None) -> None:
+def record(owner, sha256: str, name: str, size: int, source: str, origin: Optional[uuid.UUID] = None, made_from: Optional[tuple] = None) -> None:
     """The same file under the same name is one dataset, however often it is uploaded. `origin` is the saved join result it was
-    made from."""
+    made from, `made_from` (the ids of the datasets behind that, whether one is about people), see migration 0041."""
     with database.transaction(owner) as conn:
         conn.execute("INSERT INTO datasets (workspace_id, name, file_sha256, bytes, source, origin_result_id) VALUES (%s, %s, %s, %s, %s, %s) "
                      "ON CONFLICT (workspace_id, file_sha256, name) DO NOTHING", (str(owner), clean_name(name), sha256, size, source, origin))
+        if made_from is not None:
+            conn.execute("SELECT ast_made_from(%s, %s, %s::uuid[], %s)", (sha256, clean_name(name), list(made_from[0]), made_from[1]))
 
 
-def put_in_place(owner, writer: local_store.UploadWriter, name: str, source: str, origin: Optional[uuid.UUID] = None) -> str:
+def put_in_place(owner, writer: local_store.UploadWriter, name: str, source: str, origin: Optional[uuid.UUID] = None, made_from: Optional[tuple] = None) -> str:
     """The written file under its final name, and its record; returns its address."""
     import psycopg
     with local_store.lock(owner):
         url = writer.finish()
         try:
-            record(owner, writer.sha256, name, writer.size, source, origin)
+            record(owner, writer.sha256, name, writer.size, source, origin, made_from)
         except psycopg.errors.ForeignKeyViolation:          # the workspace was deleted meanwhile, or the join result it is made from
             local_store.remove_unrecorded(url, owner, recorded(owner))
             raise in_use.BeingDeleted() from None
@@ -80,12 +82,12 @@ def put_in_place(owner, writer: local_store.UploadWriter, name: str, source: str
     return url
 
 
-def save(owner, data: bytes, name: str, source: str, shape: Optional[tuple[int, int]] = None, origin: Optional[uuid.UUID] = None) -> str:
+def save(owner, data: bytes, name: str, source: str, shape: Optional[tuple[int, int]] = None, origin: Optional[uuid.UUID] = None, made_from: Optional[tuple] = None) -> str:
     """Stores bytes that did not come through POST /upload (an import, a join result) as a dataset; returns its address.
     `shape` is (rows, columns) when the caller knows it."""
     writer = local_store.UploadWriter(owner)
     writer.write(data)
-    url = put_in_place(owner, writer, name, source, origin)
+    url = put_in_place(owner, writer, name, source, origin, made_from)
     found = find(owner, url, clean_name(name)) if shape else None
     if found is not None and found.version is None:
         versions.record_original(owner, found.id, *shape)

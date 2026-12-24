@@ -136,3 +136,62 @@ A separate agent that did not write the code tried again to get more than allowe
 - Looking for it showed a small gap in the app that no test had hit. An account or a team is first marked to be deleted, and the processes are told a moment later. In between, a job could still have made an AI call. Now the counter that every AI call passes looks for the mark in the same statement, so no call is made after it.
 
 **A slow test.** `tests.api.test_ai_gate` ran into its limit of 300 seconds once in a full run. Its 30 sandbox processes each loaded the web test tools for nothing, which they no longer do, and the checks for code that fails first are now in `test_ai_gate_retries.py`. The same checks run, and the longer half takes 75 seconds. The limit was not raised.
+
+## Merge with the metrics pages
+
+The branch with metrics, monitoring and briefs (`docs/build-report-phase-2.md`) was merged. This is about the places where the two meet.
+
+**Checks on the final code:** the whole backend suite in one run, 203 of 203 modules, none skipped; the eval gate 56 of 56 with 0 verified and wrong; the type check and the build pass.
+
+**Broken safeguards:** 35 of 35 breaks are caught. In the first run 3 were missed because of weak tests, which were corrected; those 3 were then run again.
+
+**After the last fixes** the agent did not attack again.
+
+- **Migration:** `0041_people_in_regular_tables`. 0020 to 0023 are unchanged. A new database, and one at 0023 with saved results of every kind an outside program can make or read, end with the same tables, rules, functions and rights, and no row changes (`test_merge_migrations.py`).
+- **Kinds of saved results:** all five are allowed after every migration.
+
+A separate agent that had not written the code attacked the first version. That version compared the files of a regular table and refused differences of 1 to 4 rows. It did not hold.
+
+| Found | Fixed by |
+|---|---|
+| **High.** One person's amount from three files of a regular table, each pair far apart | One file gives figures, see below |
+| **High.** The same with a group that is small in one file only, a new name of the amount, new names of the groups, a deleted file or table, two tables that share a file | The same |
+| **High.** Marking a column as private let another column split the same rows | The columns that may split a figure are remembered and only get fewer |
+| **Medium.** Names of metrics and targets in the titles of saved answers | No typed question and no answer to one in a workspace with metrics, regular tables, dashboards or remembered words |
+| **Medium.** A dataset made from a join forgot that it is about people | It is marked when it is made, also when a column of its source is marked later. Older ones are marked by the migration, in doubt too |
+| **Medium.** Cleaning the first file, or figures given before a file belonged to the table | What was given is remembered with the version, for every file |
+| **Medium.** Slow with many files | Nothing is compared any more |
+| **Low.** The number of rows of a refused file was shown | Not given for files about people in a regular table, nor blanks and different values |
+| **Low.** More ways to write an email, a phone number or a web address | Masked |
+
+The same agent then attacked the new rule. The ways above were closed, and it found others:
+
+| Found | Fixed by |
+|---|---|
+| **High.** Two columns whose names differ only in a space or a capital letter counted as one, so the second could be used after all | The exact names are compared |
+| **High.** A file that was cleaned during a call gave its new figures under the old version | The table must be of the recorded version, and the version is compared again at the end |
+| **Medium.** A dataset from a join stayed open when its source became about people later, in four ways | One function in the database passes the state on: to every file of the family, to what was made from them, and from there on |
+| **Medium.** The same join saved a second time, or a file of that name that was there before | The state is set on the dataset that is there |
+| **Medium.** Names in a later version of one file did not count for the others | Every version is looked at before figures are given |
+| **Medium.** A refused file uploaded again was a new file | The content is recognised by its SHA-256 |
+| **Low.** Refusals before the first figure told whether a group had 5 rows | The first question counts, not the first answer |
+| **Low.** Regular tables from before the migration were not covered | The migration puts their files together |
+
+**The rule now.** Files that belong together are one family: the files of a regular table, of tables that share a file, and a second upload of one of them. The first file about people of a family that is asked for a figure, in the version it has then, is the only one that ever gives any. The database remembers it, also after a deletion, as ids and SHA-256 only.
+
+- **What it costs:** an outside program cannot calculate newer data about people once an earlier file was asked. The app itself can. Files that are not about people are not limited.
+- **An owner's "not private"** counts for that one file, which then leaves the rule.
+- **Left, on purpose:** two files that were uploaded separately and both gave figures before they came into one table; two versions of a file outside of a regular table; the limits of the second review.
+
+A third round repeated everything. All of the second round was closed. It found gaps in how the state is passed on, and these are fixed too:
+
+| Found | Fixed by |
+|---|---|
+| **Medium.** The way from a file to a join was lost when a file in between was deleted | A join remembers the family of its sources and the sources of its sources |
+| **Medium.** A version that could not be read counted as looked at when that file was asked first | It is looked at again the next time |
+| **Medium.** The first question about a table with 40 files reached the time limit | The files are looked at when they arrive |
+| **Low.** A mark did not count for the same content under another name outside of a regular table | The same content is one family everywhere |
+| **Low, from reading.** Two uploads of the same content at the same moment; the number of rows of a file whose sibling has a new version | One lock for both; no number until somebody looked |
+
+- **Also left:** when a regular table and all its files are deleted, nothing about them is remembered. A file that was refused gives figures if it is uploaded again after that.
+- **Also left:** while the stored file of one member cannot be read, the others count as about people. The message does not say why.

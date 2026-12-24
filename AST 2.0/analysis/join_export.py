@@ -82,9 +82,9 @@ def to_excel(df: pd.DataFrame) -> bytes:
     return buf.getvalue()
 
 
-def export_result(session_id: str, result_id: str, kind: str) -> dict:
+def export_result(session_id: str, result_id: str, kind: str, about_people=lambda sources: True) -> dict:
     """{"success", "content", "mediaType", "filename"} for "csv" and "xlsx"; {"success", "url", "filename", ...} for
-    "dataset"; {"success": False, "error"} otherwise."""
+    "dataset"; {"success": False, "error"} otherwise. `about_people(dataset ids)`: whether one of them is. Then the new dataset is too."""
     recorded = saved.get_result(session_id, result_id)
     if recorded is None and getattr(session_id, "team", False):
         return {"success": False, "error": EXPIRED}         # in a team the record says who may have it, not the memory of this process
@@ -104,8 +104,10 @@ def export_result(session_id: str, result_id: str, kind: str) -> dict:
         return {"success": False, "error": "Choose CSV, Excel or a new dataset."}
     if df.empty:
         return {"success": False, "error": "This result has no rows, so it cannot be used as a dataset."}
+    sources = [str(u.dataset_id) for u in recorded.used] if recorded else []
     try:
-        url = datasets.save(session_id, to_csv(df, False), f"{FILENAME}.csv", "join", df.shape, origin=recorded.id if recorded else None)
+        url = datasets.save(session_id, to_csv(df, False), f"{FILENAME}.csv", "join", df.shape, origin=recorded.id if recorded else None,
+                            made_from=(sources, not sources or about_people(sources)))
     except (local_store.UploadTooLarge, DatabaseUnavailable) as e:
         return {"success": False, "error": str(e)}
     return {"success": True, "url": url, "filename": f"{FILENAME}.csv", "rows": len(df), "columns": df.shape[1]}

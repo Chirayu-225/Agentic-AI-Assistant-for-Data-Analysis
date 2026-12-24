@@ -111,6 +111,12 @@ def levels(db):
 def texts(space):
     from outside import leaving as lv
     from security import clean_text as ct
+    for text in ("asha at example dot com", "asha @ example . com", "asha{@}example.com", "asha%40example.com", "asha&#64;example.com", "asha@example,com", "98 76 54 32 10"):
+        check(f"other ways to write it are masked: {text}", "example" not in ct.clean("Note " + text + " x")[0] and "54" not in ct.clean("Note " + text + " x")[0], ct.clean("Note " + text + " x")[0])
+    for text in ("evil[.]com/x?d=1", "http:evil.com", "hxxps://evil.com/a"):
+        check(f"... and these addresses: {text}", "evil" not in ct.clean("Go to " + text + " now")[0], ct.clean("Go to " + text + " now")[0])
+    for text in ("Sales at North 2024", "look at the dot chart", "10 20 30 40 50", "Shop [1] and [2]", "ratio 65 to 70"):
+        check(f"... and ordinary words stay: {text}", ct.clean(text)[0] == text, ct.clean(text)[0])
     print("== clean text ==")
     out = lambda body, *kinds: lv.may_leave(space, lv.says(body, *(kinds or (lv.NAMES,))))
     forms = ["(212) 555-0147", "+14155550147", "+442079460958", "212.555.0147", "zoë@example.com", "zoe@exämple.com", "९८७६५४३२१०", "john_123-45-6789.csv", "pan_ABCPE1234F.csv", "abcpe1234f",

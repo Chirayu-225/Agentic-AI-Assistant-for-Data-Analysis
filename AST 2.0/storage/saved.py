@@ -43,11 +43,6 @@ _HEAD_BYTES = 1024
 
 # ── what an answer may claim ─────────────────────────────────────────────────
 
-def of_the_team(body: dict) -> bool:
-    """Whether a definition of a metric, or something the workspace remembers, is in this answer."""
-    return bool(body.get("metric") or body.get("remembered"))
-
-
 def marks(kind: str, body: dict) -> dict:
     """How far an answer of this kind was checked, read from the answer itself. Used when it is saved and again when it is
     opened, so a reopened answer can never claim more than it did."""
@@ -61,7 +56,7 @@ def marks(kind: str, body: dict) -> dict:
     if kind == "question" and body.get("success") is not True:
         return {"status": "not_answered"}
     checked = kind in ("question", OUTSIDE) and (body.get("verification") or {}).get("status") == "verified"
-    return {"status": "cross_checked" if checked else "not_checked", **({"teams": True} if of_the_team(body) else {})}
+    return {"status": "cross_checked" if checked else "not_checked"}
 
 
 # ── the stored form ──────────────────────────────────────────────────────────

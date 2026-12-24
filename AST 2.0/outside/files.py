@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import contextlib
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 
 import pandas as pd
 
@@ -24,7 +24,7 @@ from outside import summaries
 from outside.leaving import COUNTS, NAMES, NotGiven, Own, says
 from security import clean_text, sending
 from security.private_columns import names_hash
-from storage import datasets, documents, feeds, local_store, policy, session_cache, versions, working_table
+from storage import datasets, documents, given_outside, local_store, policy, session_cache, versions, working_table
 
 NO_DATASET = "There is no such dataset in this workspace."
 MISSING = "The stored file of this dataset is missing, so nothing can be said about it. Upload it again in the app."
@@ -36,7 +36,7 @@ NO_HEADER = "The first line of this file looks like data and not like names of c
 CHANGED = "The privacy settings of this file were changed meanwhile, so nothing was given. Try again."
 MOST_COLUMNS = 200
 _NUMBER = re.compile(r"-?\d+(\.\d+)?")
-_about_people: dict[tuple, bool] = {}        # what earlier versions of a file held
+_about_people: dict[tuple, frozenset] = {}        # the private columns of the versions of a file
 
 READY, WAITING, HELD = Own("ready"), Own("a person must allow it in the app first"), Own("not given: a lot of personal data")
 _DOCUMENT = {"ready": READY, "indexing": Own("being indexed"), "failed": Own("could not be indexed"), "interrupted": Own("indexing was interrupted")}
@@ -65,9 +65,10 @@ def list_data(space, search: str = ""):
     docs, _ = documents.list_all(space)
     tables, docs = [d for d in tables if matches(d.name)], [d for d in docs if matches(d.name)]
     reports = policy.reports(space, [d.id for d in tables])
+    closed = given_outside.counts_closed(space)
     states = {d.id: _state(space, d.id, reports[str(d.id)]) if reports.get(str(d.id)) else Own("not checked for personal data yet") for d in tables}
     return says({
-        "datasets": [{"id": Own(d.id), "name": d.name, "version": d.version.number if d.version else 1, "rows": d.version.rows if d.version else None,
+        "datasets": [{"id": Own(d.id), "name": d.name, "version": d.version.number if d.version else 1, "rows": d.version.rows if d.version and str(d.id) not in closed else None,
                       "columns": d.version.columns if d.version and states[d.id] == READY else None, "state": states[d.id]} for d in tables],
         "documents": [{"id": Own(d.id), "name": d.name, "passages": d.chunk_count, "state": _DOCUMENT.get(d.status, Own("not ready")) if d.status != "ready" else _state(space, d.id, d.personal_data)}
                       for d in docs],
@@ -82,10 +83,10 @@ class Table:
     frame: pd.DataFrame
     private: list                   # columns whose values are never given
     guarded: bool                   # the table is about people: small groups are shown together
-    earlier: list = field(default_factory=list)         # of such a file of a regular table: the files before it, as (key, function that reads it)
+    alone: bool                     # ... and belongs to a regular table or was made from other files: its numbers of rows could be compared with theirs
 
 
-def _original(space, this: Open) -> pd.DataFrame:
+def _table_of_the_upload(space, this: Open) -> pd.DataFrame:
     content = local_store.load(this.url, space)
     if content is None:
         raise NotGiven(MISSING, "missing")
@@ -102,41 +103,53 @@ def _original(space, this: Open) -> pd.DataFrame:
 
 
 def _frame(space, this: Open) -> pd.DataFrame:
-    """The table that the pages work on: what cleaning left, or the file with the usual rules applied."""
+    """The table that the pages work on: what cleaning left, or the file with the usual rules applied. Always of the version that `this` names."""
     kept = working_table.get(space, this.key)
-    return kept.cleaned_df if kept is not None else _original(space, this)
+    wanted = None if this.version is None or this.version.is_original else str(this.version.id)
+    if (kept.version if kept is not None else None) != wanted:              # it was cleaned just now
+        raise NotGiven(CHANGED, "changed")
+    return kept.cleaned_df if kept is not None else _table_of_the_upload(space, this)
 
 
-def _was_about_people(space, this: Open, rules) -> bool:
-    """Whether an earlier version had a private column. Then today's rows are still about people, and an answer from that time names them.
-    In doubt, yes."""
+def _private_before(space, this: Open, rules) -> tuple[frozenset, bool]:
+    """(names_hash() of the columns that were private in an earlier version, whether all could be read). Today's rows are still about these people,
+    and an answer from that time names them."""
+    found, all_read = set(), True
     for v in versions.history(space, this.dataset.id):
         key = (str(space), this.dataset.file_sha256, str(v.id), frozenset(rules.private), frozenset(rules.public))
         if key not in _about_people:
             try:
-                found = bool(summaries.private_columns(_original(space, this) if v.is_original else versions.load(space, v)))
+                private = summaries.private_columns(_table_of_the_upload(space, this) if v.is_original else versions.load(space, v))
             except Exception as e:
                 print(f"[outside] an earlier version could not be looked at: {type(e).__name__}", flush=True)
-                return True
+                all_read = False
+                continue
             if len(_about_people) > 2000:
                 _about_people.clear()
-            _about_people[key] = found
-        if _about_people[key]:
-            return True
-    return False
+            _about_people[key] = frozenset(map(names_hash, private))
+        found |= _about_people[key]
+    return frozenset(found), all_read
 
 
-def _known(space, dataset, rules) -> frozenset:
-    """What was private in other files of its regular table, without what an owner said about this file."""
-    return policy.known_private(space, dataset.id) - {names_hash(n) for n in rules.public}
-
-
-def _earlier(space, dataset) -> list:
-    """The key says which version it is on now."""
-    def read(d):
-        return lambda: _frame(space, Open(space, d.url, d.name, d))
-    found = [datasets.get(space, i) for i in feeds.earlier_files(space, dataset.id)]
-    return [((str(space), str(d.id), str(d.version.id) if d.version else "", d.file_sha256), read(d)) for d in found if d is not None]
+def _look_at_the_others(space, dataset) -> bool:
+    """Looks for private columns in the files that belong together with this one and have a version in which nobody looked yet. Seldom: every call for
+    a file looks at that file. Returns whether all could be read."""
+    all_read = True
+    for other in given_outside.not_looked(space, dataset.id):
+        if (d := datasets.get(space, other)) is None:
+            continue
+        this = Open(space, d.url, d.name, d)
+        try:
+            with privacy.about(space, [this]) as rules:
+                before, read = _private_before(space, this, rules)
+                found = before | set(map(names_hash, summaries.private_columns(_frame(space, this))))
+        except Exception as e:  # noqa: BLE001 - whatever keeps it from being read
+            print(f"[outside] a file could not be looked at: {type(e).__name__}", flush=True)
+            found, read = frozenset(), False
+        if read or found:
+            given_outside.looked(space, d, found)
+        all_read = all_read and read
+    return all_read
 
 
 def _is_no_header(columns) -> bool:
@@ -160,12 +173,17 @@ def opened(space, dataset_id: str):
         frame = _frame(space, this)
         if _is_no_header(frame.columns):
             raise NotGiven(NO_HEADER, "no_header")
-        known = _known(space, dataset, rules)
+        all_read = _look_at_the_others(space, dataset)
+        before, read = _private_before(space, this, rules)
         found = set(summaries.private_columns(frame))
+        if read or before or found:                 # otherwise the next one has to look again
+            given_outside.looked(space, dataset, before | set(map(names_hash, found)))
+        about = given_outside.about(space, dataset.id)
+        known = about.known - {names_hash(n) for n in rules.public}                 # what an owner said counts for this file
         private = [c for c in frame.columns if c in found or names_hash(c) in known]
-        guarded = bool(private) or bool(rules.private) or bool(known) or _was_about_people(space, this, rules)
-        yield Table(dataset, frame, private, guarded, _earlier(space, dataset) if guarded else [])
-        if policy.column_rules(space, [dataset.id]) != marked or _known(space, dataset, rules) != known or held(space, dataset.id, "high" if rules.high else "none"):          # changed while this was made
+        guarded = bool(private) or bool(rules.private) or bool(known) or bool(before) or about.from_people or not (read and all_read)
+        yield Table(dataset, frame, private, guarded, guarded and (about.in_table or about.from_people))
+        if policy.column_rules(space, [dataset.id]) != marked or given_outside.about(space, dataset.id) != about or held(space, dataset.id, "high" if rules.high else "none"):          # changed while this was made
             raise NotGiven(CHANGED, "changed")
 
 
@@ -185,9 +203,9 @@ def _type(s: pd.Series) -> Own:
 
 def describe(space, dataset_id: str):
     with opened(space, dataset_id) as t:
-        columns = [{"name": str(c), "type": _type(t.frame[c]), "blanks": int(t.frame[c].isna().sum()), "private": c in t.private,
-                    "different_values": None if c in t.private else int(t.frame[c].astype(str).where(t.frame[c].notna()).nunique())} for c in list(t.frame.columns)[:MOST_COLUMNS]]
-        out = {"id": Own(t.dataset.id), "name": t.dataset.name, "version": t.dataset.version.number if t.dataset.version else 1, "rows": len(t.frame), "column_count": len(t.frame.columns),
+        columns = [{"name": str(c), "type": _type(t.frame[c]), "blanks": None if t.alone else int(t.frame[c].isna().sum()), "private": c in t.private,
+                    "different_values": None if c in t.private or t.alone else int(t.frame[c].astype(str).where(t.frame[c].notna()).nunique())} for c in list(t.frame.columns)[:MOST_COLUMNS]]
+        out = {"id": Own(t.dataset.id), "name": t.dataset.name, "version": t.dataset.version.number if t.dataset.version else 1, "rows": None if t.alone else len(t.frame), "column_count": len(t.frame.columns),
                "columns": columns, "small_groups_are_shown_together": t.guarded, "page": link(space, "/datasets")}
     audit_log.bind(filename=t.dataset.name[:80], dataset_id=str(t.dataset.id))
     return says(out, NAMES, COUNTS)

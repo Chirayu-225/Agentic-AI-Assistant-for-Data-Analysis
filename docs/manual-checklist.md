@@ -159,10 +159,10 @@ Use the access token and the files of the two sections above.
 | Do | Expect |
 |---|---|
 | Ask the AI program "What are my metrics, briefs and dashboards?" | It cannot see any of them |
-| Ask it for your saved answers, after you asked on the page *What was the net revenue?* | That answer is listed without its title. Explanations and investigations are not in the list |
+| Ask it for your saved answers, after you asked on the page *What was the net revenue?* | The answers are listed without titles, because the workspace has metrics now. Explanations and investigations are not in the list |
 | Make a small `staff 1.csv` with `day`, `customer_name`, `team`, `amount` and 24 invented people, and make it a regular table. Add `staff 2.csv` as newer data: the same without `customer_name`, and with one person more | On the page both can be used |
-| Ask the AI program for the total amount in `staff 1.csv`, then in `staff 2.csv` | The first is given. The second is refused, because the difference would be one person's amount |
-| Delete `staff 1.csv`, then ask again for the average for each day in `staff 2.csv` | Still refused: the app remembers that the rows are about people |
+| Ask the AI program for the total amount in `staff 1.csv`, then in `staff 2.csv` | The first is given. The second is refused with the reason: only one file of a regular table about people gives figures |
+| Delete `staff 1.csv`, then ask again for the total of `staff 2.csv` | Still refused: the app remembers that the first file was asked |
 
 ## Service page (A as administrator)
 

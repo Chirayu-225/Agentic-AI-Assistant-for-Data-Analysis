@@ -4,6 +4,7 @@ test_merge_migrations.py - the migrations of two branches that were built at the
   * a new database gets all of them in order
   * a database at 0023 that holds saved results of every kind an outside program can make or read gets the rest: every row is the same afterwards
   * both end with the same tables, columns, rules, functions, triggers and rights
+  * a database that has regular tables already gets their files put together by the last migration
   * every kind of saved result can still be saved, and the app reads the old ones
 
 Run from the "AST 2.0" folder:   python -m tests.storage.test_merge_migrations
@@ -133,6 +134,22 @@ def main():
         again = outside(token, "get-answer", type="result", id=mine["page"].rsplit("/", 1)[1])
         check("the access token still works, and a new calculation is saved", again["success"] and outside(token, "calculate", dataset_id=sales, plan={"select": [{"agg": "count", "as": "n"}]})["rows"] == [[60]], again)
         database.close()
+    print("\n== a database that has regular tables already, at the migration before the last one ==")
+    back = limited(len(every) - 1)
+    with pg.database() as old:
+        back()
+        with filled.connect(pg.ADMIN) as source_db, old.connect(pg.ADMIN) as target:
+            copy(source_db, target)
+        with old.connect("ast_owner", autocommit=True) as c:
+            ids = dict(c.execute("SELECT name, id FROM datasets").fetchall())
+            feed = c.execute("INSERT INTO feeds (workspace_id, name, date_column) VALUES (%s, 'Orders', 'day') RETURNING id", (str(space),)).fetchone()[0]
+            for name, state in (("sales.csv", "replaced"), ("lands.csv", "current")):
+                c.execute("INSERT INTO feed_files (feed_id, dataset_id, workspace_id, state, complete_to, reasons) VALUES (%s, %s, %s, %s, '2026-11-29', '[]')", (feed, ids[name], str(space), state))
+            c.execute("INSERT INTO dataset_column_rules (dataset_id, name, private) VALUES (%s, 'amount', true)", (ids["sales.csv"],))
+            old.migrate()
+            got = c.execute("SELECT count(*), count(DISTINCT family), bool_and(in_table), count(DISTINCT known_private), min(cardinality(known_private)) FROM datasets").fetchone()
+            check("its files belong together, and a private column of one counts for both", got == (2, 1, True, 1, 1), got)
+            check("... and typed questions are not given any more", c.execute("SELECT own_words FROM workspaces WHERE id = %s", (str(space),)).fetchone() == (True,))
     print("\n" + ("DONE - all passed" if not FAIL else f"DONE - {len(FAIL)} FAILURE(S): {FAIL}"))
     raise SystemExit(1 if FAIL else 0)
 
