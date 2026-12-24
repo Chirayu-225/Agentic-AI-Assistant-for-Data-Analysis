@@ -1,6 +1,6 @@
 # Manual test session
 
-One short session, about 30 minutes, with real sign-in and real model answers. The automated tests use stand-ins for Google, GitHub and the models, so only this session tries the real ones.
+One session of about 60 minutes, with real sign-in and real model answers. The automated tests use stand-ins for Google, GitHub and the models, so only this session tries the real ones.
 
 **Use throwaway files and two accounts whose data you do not mind deleting.** The last part deletes an account. Set the app up first as described in the README, "Getting started".
 
@@ -82,6 +82,32 @@ Use a small made-up spreadsheet with the columns `region`, `project`, `email`, `
 | In a team where B is a viewer, open **Privacy** as B | B sees the settings and cannot change them |
 
 What this cannot show: whether real models answer as well at *Strict*. Try your usual questions at both levels and note where the answers get worse.
+
+## Metrics, monitoring and briefs (A and B)
+
+Make two small files with the columns `day`, `region` and `amount`. *Week 1* holds about ten weeks up to last Sunday but one. *Week 2* is the same with one more week, in which one region is much lower. In a team of A (owner), add B as viewer.
+
+| Do | Expect |
+|---|---|
+| As A: upload *Week 1*, open **Metrics**, make it a regular table called Orders | It asks until which day the data is complete |
+| *Define a metric*: sum of `amount`, unit ₹, split by `region`, called Net revenue | A preview first; after saving, a chart by week. Check one week with a calculator |
+| Describe a metric in your own words | The form is filled in; nothing is saved before you save it |
+| On **Monitor**, watch Net revenue by week with a target and a rule for each kind: limit, change, unusual | The value beside its target |
+| Upload *Week 2* as newer data of Orders | Within a minute there is an alert for the last week, with a correct sentence. No AI call was used |
+| Upload a file without `region` as newer data | It is held, with the reason. The figures stay as they were |
+| On the page of the metric, look at **Why did it change** and the forecast | Your region is first. A forecast with a range, or a reason why there is none |
+| Under **Investigate** ask *Why did net revenue fall last week?* | The steps appear with what each found, and the answer is in the History |
+| Ask the same about *last quarter* | It says that it knows days, weeks and months only |
+| On **Dashboards**, pin the metric and one saved answer | Both are shown again after a reload |
+| On **Weekly brief**, make the brief for last week and *Let the AI write a summary* | Every figure is right. Note whether the sentences read well |
+| Open the draft in two tabs. Change the text in one, approve in the other | The second refuses, because the text was changed |
+| Approve it, and look at it as B | B sees the approved brief, not the drafts, and has no buttons to change anything |
+| On **Memory**, add the word *turnover* for Net revenue and a rule that leaves out one region. Ask *What was the turnover?* | The answer says which word and which rule were used and how many rows were left out. *Without rules* gives the other figure |
+| Set **Privacy** to *No AI*, then make another brief and investigation | Both work with text made by the app |
+| As A, switch on the weekly schedule for a time a few minutes from now | The draft appears by itself while the worker runs |
+| Optional: share a small Google Sheet with *anyone with the link* and add it as daily sheet | It is read at the time you chose. Take the sharing away: the page says that it could not be read |
+
+Also look up the requests per day of both models on the limits page of your Groq account, and set `LLM_MODEL_DAILY_LIMIT` a little under it.
 
 ## Service page (A as administrator)
 

@@ -18,7 +18,7 @@ interface Offered {
 
 export const BI = {
   feeds: { what: "regular table", list: ["GET", "POST"], actions: ["offer"], item: ["GET", "PATCH"], steps: { columns: "GET", files: "POST", "leave-out": "POST", daily: "POST" } },
-  metrics: { what: "metric", list: ["GET", "POST"], actions: ["preview", "from-words", "suggestions", "from-answer"], item: ["GET", "PATCH"], steps: { why: "GET", forecast: "GET", explain: "POST" } },
+  metrics: { what: "metric", list: ["GET", "POST"], actions: ["preview", "from-words", "suggestions", "from-answer", "investigate"], item: ["GET", "PATCH"], steps: { why: "GET", forecast: "GET", explain: "POST" } },
   kpis: { what: "watched figure", list: ["GET", "POST"], actions: [], item: ["GET", "PATCH"], steps: {} },
   alerts: { what: "alert", list: ["GET"], actions: [], item: ["GET", "PATCH"], steps: {} },
   schedules: { what: "schedule", list: ["GET"], actions: [], item: ["GET"], steps: {} },
@@ -213,6 +213,16 @@ export interface Why {
   data: { code: string; text: string }[];
   splits: WhySplit[];
   note: string;
+}
+
+/** What the specialists found for one question, as it is saved. */
+export interface Investigation {
+  title: string;
+  steps: { by: string; found: string[] }[];
+  calls: number;
+  lines: { text: string; ai?: boolean }[];
+  why?: Why;
+  outlook?: Outlook;
 }
 
 /** Something the workspace remembers for questions. */

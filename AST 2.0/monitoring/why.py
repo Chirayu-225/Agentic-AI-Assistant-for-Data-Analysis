@@ -39,7 +39,7 @@ def _side(v: values.Value, period: str) -> dict:
     return {"start": v.start.isoformat(), "name": periods.name(v.start, period), "value": v.value, "rows": v.rows}
 
 
-def where(space, feed: feeds.Feed, metric: metric_rows.Metric, period: str, start: Optional[date] = None, against: str = BEFORE) -> dict:
+def where(space, feed: feeds.Feed, metric: metric_rows.Metric, period: str, start: Optional[date] = None, against: str = BEFORE, splits: bool = True) -> dict:
     found = catalogue.series(space, feed, metric, period)
     if found.problem:
         raise Refused(found.problem)
@@ -56,7 +56,7 @@ def where(space, feed: feeds.Feed, metric: metric_rows.Metric, period: str, star
     dataset, _ = catalogue.current(space, feed)
     table = source.read(space, dataset)
     out = {"period": period, "against": against, "before": _side(before, period), "after": _side(after, period), "unit": d.unit, "name": metric.name, "version": metric.version_no,
-           "data": _data(space, dataset, metric, d, table, found, before, after, period), "splits": [_split(table, d, period, column, before, after) for column in d.splits], "note": NOTE}
+           "data": _data(space, dataset, metric, d, table, found, before, after, period), "splits": [_split(table, d, period, column, before, after) for column in d.splits] if splits else [], "note": NOTE}
     out["splits"].sort(key=lambda s: ("withheld" in s, -s.get("share", 0.0)))
     out["sentence"] = words.changed(metric.name, before.value, after.value, d.unit, before.start, after.start, period)
     return out

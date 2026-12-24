@@ -78,7 +78,7 @@ export function typedLimit(text: string): number | null | undefined {
   return /^\d{1,7}$/.test(t) && Number(t) <= 1_000_000 ? Number(t) : undefined;
 }
 
-export const JOB_NAMES: Record<string, string> = { index_document: "Index a document", auto_analyze: "Auto-Analyze", clean_agent: "Data Quality Agent" };
+export const JOB_NAMES: Record<string, string> = { index_document: "Index a document", auto_analyze: "Auto-Analyze", clean_agent: "Data Quality Agent", check_feed: "Check regular data", fetch_feed: "Read a shared sheet", make_brief: "Make a weekly brief", investigate: "Investigate a metric" };
 
 /** 1536 -> "1.5 KB" */
 export function size(bytes: number): string {

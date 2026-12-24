@@ -13,7 +13,7 @@ Ask plain-English questions about a spreadsheet and get numbers you can check. T
 
 | | |
 |---|---|
-| Automated test modules | **188**, all offline (no network, no API key) |
+| Automated test modules | **189**, all offline (no network, no API key) |
 | Eval gate | **56** hand-checked questions over 4 datasets: 56 correct, **0 wrong answers shown as verified** |
 | Adversarial suite | **92** attack checks: query-plan, sandbox, prompt injection, hijacked model, cross-session, resource |
 | Double computation | **10 of 10** injected engine faults caught; no false alarms over **2,500** random plans |
@@ -141,6 +141,19 @@ Every calculated spreadsheet answer has a **"How this was computed"** panel with
 - **Use the result**: download all of it as CSV or Excel, or use it as a new dataset, which goes through the same steps as an upload, the personal-data scan included. The whole result is saved with the answer, so it can be downloaded again from the history.
 - **Independent recount, for one kind of query only.** A *pure join* (whole tables joined on equal columns; nothing grouped, totalled, filtered, limited, de-duplicated or calculated; no nested query; no file over 50 MB) is joined a second time in pandas, and the row count and one key total are compared: *"Row count matched an independent recount"*, or a mismatch warning. Every other query keeps the BETA label and says why it was not cross-checked.
 
+### Metrics, monitoring and briefs
+Code computes every figure here, twice (DuckDB and pandas), and shows none that the two do not agree on. The AI may pick from a list, fill in a form that is checked, or put words around figures it never sees. All of it works without the AI.
+- **Regular tables**: say once that a file is the regular data of, for example, your orders, and until which day it is complete. A newer file takes its place. When a column is missing, a type is different or earlier weeks are gone, the new file is *held*, and the old one stays in use until somebody decides.
+- **Metrics**: a named calculation such as *Net revenue*: one aggregate, or one divided by another, with filters, a unit and columns to split by. It is written with a form, in your own words, or taken from an answer. Each change makes a new version. When a question names a metric, its saved definition is used, and the answer says which version.
+- **Monitor**: watch a metric by day, week or month, with a target and up to three rules: a limit, a change against the period before, or outside of the usual range. A check runs after newer data arrives. Each alert has a sentence made by code, and can be marked as seen or closed with a note. Alerts appear in the app only.
+- **Daily sheet** (off until an owner switches it on): reads one shared Google Sheet or Drive file once a day.
+- **Why did it change**: shows in which groups the change is, and first whether the data itself looks odd (few rows, repeated rows, blanks). It says where a change is, never what caused it.
+- **Forecast**: the best of five simple methods, tried on the past of the metric, with a range. When there is too little data or no method is good enough, it says so and gives none.
+- **Dashboards**: up to 5 pages with up to 12 tiles: metrics, saved answers and joins.
+- **Weekly brief**: a draft every Monday, or when you ask. A person reads it, may change the text, and approves it. An approved brief never changes. If the data, a definition or the text changed after you opened it, it is not approved. PDF download.
+- **Memory**: words that mean a metric, rules that leave rows out of questions, and notes. People write it, never the AI. Each answer says what was used, and the rules can be switched off for one question.
+- **Investigate**: ask why a metric changed. Specialists with a fixed job each (data checker, monitor, analyst, forecaster, writer) do at most 8 steps in 120 seconds with at most 3 AI calls. They can only read. The answer is saved in the History.
+
 ### Security and operations
 - **Sandbox** for model-written code: an AST check refuses `import`, dunder access and dangerous attributes (including names built at runtime); pandas, NumPy, Plotly and DuckDB objects are reached only through attribute-allowlist proxies; the worker runs with a reduced environment (no API keys), an OS-enforced memory cap (Windows Job Object, Unix `RLIMIT_AS`) and a timeout; results come back over a strict JSON/Parquet/NumPy codec, never pickle.
 - **Prompt-injection fence**: uploaded text sits between randomly tagged markers, and marker look-alikes in the data are removed, including Unicode disguises (zero-width spaces, full-width letters, soft hyphens).
@@ -189,6 +202,10 @@ flowchart LR
 | `ingestion/` | File readers, encoding detection, Google Drive and MySQL connectors, PDF table extraction |
 | `data_cleaning/` | Rule-based cleaning, Data Quality Agent and its prompts, data checks, fill and scale services, audit trail |
 | `analysis/` | Question answering: shortcuts, typed query plan, independent verifier, auto-analyze, multi-table joins, profiler |
+| `metrics/` | Periods, metric definitions, values computed twice, parts of a change, the usual range, forecasts, the catalogue, memory in questions |
+| `monitoring/` | Newer files of a regular table, rules and alerts, the daily sheet, "why did it change", and the sentences for figures |
+| `briefs/` | The facts and the text of a weekly brief |
+| `agents/` | Specialists with a fixed job: a metric from words, sentences without figures, an investigation |
 | `execution/` | Sandbox: AST guard, proxies, subprocess limits, result codec |
 | `llm/` | Model calls, caching, daily budget, fallback provider, circuit breaker, request deadline |
 | `rag/` | Document indexing and cited answers |
@@ -196,7 +213,7 @@ flowchart LR
 | `storage/` | Each user's files, datasets and their versions, caches per user, accounts database |
 | `audit/` | Hash-chained audit log and the change ledger |
 | `auth/` | Accounts, linked sign-ins, sessions and the signed user token |
-| `jobs/` | The worker, a second program that takes long work from the queue: indexing, Auto-Analyze and the Data Quality Agent |
+| `jobs/` | The worker, a second program that takes long work from the queue: indexing, Auto-Analyze, the Data Quality Agent, checks of regular tables, the daily sheet, briefs and investigations. It also holds the clock for work that comes back by itself |
 | `start.py` | Starts the backend and one worker together |
 | `erasure/` | Deleting one item or a whole account, what goes with it in words, and finishing after a stop |
 | `evaluation/` | Eval harness, eval gate, cleaning benchmark — measures the rest, imported by nothing |
@@ -482,7 +499,7 @@ From the `AST 2.0` folder, in PowerShell (the whole suite takes several minutes)
 .\astfs\Scripts\python.exe run_tests.py
 ```
 
-That runs all 188 test modules, offline. Words after it run only the modules whose name contains them:
+That runs all 189 test modules, offline. Words after it run only the modules whose name contains them:
 
 ```powershell
 .\astfs\Scripts\python.exe run_tests.py storage llm
@@ -606,6 +623,14 @@ All routes are `POST` unless noted, take JSON, and require the `X-Service-Secret
 | `/analyze` | Answer a question (shortcut → plan → Python fallback) |
 | `/auto-analyze/start`, `/clean/agent/start` | Put Auto-Analyze or the Data Quality Agent into the queue; the answer is an id |
 | `/jobs/status`, `/jobs/cancel`, `/jobs/latest` | How such a job is going and what it answered; cancel it; what runs or was finished for one dataset |
+| `GET` and `POST /feeds`, `/feeds/offer`, `/feeds/{id}/files`, `/feeds/{id}/leave-out`, `/feeds/{id}/daily`, `GET /feeds/{id}/columns` | Regular tables: list and make, offer a new file to them, take or leave out a file, the daily sheet, columns for the form |
+| `GET` and `POST /metrics`, `/metrics/preview`, `/metrics/from-words`, `/metrics/suggestions`, `/metrics/from-answer` | Metrics: list and define, try one, write one from words, suggestions, from a saved answer |
+| `GET /metrics/{id}/why`, `GET /metrics/{id}/forecast`, `/metrics/{id}/explain`, `/metrics/investigate` | Where a change is, a forecast, save the explanation, queue an investigation |
+| `GET` and `POST /kpis`, `GET /alerts`, `PATCH /alerts/{id}`, `GET /schedules` | Watched figures, alerts and what was done about them, what runs by itself |
+| `GET` and `POST /dashboards`, `/dashboards/{id}/pin`, `/dashboards/{id}/unpin` | Dashboards and their tiles |
+| `GET` and `POST /briefs`, `/briefs/schedule`, `/briefs/{id}/write`, `/briefs/{id}/decide`, `/briefs/{id}/again` | Weekly briefs: list and make, the schedule, a short text by the AI, approve or reject, a new draft |
+| `GET` and `POST /memory`, `/memory/preview` | What the workspace remembers, and how many rows a rule would leave out |
+| `GET`, `PATCH` and `DELETE` of `/feeds/{id}`, `/metrics/{id}`, `/kpis/{id}`, `/dashboards/{id}`, `/briefs/{id}`, `/memory/{id}`, and `GET .../deletion` | One item: read, change, delete, and what goes with it |
 | `/auto-analyze`, `/auto-analyze/chart`, `/auto-analyze/follow-up` | Verified findings and charts; grounded follow-ups |
 | `/clean`, `/clean/agent`, `/clean/fill`, `/clean/scale` | Rule cleaning, AI cleaning, exact fills, scale review |
 | `/data-checks` | Value checks (negatives, dates, encoding) |
@@ -632,6 +657,12 @@ All routes are `POST` unless noted, take JSON, and require the `X-Service-Secret
 - **Not every name or kind of personal data is recognised.** *Strict*, private columns and *No AI* send less, but only *No AI* sends nothing. What was already sent cannot be taken back.
 - **Deleting has limits**: see "What deleting cannot reach" above. A file that another program holds open is removed as soon as it is closed.
 - **Taking secrets out of saved answers goes by shape** (known key formats, `password=...`, addresses with a login). A secret that looks like an ordinary word is saved as typed. The whole table of a join is your own data and is not searched.
+- **A metric is as good as its definition and its data.** Both computations can agree on a wrong definition, or on a file that is wrong but looks normal.
+- **"Why did it change" shows where, not why.** A cause outside of the table is not in it.
+- **Metrics need a file of up to 50 MB** with a date column. There are calendar months and weeks from Monday only.
+- **Memory rules count for questions about one table only**, not for metric pages, alerts, briefs, joins, Auto-Analyze, documents or very large files. The answer says so where a metric or a large file is concerned.
+- **Alerts and briefs are made only while the worker runs.** After a pause only the latest brief is made. Nothing is mailed.
+- **The daily sheet must be shared with "anyone with the link"**, so anybody with the link can read it. Every changed file is kept as a dataset until you delete it.
 - **The sandbox is a hardened process, not a container or VM.**
 - **`SANDBOX_LOCAL_FAST_MODE` is a developer setting that turns off sandbox isolation**; the headings still say "sandbox" when it is on.
 - **Prompt injection is reduced, not solved**; a model that obeys injected text still cannot get past the validator or the sandbox.

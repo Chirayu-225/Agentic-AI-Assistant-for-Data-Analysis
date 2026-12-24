@@ -189,6 +189,48 @@ Short sections for the project report, one for each feature. "Tested" means an a
 **How it was tested.** `test_limit_and_pause.py` pauses an account while a job of it runs: the job makes no more AI call and saves nothing. Others in the same team go on working. After resuming, the same session works again. Two administrators who pause each other at the same moment: one always stays.
 **Limits.** An AI call that is already on its way is not cut off. Cancelled jobs must be started again by hand.
 
+## Regular tables and metrics
+
+**What it does.** A person says which file is the regular data of something, such as orders, and until which day it is complete. On it they define metrics: named calculations that everybody in the workspace uses in the same way.
+**How it works.** A newer file takes the place of the old one only after code has compared the two. With a missing column, another type or lost weeks it is held. A definition is a closed form: one calculation or a ratio, filters, a unit, columns to split by. Each value is computed with DuckDB and with pandas and is kept only when both agree. A change makes a new version. The AI may write a definition from words, but it is checked like something that a person sent.
+**How it was tested.** `test_calculations.py` has three made-up tables with changes planted on purpose; the expected figures were written down before the code. In 10,000 random cases the parts add up to the whole. Two uploads at once, a damaged file and every role were tried.
+**Limits.** Files up to 50 MB with a date column. Weeks from Monday and calendar months only. A wrong definition gives a wrong figure that both computations agree on.
+
+## Monitoring, alerts and schedules
+
+**What it does.** The app checks watched figures after each newer file and raises an alert when a rule is broken. An owner can have a shared sheet read once a day.
+**How it works.** A check is a job in the queue and asks no AI. The database allows one alert for a rule and a period, so two workers cannot make two. A schedule works with the rights of the owner who switched it on, and stops by itself when that person is no owner any more.
+**How it was tested.** `test_monitoring.py`, `test_clock.py` and `test_daily_sheet.py`: a crash in the middle, two workers, a computer that was off for three weeks, a person who was removed, a sign-in page in place of the sheet. No real Google address was used.
+**Limits.** Alerts appear only in the app. Nothing happens while the worker is off. Limits that are chosen badly give too many or too few alerts.
+
+## Why did it change, and what comes next
+
+**What it does.** Shows in which groups a change is, whether the data itself looks odd, and a forecast with a range.
+**How it works.** The parts are computed by code and must add up to the change, or they are not shown. Five simple forecast methods are tried on the past of the metric, and the best one is used if it is good enough.
+**How it was tested.** `test_outlook.py` changes the future and checks that the forecast stays the same, so no later value is ever read. On made-up series the range holds the real value as often as it says.
+**Limits.** It shows where, never the cause. Many real series are too short or too uneven for a forecast, and the app then gives none.
+
+## Dashboards and the weekly brief
+
+**What it does.** Dashboards show pinned metrics and saved answers. Every week the app makes a draft brief about the watched figures, and a person approves it.
+**How it works.** All facts are computed before a word is written. Approving names a check sum of the exact text and figures that the person saw; if anything changed since, the database refuses. An approved brief cannot be changed, not even by the app.
+**How it was tested.** `test_briefs.py` and `test_dashboards.py`: two approvals at once, data that changed after the page was opened, a viewer who sends the request directly, a deleted source file.
+**Limits.** A person can approve without reading. A PDF that was downloaded cannot be taken back. Whole Auto-Analyze reports cannot be pinned.
+
+## Sentences by the AI, without figures
+
+**What it does.** The AI can add a few sentences to a brief, an explanation or an investigation.
+**How it works.** It never sees a figure. It writes named slots, and code puts the figures in. Beside slots it may use only words from a short fixed list, without directions, sizes, causes or "not". A sentence that breaks a rule is dropped. Without a usable sentence the text made by code stays.
+**How it was tested.** `test_writer.py`: figures in digits and in words, a false direction, two facts mixed, a metric whose name is an instruction, a crash after the call, no calls left, *Strict* and *No AI*.
+**Limits.** The sentences are simple. How often a real model writes usable ones was not measured.
+
+## Memory and investigations
+
+**What it does.** A workspace can remember words, rules and notes. *Investigate* answers why a metric changed with specialists that each do one fixed step.
+**How it works.** People write the memory, never the AI, and entries with personal data are refused. Rules are filters that code applies. An investigation runs as a job with at most 8 steps, 120 seconds and 3 AI calls. The specialists can only read; the list of functions they can reach is checked by a test.
+**How it was tested.** `test_memory.py` and `test_investigation.py`: a planted instruction in a note, a role that is taken away in the middle, each limit, newer data in the middle, and the whole answer without AI.
+**Limits.** Rules count for questions only, not for metric pages. An investigation is about one saved metric. If a colleague saves a false note, answers can be misled by it, but each answer shows what was used.
+
 ## Clean-up of old data
 
 **What it does.** A command lists data left from before accounts and removes it only when asked.

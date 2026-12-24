@@ -8,6 +8,7 @@ import FallbackNotice from "@/components/FallbackNotice";
 import type { UploadedFile } from "@/components/FileUpload";
 import { BriefText } from "@/components/BriefPage";
 import { StatusLabel } from "@/components/HistoryList";
+import { InvestigationFacts } from "@/components/Investigate";
 import JoinResult from "@/components/JoinResult";
 import MiniMarkdown from "@/components/MiniMarkdown";
 import { useOpenFile } from "@/components/OpenFile";
@@ -15,7 +16,7 @@ import PinTo from "@/components/PinTo";
 import RagResultDisplay from "@/components/RagResultDisplay";
 import ResultDisplay from "@/components/ResultDisplay";
 import { WhyFacts } from "@/components/WhyPanel";
-import type { Explanation } from "@/lib/bi";
+import type { Explanation, Investigation } from "@/lib/bi";
 import { plainError } from "@/lib/plainError";
 import type {
   AnalyzeResponse,
@@ -149,6 +150,13 @@ export function SavedAnswer({
       </div>
     );
   }
+  if (item.kind === "investigation") {
+    return (
+      <div className="border border-border rounded-lg p-6 bg-panel">
+        <InvestigationFacts found={response as unknown as Investigation} />
+      </div>
+    );
+  }
   return <ResultDisplay result={response as unknown as AnalyzeResponse} />;
 }
 
@@ -235,7 +243,7 @@ export default function SavedItem({ type, id }: { type: "answer" | "result"; id:
             )}
           </div>
           <DocumentChanged document={data.document} onAgain={askAgain} />
-          {item.kind !== "explanation" && (
+          {item.kind !== "explanation" && item.kind !== "investigation" && (
           <VersionChanged
             sources={sources}
             again={item.kind === "auto_analyze" ? "Open the dataset to run Auto-Analyze again" : "Ask again on the current version"}

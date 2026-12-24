@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { Button, Note, Problem, Section, Waiting } from "@/components/BiParts";
+import Investigate from "@/components/Investigate";
 import MetricForm from "@/components/MetricForm";
 import MetricWords from "@/components/MetricWords";
 import { useWorkspace, WorkspaceLink } from "@/components/OpenWorkspace";
@@ -87,6 +88,11 @@ export default function MetricsHome() {
         {metrics?.length === 0 && !defining && <Note>A metric is a calculation with a name, such as Net revenue. {ready ? "It is computed by code, twice, and never by the AI." : "It needs a regular table first."}</Note>}
         {metrics && metrics.length > 0 && <MetricRows metrics={metrics} />}
       </Section>
+      {mayChange && metrics && metrics.length > 0 && (
+        <Section title="INVESTIGATE">
+          <Investigate />
+        </Section>
+      )}
       <RegularTables onChanged={read} />
     </div>
   );

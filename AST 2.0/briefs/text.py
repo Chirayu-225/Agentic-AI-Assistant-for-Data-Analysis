@@ -53,8 +53,7 @@ def slots(facts: dict) -> dict[str, dict[str, str]]:
         if f["where"]:
             one["where"] = words.inside(f["where"])
         if f["expected"]:
-            e = f["expected"]
-            one["expected"] = f"expected to be about {words.figure(e['value'], f['unit'])} in the {e['name']}, and probably between {words.figure(e['low'], f['unit'])} and {words.figure(e['high'], f['unit'])}"
+            one["expected"] = words.expected_slot(f["expected"], f["unit"], "week")
         out[f"f{i}"] = one
     count = len(facts["alerts"]) + facts["moreAlerts"]
     if count:

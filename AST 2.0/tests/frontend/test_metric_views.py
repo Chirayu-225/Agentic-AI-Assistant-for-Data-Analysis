@@ -56,6 +56,7 @@ process.stdout.write(JSON.stringify({
   picture: out(h(load("components/DashboardTile").PictureNote, { data: { success: true, item: { id: "a", kind: "question", title: "q", savedAt: "2026-12-14T00:00:00Z" }, sources: [{ id: "d", name: "one.csv", versionNo: 1, currentVersionNo: 2, changed: true }] } })),
   memory: [[{}, true], [{ enabled: false, addedBy: "ben@example.com" }, false]].map(([o, mayChange]) => out(h(load("components/MemoryHome").EntryRow, { entry: { id: "e", kind: "rule", sentence: "Rows are left out where <b>x</b> is yes", enabled: true, feed: "Sales", addedAt: "2026-12-14T00:00:00Z", addedBy: null, ...o }, mayChange, busy: false, onSwitch() {}, onDelete() {} }))),
   remembered: [[{}, true], [{ rules: false, rulesOff: true, used: [] }, true], [{}, false]].map(([o, may]) => out(h(load("components/Remembered").default, { found: { used: [{ id: "e", kind: "note", text: "The <i>south</i> office" }], sentence: "Used 1 rule and 1 note.", rules: true, rulesOff: false, ...o }, onWithoutRules: may ? () => {} : undefined }))), noMemory: out(h(load("components/Remembered").default, { found: undefined })),
+  investigated: [{}, { calls: 0, why: undefined }].map((o) => out(h(load("components/Investigate").InvestigationFacts, { found: { title: "t", calls: 2, lines: [{ text: "Net fell.", ai: true }], steps: [{ by: "Data checker", found: ["Complete <b>up to</b> Sunday."] }, { by: "Monitor", found: ["Net fell by 27.5%."] }], why: why({}), ...o } }))),
   told: out(h(load("components/BriefPage").BriefText, { lines: [{ text: "Net fell by 27.5%.", ai: true }, { text: "Plain." }] })),
   brief: out(h(load("components/BriefPage").BriefText, { lines: brief({}).lines })), briefFacts: out(h(load("components/BriefPage").BriefFacts, { facts: brief({}).facts })),
   briefRows: out(h(load("components/BriefsHome").BriefRows, { briefs: ["draft", "approved", "rejected", "expired", "replaced"].map((state) => brief({ id: state, state })) })),
@@ -123,6 +124,9 @@ def main():
     a, b = o["outlook"]
     check("no forecast: the reason; a forecast: the sentence, the assumption, a dashed line and a band", "No forecast. At least 23 are needed." in a and "stroke-dasharray" not in a.lower() and all(x in b for x in ("It may be about 5.", "This assumes it.", "8 of 10")) and 'stroke-dasharray="6 4"' in b.lower() and 'opacity="0.12"' in b, b[-600:])
     print("\n== what is remembered ==")
+    a, b = (views.words(x) for x in o["investigated"])
+    check("an investigation: each step with who did it and what it found, as text, and how often the AI was asked", all(x in a for x in ("1. Data checker", "Complete <b>up to</b> Sunday.", "2. Monitor", "The AI was asked 2 times.", "WHERE IS IT?")) and "<b>" not in o["investigated"][0], a)
+    check("... without AI and without parts", "The AI was not asked." in b and "WHERE IS IT?" not in b, b)
     a, b = (views.words(x) for x in o["memory"])
     check("an entry: its sentence as text, its table, and what can be done", all(x in a for x in ("Rows are left out where <b>x</b> is yes", "RULE · Sales", "Switch off")) and "<b>" not in o["memory"][0], a)
     check("... for a viewer without buttons, with who added it and that it is off", "Switch o" not in b.replace("switched off", "") and "added by ben@example.com" in b and "switched off" in b, b)

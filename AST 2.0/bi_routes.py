@@ -12,11 +12,11 @@ from typing import Annotated, Literal, Optional
 
 from pydantic import BaseModel, Field
 
-from agents import metric_specialist, writer
+from agents import investigation, metric_specialist, writer
 from audit import audit_log
 from briefs import facts as brief_facts, text as brief_text
 from erasure import goes_with
-from jobs import brief_job
+from jobs import brief_job, investigation_job
 from jobs import dataset as dataset_work
 from jobs import privacy
 from llm.resilience import UserFacingError
@@ -35,7 +35,7 @@ NO_SUCH_KPI = {"success": False, "error": "This figure is not watched any more. 
 NO_SUCH_ALERT = {"success": False, "error": "This alert is not available. Reload the page to see your list."}
 NO_SUCH_FILE = {"success": False, "error": "This dataset is not available. Reload the page to see your list."}
 IN_PATH = "feeds|metrics|kpis|alerts|schedules|dashboards|briefs|memory"                       # the first parts of these addresses, for the log, which leaves the ids out
-SAID = (remembered.Refused, brief_facts.Refused, brief_text.Refused, why.Refused, sheet.Refused, job_queue.TooMany, UserFacingError, rules.Refused, metric_specialist.Refused, feeds.Refused, arrivals.Refused, catalogue.Refused, source.NotReadable, definition.Unusable)        # their text is written for the user
+SAID = (investigation.Refused, remembered.Refused, brief_facts.Refused, brief_text.Refused, why.Refused, sheet.Refused, job_queue.TooMany, UserFacingError, rules.Refused, metric_specialist.Refused, feeds.Refused, arrivals.Refused, catalogue.Refused, source.NotReadable, definition.Unusable)        # their text is written for the user
 
 Id = Annotated[str, Field(max_length=64)]
 
@@ -120,6 +120,10 @@ class DailySheet(BaseModel):
     time: Annotated[str, Field(pattern=r"^([01]\d|2[0-3]):[0-5]\d$")] = "06:00"
     timeZone: Annotated[str, Field(max_length=60)] = schedules.ZONE
     enabled: bool = True
+
+
+class Investigated(BaseModel):
+    question: Annotated[str, Field(max_length=investigation.MOST_TEXT)]
 
 
 class ToRemember(BaseModel):
@@ -547,6 +551,16 @@ def add(app, tools: SimpleNamespace) -> None:
             saved.save_result(space, item, saved.EXPLANATION, title, json.dumps({"success": True, "lines": lines, "why": found, "metric": str(m.id)}, ensure_ascii=False), [saved.source_of(d)])
             audit_log.record("explanation_saved")
             return {"success": True, "saved": str(item), "lines": lines, "note": note or ("" if said else "The AI wrote nothing that could be used, so the text is made by the app.")}
+        return answer(work)
+
+    @app.post("/metrics/investigate")
+    def investigate(req: Investigated, space: Changes):
+        """Understands the question and queues the work. The page follows it with /jobs/status; the answer is saved in the history."""
+        limit("medium", space.person)
+
+        def work():
+            job, understood = investigation_job.ask(space, req.question)
+            return {"success": True, "jobId": str(job), "understood": understood}
         return answer(work)
 
     @app.get("/metrics/{metric_id}/forecast")

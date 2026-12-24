@@ -109,6 +109,11 @@ def slots(name: str, unit: str, before, after, before_name: str, after_name: str
     return out
 
 
+def expected_slot(step: dict, unit: str, period: str) -> str:
+    name = step["name"] if period == periods.WEEK else f"{period} {step['name']}"
+    return f"expected to be about {figure(step['value'], unit)} in the {name}, and probably between {figure(step['low'], unit)} and {figure(step['high'], unit)}"
+
+
 def inside(sentence: str) -> str:
     """A sentence of this module as a part of another one: without its full stop, and beginning small."""
     return sentence[:1].lower() + sentence[1:].rstrip(".")

@@ -128,8 +128,17 @@ One section for each step of section 13 in [the design](design/phase-2.md), in t
 
 ## R1: memory
 
+- **Commit:** `5631255`
 - **Checks:** suite 188 of 188; the eval gate (56 of 56 correct), the type check and the build passed.
 - **Safeguards broken:** 7, all caught. One was caught only after a test was made stricter.
 - **Migration:** `0039_memory.sql`
 - **Changes from the design:** rules count for questions about one table only, not for metric pages, alerts, briefs, joins, Auto-Analyze, documents or very large files. An entry is never changed, only switched off or deleted. The AI suggests none.
 - **Risks:** a false note of a colleague can mislead answers; each answer shows what was used.
+
+## R2: investigations
+
+- **Checks:** suite 189 of 189; the eval gate (56 of 56 correct), the type check and the build passed.
+- **Safeguards broken:** 10, all caught. One was caught only after a test was made stricter.
+- **Migration:** none.
+- **Changes from the design:** the question is understood before the job begins, so that the job holds no text. It is about one saved metric, and about one day, week or month. The page says which stage the job is in, not which specialist is at work.
+- **Risks:** a real model was not tried.

@@ -42,7 +42,7 @@ PACKAGES = ["agents", "analysis", "audit", "auth", "briefs", "data_cleaning", "e
             "ingestion", "jobs", "llm", "metrics", "monitoring", "rag", "security", "storage"]
 
 ALLOWED = {
-    "agents": {"analysis", "llm", "metrics", "security"},
+    "agents": {"analysis", "llm", "metrics", "monitoring", "security", "storage"},
     "audit": {"storage"},
     "llm": set(),
     "storage": set(),
@@ -57,7 +57,7 @@ ALLOWED = {
     "briefs": {"metrics", "monitoring", "storage"},
     "rag": {"ingestion", "llm", "security", "storage"},
     "erasure": {"analysis", "audit", "auth", "llm", "rag", "security", "storage"},
-    "jobs": {"agents", "analysis", "audit", "auth", "briefs", "data_cleaning", "erasure", "ingestion", "llm", "monitoring", "rag", "security", "storage"},
+    "jobs": {"agents", "analysis", "audit", "auth", "briefs", "data_cleaning", "erasure", "ingestion", "llm", "metrics", "monitoring", "rag", "security", "storage"},
     "evaluation": {"analysis", "data_cleaning", "execution", "ingestion", "rag"},
     "api": {"agents", "analysis", "audit", "auth", "briefs", "data_cleaning", "erasure", "execution", "ingestion", "jobs", "llm", "metrics", "monitoring", "rag",
             "security", "storage"},
