@@ -31,6 +31,7 @@ export interface CleaningItem {
   count: number;
   choices: Choice[];
   chosen: string;
+  suggested?: string; // the choice that the AI thinks is likely. Nobody checked it
   seen: string; // the digest of this card. A decision names it
 }
 
@@ -62,7 +63,8 @@ export interface CleaningPage {
   steps?: { rule: string; on: boolean; count: number; items: CleaningStep[] }[];
   said?: { rule: string; column: string; count: number; words: string; failed: boolean }[];
   versions?: { number: number; words: string; at: string; now: boolean }[];
-  compared?: { rows: [number, number]; columns: { column: string; words: string }[]; count: number; first?: boolean }; // first: the file was used as it came
+  compared?: { rows: [number, number]; columns: { column: string; words: string }[]; count: number; first?: boolean; damaged?: boolean }; // first: the file was used as it came. damaged: the table in use cannot be read
+  help?: { state: "" | "offer" | "asking" | "done" | "failed"; roles: { column: string; role: string }[] }; // of the AI, one call for files with these columns
   problem?: string; // why the last Apply on a large file changed nothing
   working?: CleaningWork; // a large file: a job looks at it or applies the choices, and there are no cards yet
 }

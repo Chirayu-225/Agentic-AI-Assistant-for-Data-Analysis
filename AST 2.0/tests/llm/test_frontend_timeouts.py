@@ -62,12 +62,12 @@ def main():
     poll_ms, (limit, window) = num("POLL_MS"), POLICIES["poll"][0]
     check("indexing: asking at the page's pace stays well inside the rate limit", window * 1000 / poll_ms <= limit / 2 + 1, (poll_ms, limit))
 
-    # Auto-Analyze and the Data Quality Agent are jobs too: no request waits for them.
+    # Auto-Analyze is a job too: no request waits for it.
     check("no request waits for a long job", not re.search(r'"/(auto-analyze|clean/agent)"', open(TS, encoding="utf-8").read()))
     src = open(os.path.join(os.path.dirname(TS), "jobProgress.ts"), encoding="utf-8").read()
-    front, back = num("JOB_GIVE_UP_MS"), max(rs.default_request_seconds(k) for k in ("auto_analyze", "cleaning_agent")) * 1000
+    front, back = num("JOB_GIVE_UP_MS"), rs.default_request_seconds("auto_analyze") * 1000
     check(f"a long job: the page keeps asking for longer than its limit ({back/1000:.0f} s)", back < front <= back + 60_000, front)
-    check("indexing and both long jobs followed at once stay inside the rate limit", window * 1000 / poll_ms + 2 * window * 1000 / num("JOB_POLL_MS") <= limit, limit)
+    check("indexing and two long jobs followed at once stay inside the rate limit", window * 1000 / poll_ms + 2 * window * 1000 / num("JOB_POLL_MS") <= limit, limit)
 
     print("\n" + ("DONE - all passed" if not FAIL else f"DONE - {len(FAIL)} FAILURE(S): {FAIL}"))
     raise SystemExit(1 if FAIL else 0)

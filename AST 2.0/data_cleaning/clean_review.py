@@ -3,6 +3,7 @@ clean_review.py - what a person sees and decides about the cleaning of a file (s
 
     page(space, dataset)                      the cards that wait, what was decided, and the automatic steps, each with its effect and examples
     apply(space, dataset, answers, agree)     one press of Apply: one version, or none. Raises Changed when a card is not the one that was on the screen
+    ask_ai(space, dataset, call)              one call for a layout that is new and has open questions (clean_ai.py)
     start(space, dataset)                     the first version of a new file, with automatic steps only
 
 The state of a cleaning is the raw file and the decisions about it. The operations follow from both, so nothing here is kept twice: an undo is a
@@ -13,6 +14,7 @@ and the database refuses it as well (migration 0044). Examples are read from the
 """
 from __future__ import annotations
 
+import datetime as dt
 import hashlib
 import json
 import os
@@ -21,10 +23,11 @@ from typing import NamedTuple, Optional
 
 import numpy as np
 
-from data_cleaning import clean_apply, clean_engine, clean_large, clean_ops, clean_plan, clean_recipe, clean_versions, text_table
+from data_cleaning import clean_ai, clean_apply, clean_engine, clean_large, clean_ops, clean_plan, clean_recipe, clean_versions, text_table
 from data_cleaning.clean_apply import Column
 from ingestion.file_reader import LARGE_FILE_THRESHOLD_BYTES
-from storage import cleaning_decisions, cleaning_lists, cleaning_work, job_queue, local_store, versions
+from llm import gate, resilience
+from storage import cleaning_decisions, cleaning_help, cleaning_lists, cleaning_work, job_queue, local_store, policy, versions
 
 EXAMPLES = 5
 MOST_ANSWERS = 300
@@ -246,6 +249,11 @@ def _compared(old, s: _State) -> dict:
     return {"rows": [len(old), len(new.rows)], "columns": out[:200], "count": len(out) + (len(old) != len(new.rows))}
 
 
+def not_compared(s: _State) -> dict:
+    """The table in use was altered outside the app."""
+    return {"rows": [len(s.now.result.rows)] * 2, "columns": [], "count": 1, "damaged": True}
+
+
 def present(space, dataset, data: bytes):
     """The table that the app uses for this dataset now."""
     if dataset.version is not None and not dataset.version.is_original:
@@ -263,6 +271,7 @@ def _rule_cleaned(data: bytes, filename: str):
 def _found(s: _State) -> dict:
     waits, done, steps = _cards(s)
     return {"waits": waits, "done": done, "steps": steps, "stopped": "" if s.now.verdict.ok else " ".join(w for _, w in s.now.verdict.problems[:3]),
+            "columns": clean_ai.evidence(s.look),               # for ask_ai(); the page does not get it
             "said": [{"rule": f.rule, "column": f.column, "count": f.count, "words": f.words, "failed": f.result == "failed"} for f in s.now.plan.findings]}
 
 
@@ -295,18 +304,112 @@ def page(space, dataset) -> dict:
     found = _found(s)
     remember(space, dataset, found)
     if not _is_new(dataset.version) and s.now.verdict.ok:
-        found["compared"] = _compared(present(space, dataset, s.data), s)
+        try:
+            found["compared"] = _compared(present(space, dataset, s.data), s)
+        except versions.Damaged:                # it cannot be compared, and the way back to an earlier one is on this page
+            found["compared"] = not_compared(s)
     return _page(space, dataset, found)
 
 
 def _page(space, dataset, found: dict) -> dict:
     hidden = lambda cards: [{k: v for k, v in c.items() if not k.startswith("_")} for c in cards]
-    out = {"right": cleaning_decisions.right(None, space, dataset.id), "new": _is_new(dataset.version), "stopped": found["stopped"],
+    help_ = _help(space, found)
+    for c in found["waits"]:
+        if (key := help_["choices"].get(c["question"])) in {x["key"] for x in c["choices"]}:
+            c["suggested"] = key
+    out = {"right": cleaning_decisions.right(None, space, dataset.id), "help": {k: v for k, v in help_.items() if k != "choices"}, "new": _is_new(dataset.version), "stopped": found["stopped"],
            "waiting": _grouped(hidden(found["waits"])), "answered": hidden(found["done"]), "steps": _steps_grouped(found["steps"]),
            "versions": _versions(space, dataset), "said": found["said"]}
     if not out["new"] and "compared" in found:
         out["compared"] = found["compared"]
     return out
+
+
+# ── one call to the AI ───────────────────────────────────────────────────────
+
+NO_ANSWER = "The AI did not answer. The questions are the same without it, and it is not asked again about files with these columns."
+NOTHING_FOR_IT = "No open question here is one that the AI can help with."
+ASKING_S = 180
+
+
+class _OnlyOnce(resilience.UserFacingError):
+    """There was a call for this layout already."""
+
+
+def _level(space) -> str:
+    """The privacy level, or "" when it cannot be read: then nothing is offered, and the gate says why nothing is sent."""
+    try:
+        return policy.read(space).level
+    except Exception as e:  # noqa: BLE001
+        print(f"[cleaning] the policy could not be read: {type(e).__name__}", flush=True)
+        return ""
+
+
+def _help(space, found: dict) -> dict:
+    """{"state": "" (nothing to ask), "offer", "asking", "done" or "failed", "roles", "choices"} for the page. Looking costs no call."""
+    out = {"state": "", "roles": [], "choices": {}}
+    if not found.get("columns"):
+        return out
+    there = cleaning_help.get(space, clean_ai.layout(found["columns"]))
+    if there is None or there.state == "free":
+        level = _level(space)
+        if found["waits"] and level in (gate.STANDARD, gate.STRICT) and clean_ai.packet(found["columns"], found["waits"], level == gate.STANDARD)[0]:
+            out["state"] = "offer"
+        return out
+    age = (dt.datetime.now(dt.timezone.utc) - there.asked_at).total_seconds()
+    out["state"] = "failed" if there.state == "asking" and age > ASKING_S else there.state
+    names = {c["name"] for c in found["columns"]}
+    out["roles"] = [{"column": c, "role": clean_ai.ROLES[r]} for c, r in there.suggestion.get("roles", {}).items() if c in names and r in clean_ai.ROLES]
+    out["choices"] = there.suggestion.get("choices", {})
+    return out
+
+
+def _to_ask(space, dataset) -> dict:
+    """The cards and columns, as the page shows them."""
+    if not clean_large.is_large(_size(space, dataset)):
+        return _found(_state(space, dataset))
+    look = cleaning_work.look(space, dataset.id, _about(space, dataset, cleaning_decisions.decided(space, dataset.id), _known(space, dataset)))
+    if look is None or look.found is None:
+        raise Changed()
+    return look.found
+
+
+def ask_ai(space, dataset, call) -> None:
+    """`call(text, first)` asks the model once; first() runs right before a call is made and refuses a second one. The privacy rules for this dataset are set by the caller.
+    Raises UserFacingError when nothing was sent. What the reply says is kept, and nothing of it is applied."""
+    if not cleaning_decisions.right(None, space, dataset.id):
+        raise Refused(NOT_YOURS)
+    found = _to_ask(space, dataset)
+    signature = clean_ai.layout(found["columns"])
+    there = cleaning_help.get(space, signature)
+    if there is not None and there.state != "free":
+        return                                              # known: the page has what was said, or that nothing was
+    from llm import llm_provider                    # here: the process of a large file loads this module too, and has nothing to do with a provider
+    text, asked = clean_ai.packet(found["columns"], found["waits"], _level(space) == gate.STANDARD) if found["waits"] else (None, None)
+    if text is None:
+        raise Refused(NOTHING_FOR_IT)
+    mine = []
+
+    def first() -> None:
+        if mine or not cleaning_help.claim(space, signature, dataset.id):
+            raise _OnlyOnce(NO_ANSWER)
+        mine.append(True)
+    state, said = "failed", {}
+    try:
+        raw = call(text, first)
+        state, said = "done", clean_ai.understood(raw, asked)
+    except _OnlyOnce:
+        pass
+    except (gate.NotSent, llm_provider.DailyLimitReached, llm_provider.CannotCount, resilience.ProviderUnavailable):
+        state = "free"                                      # refused before anything was sent
+        raise
+    except Exception as e:  # noqa: BLE001 - the kind of error for the log, never the text
+        if not mine:
+            raise
+        print(f"[cleaning] the AI did not help: {type(e).__name__}", flush=True)
+    finally:
+        if mine:
+            cleaning_help.end(space, signature, state, said)
 
 
 # ── a large file: a job works it out (jobs/cleaning_job.py) ──────────────────

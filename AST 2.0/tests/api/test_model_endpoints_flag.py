@@ -27,7 +27,7 @@ os.environ["PYTHON_SERVICE_SECRET"] = "s3cret-for-tests"
 api.SERVICE_SECRET = "s3cret-for-tests"
 for _k in ("GEMINI_API_KEY", "FALLBACK_LLM_API_KEY", "FALLBACK_LLM_BASE_URL"):
     os.environ.pop(_k, None)
-for _k in ("REQUEST_DEADLINE_S", "AUTO_ANALYZE_DEADLINE_S", "CLEANING_AGENT_DEADLINE_S"):
+for _k in ("REQUEST_DEADLINE_S", "AUTO_ANALYZE_DEADLINE_S"):
     os.environ.pop(_k, None)
 
 FAIL = []
@@ -64,7 +64,6 @@ CASES = [
     ("/auto-analyze", {"fileUrl": "local://x", "filename": "f.csv"}, "run_auto_analyze", {"success": True, "insights": []}, (250, 300)),
     ("/auto-analyze/follow-up", {"fileUrl": "local://x", "filename": "f.csv", "insights": [], "question": "q"},
      "answer_followup", {"success": True, "answer": "a"}, (100, 120)),
-    ("/clean/agent", {"fileUrl": "local://x", "filename": "f.csv"}, "run_cleaning_agent", {"success": True, "defects": []}, (150, 180)),
     ("/multi-table/query", {"datasets": [{"alias": "a", "fileUrl": "local://x", "filename": "a.csv"},
                                          {"alias": "b", "fileUrl": "local://y", "filename": "b.csv"}], "query": "q"},
      "run_multi_table_query", {"success": True, "resultData": []}, (100, 120)),

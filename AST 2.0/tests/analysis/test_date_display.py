@@ -18,7 +18,6 @@ def check(label, cond, detail=""):
 
 def main():
     from analysis import analysis_service, multi_table_service, profile_service
-    from data_cleaning import cleaning_agent
     from ingestion.date_display import plain_date, show_plain_dates
 
     df = pd.DataFrame({
@@ -34,7 +33,6 @@ def main():
         "question result": lambda d: analysis_service._dataframe_to_records(d)[0],
         "join result": lambda d: multi_table_service._records(d)[0],
         "profile preview": profile_service._records,
-        "agent preview": cleaning_agent._records,
     }
     for name, read in readers.items():
         rows = read(df)

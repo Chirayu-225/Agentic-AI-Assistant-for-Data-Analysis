@@ -25,7 +25,7 @@ You need:
 | Upload both spreadsheets; ask "total" and "average by" questions about one | Numbers that match a count you make yourself; each answer says how it was computed |
 | Run Auto-Analyze and ask one follow-up | The page counts the AI calls while it runs; then findings and charts, and a follow-up answer |
 | Run Auto-Analyze on the other spreadsheet, close the page at once, and open the file from My datasets a minute later | The report is there, with the time it finished |
-| Run the Data Quality Agent and press Cancel | It says that it was cancelled and that your data was not changed |
+| Start Auto-Analyze and press Cancel | It says that it was cancelled and that your data was not changed |
 | Ask one question across both files on Join Datasets | A result marked BETA |
 | Upload one PDF, close the page at once, and open the PDF from My datasets a little later | It was indexed meanwhile, or shows how far it is |
 | Upload both PDFs and ask two questions | Answers with passage numbers, marked BETA; the figure check names what it found |
@@ -211,6 +211,17 @@ Use a file with quantity, price and amount in at least 100 rows. Make one amount
 | Open **Look at the cleaning** | A card says that `amount` is `quantity` × `price` everywhere else, and one that `weight` holds 2 units |
 | Look at "Divide by 100" | The right row, before and after, and what happens to the sum |
 | Add a real order of 500 pieces with the right amount, in a new file | No question about it |
+
+## Help of the AI with cleaning
+
+This needs a real model. Use a file with questions, such as the one above.
+
+| Do | Expect |
+|---|---|
+| Open **Look at the cleaning** | A box offers to ask the AI once. Nothing was sent yet |
+| Press **Ask the AI once** | Some choices are marked "Suggested by AI, not checked". No choice is ticked, and your data is the same |
+| Add another file with the same columns | The marks are there without another press |
+| Choose *No AI* and open a file with other columns | There is no box |
 
 ## A large file
 

@@ -1,8 +1,8 @@
 """
-dataset_jobs.py - the two long jobs about a dataset: Auto-Analyze and the Data Quality Agent. Both call the AI.
+dataset_jobs.py - Auto-Analyze, a long job about a dataset that calls the AI.
 
     report(job, lease)      ends with a saved report, as in the history; the job points to it
-    agent(job, lease)       ends with the new version or versions of the dataset, and keeps what the agent said about them
+    agent(job, lease)       a job of the Data Quality Agent, which is gone: it ends with a sentence
     failed(job, exc)        why it could not be done, as the sentence the user sees
 
 Nothing is changed before the work is done. Then the job is 'finishing': from there on it cannot be cancelled, and its result and
@@ -15,7 +15,6 @@ import contextlib
 import uuid
 
 from analysis.auto_analyze_service import run_auto_analyze
-from data_cleaning.cleaning_agent import run_cleaning_agent
 from jobs import ai_calls, dataset, privacy
 from jobs.lease import Lease, Lost
 from llm import resilience
@@ -24,6 +23,7 @@ from storage import database, datasets, in_use, job_queue, local_store, owner as
 from storage.job_queue import Job
 
 FILE_GONE = "The file of this dataset is not there any more. Please upload it again."
+NO_AGENT = "The Data Quality Agent is not part of the app any more. The cleaning page of this dataset shows what was found in it. Your data was not changed."
 FAILED = "This could not be finished because of a problem on our side. Please try again."
 
 
@@ -95,31 +95,10 @@ def report(job: Job, lease: Lease) -> bool:
 
 
 def agent(job: Job, lease: Lease) -> bool:
-    """The agent hands over a table after its first step and after its second. Both become versions, but only at the end: a job that
-    was cancelled or lost has changed nothing."""
-    with _opened(job, lease) as (this, content):
-        tables: list = []
-        keep = lambda table: tables.append(table.copy())
-        if content is None:
-            out = {"success": False, "error": FILE_GONE}
-        else:
-            out = _ask(lambda: run_cleaning_agent(content, this.filename, this.owner, on_applied=keep), "cleaning_agent")
-            if not tables and this.version and out.get("success"):
-                dataset.replace_damaged(this, content, keep)
-        lease.finishing()
-        good = bool(out.get("success"))
-
-        def still(conn) -> None:
-            if not job_queue.is_ours(conn, job):
-                raise Lost()
-
-        def last(conn) -> None:
-            _end(conn, job, "done" if good else "failed", response=_pack(out, _version(conn, job)))
-        for n, table in enumerate(tables, start=1):
-            versions.add(job.owner, job.dataset_id, table, "agent", from_original=n == 1, also=last if n == len(tables) else still)
-        if not tables:
-            _say(job, out)
-        return good
+    """For a job that waited while the app was updated: the agent is not part of it any more, and nothing is changed."""
+    lease.finishing()
+    _say(job, {"success": False, "error": NO_AGENT})
+    return False
 
 
 _SENTENCES = (versions.Damaged, database.DatabaseUnavailable, resilience.UserFacingError)

@@ -1,18 +1,11 @@
 """
-test_report_counts.py - the cleaning report and the Data Quality Agent report agree, and both name columns and counts.
+test_report_counts.py - the cleaning report names columns and counts, and says only what that step did.
 
-The contradiction this guards against: the agent said "40 missing values filled from other rows that prove the value"
-while the cleaning report still said 'state' had 40 missing values "nothing was filled in". Both were counted at
-different steps: the cleaning step leaves the blanks, then the agent fills them from 'city'. The agent's count is
-true; the cleaning report's wording went stale. Now:
   * every cleaning action names its column(s) and a row count ("dropped 1 fully-empty column" names the column)
   * a missing-values action says only what that step did, never "nothing was filled in"
-  * the agent returns the blanks left per column in its final table, and its own summary (counts, one row per column,
-    flag columns, details), so the two reports can show counts after cleaning
-  * cleaning blanks - agent fills = blanks left, column by column
-  * "saved as a new version" is said once
+  * after "Fill with Unknown" the blanks left are counted again, column by column
 
-Run: python -m tests.data_cleaning.test_report_counts       (no model: the model and the sandbox are stubs)
+Run: python -m tests.data_cleaning.test_report_counts       (no model)
 """
 import contextlib
 import io
@@ -62,9 +55,6 @@ def messy_orders() -> bytes:
 
 def main():
     from analysis.profile_service import get_cleaning_report
-    from data_cleaning import cleaning_agent
-    from execution import sandbox_limits
-    from llm import llm_provider
     from storage import cache_layer, session_cache
 
     os.environ.pop("CACHE_ENABLED", None)
@@ -87,50 +77,6 @@ def main():
     check("cleaning: no action claims nothing was filled in",
           not any("nothing was filled" in a["text"] for a in actions), str([a["text"] for a in actions]))
     check("cleaning: the frozen log text itself is unchanged", any("nothing was filled in" in l for l in clean["log"]))
-
-    # ── the agent report ─────────────────────────────────────────────────────
-    def fake(prompt, temperature=0.1, primary="", session_id="", max_tokens=2048):
-        if "Defects to fix" in prompt:
-            return "REASONING:\n- state: checked\n```python\ncleaned_df = df.copy()\n```"
-        return "COLUMN: state\nTYPE: missing_values\nEVIDENCE: blanks\nACTION: look\n"
-    llm_provider.llm_with_fallback = fake
-    sandbox_limits.run_sandboxed = lambda code, d, include_charts=False, timeout_seconds=20, **k: SimpleNamespace(
-        success=True, produced=True, value=d.assign(amount_was_blank=d["amount"].isna()), error=None)
-    with contextlib.redirect_stdout(io.StringIO()):
-        agent = cleaning_agent.run_cleaning_agent(data, "orders.csv", "s", on_applied=lambda t: None)
-    s = agent.get("summary") or {}
-    after = agent.get("missingAfter") or {}
-    filled = {}
-    for f in agent["fill"]["filled"]:
-        filled[f["column"]] = filled.get(f["column"], 0) + f["count"]
-
-    check("agent: the summary is there", bool(s), str(agent.get("error")))
-    check("agent: 'state' had 40 blanks filled from 'city' (this claim is the true one)",
-          filled.get("state") == 40 and any(r["column"] == "state" and r["rows"] == 40 and "city" in r["change"]
-                                             for r in s.get("columns", [])), str(s.get("columns")))
-    check("agent: 'state' has no blanks left in its table", after.get("state") == 0, str(after))
-    for col, n in missing.items():
-        check(f"both reports agree on '{col}': {n} blank after cleaning - {filled.get(col, 0)} filled = {after.get(col)} left",
-              n - filled.get(col, 0) == after.get(col), f"{n} - {filled.get(col, 0)} != {after.get(col)}")
-    check("agent: the counts line adds up", s.get("filled") == agent["fill"]["totalFilled"] and s.get("repaired") == 6,
-          str({k: s.get(k) for k in ("filled", "repaired")}))
-    rows = {r["column"]: r for r in s.get("columns", [])}
-    check("agent: weight row says 6 values read in one unit",
-          rows.get("weight", {}).get("rows") == 6 and "in one unit" in rows["weight"]["change"], str(rows.get("weight")))
-    # Accepted design, section 6: these two are questions now. The counts have to be as right as before, in "reported".
-    said = {r["column"]: r for r in s.get("reported", [])}
-    check("agent: order_date is reported with 6 future dates, and is not in the table of changes",
-          said.get("order_date", {}).get("rows") == 6 and "after today" in said["order_date"]["text"] and "order_date" not in rows, str(said.get("order_date")))
-    check("agent: discount_pct is reported with 30 values of another scale, and is not in the table of changes",
-          said.get("discount_pct", {}).get("rows") == 30 and "100 times" in said["discount_pct"]["text"] and "discount_pct" not in rows, str(said.get("discount_pct")))
-    check("agent: the flag column is listed with a meaning",
-          [f["column"] for f in s.get("flags", [])] == ["amount_was_blank"] and all(f["meaning"] for f in s["flags"]),
-          str(s.get("flags")))
-    check("agent: the longer text (evidence, examples) is in details, not in the table",
-          s.get("details") and all(len(r["change"]) < 80 for r in s["columns"]))
-    check("agent: the summary says that the table is saved", s.get("saved") is True)
-    check("agent: the message says so once, not twice",
-          agent["message"].count("saved as a new version") == 1 and "minutes" not in agent["message"], agent["message"])
 
     # ── after "Fill with Unknown" ────────────────────────────────────────────
     from data_cleaning.fill_service import run_fill

@@ -42,6 +42,7 @@ function Item({ item, chosen, onChoose, disabled }: { item: CleaningItem; chosen
             <input type="radio" name={item.question} value={c.key} checked={chosen === c.key} onChange={() => onChoose(c.key)} className="mt-1.5" />
             <span className="min-w-0">
               <span className="break-words">{c.words}</span>
+              {item.suggested === c.key && <span className="block text-sm text-warn">Suggested by AI, not checked</span>}
               {effectWords(c) && <span className="block text-sm text-muted break-words">{effectWords(c)}</span>}
               {(chosen === c.key || (item.rule === "spelling" && c.key !== "keep")) && <Examples choice={c} />}
             </span>
@@ -109,8 +110,31 @@ function Versions({ page, disabled, onBack }: { page: CleaningPage; disabled: bo
   );
 }
 
+function Help({ page, busy, onAsk }: { page: CleaningPage; busy: boolean; onAsk: () => void }) {
+  const help = page.help;
+  if (!help?.state || (help.state === "offer" && !page.you)) return null;
+  const roles = help.roles.map((r) => `${r.column}: ${r.role}`);
+  return (
+    <div className="border border-border rounded-md px-4 py-3 text-base flex flex-col items-start gap-2">
+      {help.state === "offer" && (
+        <>
+          <p>The AI can say which answers are likely. It decides nothing.</p>
+          <p className="text-sm text-muted">It gets the names and types of the columns. At the privacy level Standard it also gets how values look, and the values of columns with few different ones, such as a city. It never gets rows or columns with personal data. This uses one of today&apos;s AI calls. For files with the same columns there is no second one.</p>
+          <Button disabled={busy} onClick={onAsk}>
+            Ask the AI once
+          </Button>
+        </>
+      )}
+      {help.state === "asking" && <p>The AI is being asked. Open this page again in a moment.</p>}
+      {help.state === "failed" && <p>The AI did not answer. The questions are the same without it.</p>}
+      {help.state === "done" && <p>The AI was asked once about files with these columns. What it said is marked, and nobody checked it.</p>}
+      {roles.length > 0 && <p className="text-sm text-muted break-words">What it takes the columns for: {roles.join(" · ")}</p>}
+    </div>
+  );
+}
+
 /** The cards themselves. No choice is ticked in advance, and nothing is sent before Apply. */
-export default function CleaningCards({ page, busy, onApply, onBack }: { page: CleaningPage; busy: boolean; onApply: (answers: CleaningAnswer[], agree: boolean) => void; onBack: (version: number, instead: number) => void }) {
+export default function CleaningCards({ page, busy, onApply, onBack, onAsk }: { page: CleaningPage; busy: boolean; onAsk: () => void; onApply: (answers: CleaningAnswer[], agree: boolean) => void; onBack: (version: number, instead: number) => void }) {
   const [chosen, setChosen] = useState<Chosen>({});
   const [all, setAll] = useState(false);
   const cards = page.waiting ?? [];
@@ -149,11 +173,10 @@ export default function CleaningCards({ page, busy, onApply, onBack }: { page: C
       {old && others && (
         <div role="status" className="border border-warn-border bg-warn-bg/20 rounded-md px-3 py-2 text-base">
           <p>
-            {others.first ? "This file is over 50 MB and was used as it came until now, so figures can change. " : "The cleaning rules are new. "}
-            {others.first ? "" : others.count === 0 ? "No figure changes." : `${others.count.toLocaleString("en-US")} ${others.count === 1 ? "thing changes" : "things change"}.`} The table that is used now stays until
-            you press the button below.
+            {others.damaged ? "The table that is used now was changed or damaged outside the app and cannot be read. Go back to an earlier version below, or start again from your file with the button. " : others.first ? "This file is over 50 MB and was used as it came until now, so figures can change. " : "The cleaning rules are new. "}
+            {others.first || others.damaged ? "" : others.count === 0 ? "No figure changes." : `${others.count.toLocaleString("en-US")} ${others.count === 1 ? "thing changes" : "things change"}.`} {!others.damaged && "The table that is used now stays until you press the button below."}
           </p>
-          {others.count > 0 && !(others.first && others.rows[0] === others.rows[1]) && (
+          {others.count > 0 && !others.damaged && !(others.first && others.rows[0] === others.rows[1]) && (
             <ul className="list-disc pl-5 text-sm text-muted">
               {others.rows[0] !== others.rows[1] && (
                 <li>
@@ -170,6 +193,7 @@ export default function CleaningCards({ page, busy, onApply, onBack }: { page: C
           )}
         </div>
       )}
+      <Help page={page} busy={busy} onAsk={onAsk} />
       {cards.length === 0 && <p className="text-base text-muted">Nothing waits for a decision.</p>}
       {(all ? cards : cards.slice(0, SHOWN)).map((g, i) => {
         const keys = g.items[0].choices.map((c) => c.key);

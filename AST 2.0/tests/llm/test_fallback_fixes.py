@@ -16,8 +16,7 @@ import tempfile
 os.environ["LLM_USAGE_PATH"] = os.path.join(tempfile.mkdtemp(), "llm_usage.json")
 for _k in ("FALLBACK_LLM_BASE_URL", "FALLBACK_LLM_API_KEY", "FALLBACK_CODE_MODEL", "FALLBACK_CHAT_MODEL",
            "GEMINI_API_KEY", "GEMINI_MODEL", "GEMINI_CODE_MODEL", "GEMINI_CHAT_MODEL", "GEMINI_BASE_URL",
-           "GEMINI_REASONING_EFFORT", "FALLBACK_TIMEOUT_S", "REQUEST_DEADLINE_S", "AUTO_ANALYZE_DEADLINE_S",
-           "CLEANING_AGENT_DEADLINE_S"):
+           "GEMINI_REASONING_EFFORT", "FALLBACK_TIMEOUT_S", "REQUEST_DEADLINE_S", "AUTO_ANALYZE_DEADLINE_S"):
     os.environ.pop(_k, None)
 os.environ["CACHE_ENABLED"] = "0"
 os.environ["LLM_DAILY_CALL_LIMIT"] = "0"
@@ -180,12 +179,12 @@ def main():
     print("\n" + "=" * 70 + "\nPART 3 - request deadlines\n" + "=" * 70)
     check("default budget is 120 s", rs.default_request_seconds() == 120.0)
     check("Auto-Analyze gets 300 s, the cleaning agent 180 s",
-          rs.default_request_seconds("auto_analyze") == 300.0 and rs.default_request_seconds("cleaning_agent") == 180.0)
+          rs.default_request_seconds("auto_analyze") == 300.0)
     os.environ["REQUEST_DEADLINE_S"] = "45"
     check("REQUEST_DEADLINE_S still sets the default", rs.default_request_seconds() == 45.0)
-    os.environ["CLEANING_AGENT_DEADLINE_S"] = "99"
-    check("each kind has its own override", rs.default_request_seconds("cleaning_agent") == 99.0)
-    os.environ.pop("REQUEST_DEADLINE_S"); os.environ.pop("CLEANING_AGENT_DEADLINE_S")
+    os.environ["AUTO_ANALYZE_DEADLINE_S"] = "99"
+    check("each kind has its own override", rs.default_request_seconds("auto_analyze") == 99.0)
+    os.environ.pop("REQUEST_DEADLINE_S"); os.environ.pop("AUTO_ANALYZE_DEADLINE_S")
     seen = {}
 
     def work():

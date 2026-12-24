@@ -226,7 +226,6 @@ def note_fallback_used() -> None:
 _DEADLINES = {
     "default": ("REQUEST_DEADLINE_S", 120.0),
     "auto_analyze": ("AUTO_ANALYZE_DEADLINE_S", 300.0),
-    "cleaning_agent": ("CLEANING_AGENT_DEADLINE_S", 180.0),
 }
 
 

@@ -1,5 +1,5 @@
 """
-fake_ai.py - a stand-in for the AI providers, for the tests of Auto-Analyze and the Data Quality Agent. It sits at the place where a
+fake_ai.py - a stand-in for the AI providers, for the tests of what calls the AI. It sits at the place where a
 provider is called, so what it is given is exactly what would leave this computer. No network, no quota.
 
     install()                in this process
@@ -17,7 +17,6 @@ import re
 import threading
 import time
 
-DEFECT = "COLUMN: region\nTYPE: inconsistent_categories\nEVIDENCE: 'Nrth' and 'North'\nACTION: write them the same way\n"
 JOIN = 'REASONING: r.\n\n```python\nresult = con.sql("""SELECT o.order_id, o.amount, c.country FROM orders o JOIN people c ON o.customer_id = c.customer_id""").df()\n```'
 _lock = threading.Lock()
 _seen = {"n": 0}
@@ -29,11 +28,8 @@ def declared(text: str):
 
 
 def reply(prompt: str) -> str:
-    if "Defects to fix" in prompt:
-        return ("REASONING:\n- region: one spelling\n```python\ncleaned_df = df.copy()\n"
-                "cleaned_df['region'] = cleaned_df['region'].replace({'Nrth': 'North'})\ncleaned_df['is_large'] = cleaned_df['amount'] > 100\n```")
-    if "senior data quality analyst auditing" in prompt:
-        return DEFECT
+    if "You help a person to clean a table" in prompt:
+        return json.dumps({"choices": {"q1": "a"}, "roles": {}, "pairs": []})
     if "planning an analysis" in prompt:
         return json.dumps([{"question": "Which region sells most?", "metric": "amount", "code": "result = df.groupby('region')['amount'].sum().reset_index()"}])
     if "writing for a finance" in prompt:

@@ -43,7 +43,7 @@ class Damaged(RuntimeError):
 
     def __init__(self, number: int):
         super().__init__(f"Version {number} of this dataset was changed or damaged outside the app, so it is not used. "
-                         "Upload the same file again and run the Data Quality Agent to make a new version from the original.")
+                         "Go back to an earlier version, or to the file as it was uploaded: open the file and choose “Look at the cleaning”.")
 
 
 class Gone(LookupError):

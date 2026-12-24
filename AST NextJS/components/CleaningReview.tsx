@@ -81,6 +81,20 @@ export default function CleaningReview({ datasetId, onApplied }: { datasetId: st
     }
   }
 
+  async function askTheAi() {
+    setBusy(true);
+    setProblem("");
+    try {
+      const got = (await (await ask(`${address}/help`, { method: "POST" })).json()) as CleaningDone;
+      if (got.page?.success) setPage(got.page);
+      else setProblem(got.error ?? "The AI could not be asked.");
+    } catch (err) {
+      setProblem(plainError(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function send(to: string, body: { answers: CleaningAnswer[]; agree: boolean } | { version: number; instead: number }) {
     setBusy(true);
     setProblem("");
@@ -119,7 +133,7 @@ export default function CleaningReview({ datasetId, onApplied }: { datasetId: st
       )}
       {page?.problem && <Problem>{page.problem}</Problem>}
       {working && <Working work={working} onStop={() => void stop(working.job)} />}
-      {page && !working && <CleaningCards key={opened} page={page} busy={busy} onApply={(answers, agree) => void send(address, { answers, agree })} onBack={(version, instead) => void send(`${address}/back`, { version, instead })} />}
+      {page && !working && <CleaningCards key={opened} page={page} busy={busy} onAsk={() => void askTheAi()} onApply={(answers, agree) => void send(address, { answers, agree })} onBack={(version, instead) => void send(`${address}/back`, { version, instead })} />}
     </section>
   );
 }

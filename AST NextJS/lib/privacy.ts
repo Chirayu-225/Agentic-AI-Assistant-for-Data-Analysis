@@ -58,7 +58,7 @@ export const LEVELS: { value: PrivacyLevel; label: string; about: string; off: s
     value: "strict",
     label: "Strict",
     about: "The AI gets only your question, the names and types of the columns, and counts. No value from a cell and no text of a document.",
-    off: "Questions about tables, joins and charts work, but may be less exact. Auto-Analyze, follow-ups, the Data Quality Agent and everything about documents are off.",
+    off: "Questions about tables, joins and charts work, but may be less exact. Auto-Analyze, follow-ups and everything about documents are off.",
   },
   {
     value: "no_ai",

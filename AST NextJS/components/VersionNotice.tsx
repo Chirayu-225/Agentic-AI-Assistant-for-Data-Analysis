@@ -13,8 +13,7 @@ export default function VersionNotice({ filename, facts }: { filename: string; f
       </p>
       <p className="font-mono text-sm text-muted">
         Last change: {facts.changedBy}, {day.format(new Date(facts.changedAt))}.
-        Your questions use this version, and the audit trail below lists what was changed. Running the Data Quality Agent
-        again starts from your original file.
+        Your questions use this version, and the audit trail below lists what was changed.
       </p>
     </div>
   );

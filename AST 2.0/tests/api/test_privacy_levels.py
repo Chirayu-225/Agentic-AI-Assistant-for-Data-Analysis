@@ -97,17 +97,23 @@ def main():
     def question(of=sales, team=""):
         n["n"] += 1
         return ask("/analyze", {**of, "query": f"how much was sold number {n['n']}"}, team=team)
+    asked = upload(SALES.replace("amount", "amount,stock", 1).replace("\n", ",-\n").replace("stock,-", "stock"), "asked.csv")      # a dash: is it 0 or missing?
+
+    def help_():
+        root.execute("DELETE FROM cleaning_help")           # one call for a layout: here every call is the first
+        one = next(d["id"] for d in asha.get("/datasets", headers=H).json()["datasets"] if d["name"] == "asked.csv")
+        return ask(f"/datasets/{one}/cleaning/help", {})
     features = {
         "a question": question,
         "a join": lambda: ask("/multi-table/query", {"datasets": [{"alias": "sales", **sales}, {"alias": "people", **people}], "query": "how many rows"}),
         "Auto-Analyze": lambda: ask("/auto-analyze", sales),
         "a follow-up": lambda: ask("/auto-analyze/follow-up", {**sales, "question": "why?", "insights": insights}),
         "a chart drawn again": lambda: ask("/auto-analyze/chart", {**sales, "title": f"t{time.monotonic()}", "why": "", "spec": "bar of amount"}),
-        "the Data Quality Agent": lambda: ask("/clean/agent", sales),
+        "help with a cleaning": help_,
         "a document question": lambda: ask("/rag/query", {"docId": doc, "filename": "note.txt", "query": "what do pumps cost?"}),
         "document insights": lambda: ask("/rag/insights", {"docId": doc, "filename": "note.txt"}),
     }
-    only_tables = ("a question", "a join", "a chart drawn again")
+    only_tables = ("a question", "a join", "a chart drawn again", "help with a cleaning")
     without_ai = {"the profile": ("/profile", sales), "rule cleaning": ("/clean", sales), "the data checks": ("/data-checks", sales), "the personal-data report": ("/pii/scan", sales)}
 
     print("\n== Standard ==")
@@ -191,8 +197,8 @@ def main():
     check("the same for a join", shown["text"] and shown["text"] in went[0][1] and "3 sample rows" in shown["sentence"], (shown, went[0][1][:1200]))
 
     print("\n== private columns ==")
-    check("an editor or owner marks a column", ask("/privacy/column", {**sales, "column": "project", "private": True})["success"])
-    for name in ("a question", "a join", "Auto-Analyze", "a chart drawn again", "the Data Quality Agent"):
+    check("an editor or owner marks a column", ask("/privacy/column", {**sales, "column": "project", "private": True})["success"] and ask("/privacy/column", {**asked, "column": "project", "private": True})["success"])
+    for name in ("a question", "a join", "Auto-Analyze", "a chart drawn again", "help with a cleaning"):
         _, went = texts(features[name])
         check(f"{name}: no value of it", went and not [t for _, t in went if "falconmark" in t.lower() or "heronmark" in t.lower()],
               [t[max(0, t.lower().find("onmark") - 300):][:500] for _, t in went if "onmark" in t.lower()][:1])

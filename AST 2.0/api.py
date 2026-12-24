@@ -63,7 +63,6 @@ from rag.rag_service import answer_question, get_insights, has_index, NOT_FOUND 
 from rag import index_files, old_chroma
 from rag.warmup import start_warmup
 from analysis.profile_service import get_profile, get_cleaning_report, get_pii_scan
-from data_cleaning.cleaning_agent import run_cleaning_agent
 from data_cleaning.fill_service import run_fill
 from data_cleaning import audit_service, clean_review, clean_versions, notice
 from data_cleaning import scale_service
@@ -106,7 +105,7 @@ from jobs.lease import Lease, Lost
 from ingestion import data_connectors
 from ingestion.file_reader import should_use_large_csv_path
 from llm.llm_provider import usage_stats as llm_usage_stats
-from llm import llm_provider, resilience
+from llm import gate, llm_provider, resilience
 
 SERVICE_SECRET = os.environ.get("PYTHON_SERVICE_SECRET", "")
 
@@ -332,22 +331,22 @@ class CleanRequest(BaseModel):
     filename: str
 
 
-class CleanAgentRequest(BaseModel):
+class FileRequest(BaseModel):
     fileUrl: str
     filename: str
 
 
-class FillRequest(CleanAgentRequest):
+class FillRequest(FileRequest):
     # also label the text blanks nothing in the file can fill with "Unknown" (a separate, explicit click)
     unknown: bool = False
     unknownColumns: list[str] = []      # label just these columns' text blanks "Unknown" (the user's per-column answer)
 
 
-class ScaleRequest(CleanAgentRequest):
+class ScaleRequest(FileRequest):
     columns: list[str] = []             # the columns the user said to divide by 1000 (the values are re-found server side)
 
 
-class AuditRequest(CleanAgentRequest):
+class AuditRequest(FileRequest):
     scope: str = "clean"                # "agent" once the agent has run: the audit then covers its steps too
     offset: int = 0
     limit: int = 100
@@ -1395,8 +1394,6 @@ def _start_job(kind: str, req, space) -> dict:
         this = _Open(req, space)
         if this.dataset is None:
             return _no_file(req.fileUrl)
-        if kind == job_queue.AGENT and (refused := _may_clean(space, this)):
-            return refused
         job_id, _ = job_queue.start(space, kind, this.dataset.id)
         return {"success": True, "jobId": str(job_id)}
     except job_queue.TooMany as e:
@@ -1443,11 +1440,6 @@ def _job_state(space, job: job_queue.Found | None) -> dict:
 @app.post("/auto-analyze/start")
 def auto_analyze_start(req: AutoAnalyzeRequest, space: Changes):
     return _start_job(job_queue.REPORT, req, space)
-
-
-@app.post("/clean/agent/start")
-def clean_agent_start(req: CleanAgentRequest, space: Changes):
-    return _start_job(job_queue.AGENT, req, space)
 
 
 @app.post("/jobs/status")
@@ -1715,6 +1707,8 @@ def profile(req: ProfileRequest, space: Reads):
         if out.get("success"):
             this.was_read(out)
             out = {**out, **this.facts(), "cleaning": this.cleaning(), **({"datasetId": str(this.dataset.id)} if this.dataset else {})}
+    except versions.Damaged as e:           # the page offers its earlier versions
+        return {"success": False, "error": str(e), "datasetId": str(this.dataset.id)}
     except Exception as e:
         return _server_error(e)
     _audit_pii_scan("spreadsheet", out)
@@ -1800,39 +1794,6 @@ def data_checks_route(req: CleanRequest, space: Reads):
     return scrub_result(_data_checks_response(content, req.filename, _Open(req, space)))
 
 
-@app.post("/clean/agent")
-def clean_agent(req: CleanAgentRequest, space: Changes):
-    # Separate, explicitly user-triggered endpoint — see cleaning_agent.py's
-    # docstring for why this is never called automatically the way /clean is.
-    # It runs in this request, without a worker. The page does not use it: see /clean/agent/start.
-    _limit("heavy", space.person, req.filename)
-
-    content, err = _fetch_blob(req.fileUrl, space, req.filename)
-    if err is not None:
-        return err
-
-    try:
-        this = _Open(req, space)
-        if refused := _may_clean(space, this):
-            return refused
-        saved = []
-
-        def keep(table):
-            # What the agent leaves becomes the next version, and the questions that follow use it. The agent starts from
-            # the original file every time; its own second step builds on its first.
-            working_table.put(this.owner, this.key, req.filename, content, table, "agent", from_original=not saved)
-            saved.append(True)
-            audit_ledger.store_drop((this.owner, this.key))
-
-        with privacy.about(space, [this]):
-            out = _model_request(lambda: run_cleaning_agent(content, req.filename, this.owner, on_applied=keep), "cleaning_agent")
-        if not saved and this.version and isinstance(out, dict) and out.get("success"):
-            dataset_work.replace_damaged(this, content, keep)
-        return scrub_result(out)
-    except Exception as e:
-        return _server_error(e)
-
-
 @app.post("/clean/fill")
 def clean_fill(req: FillRequest, space: Changes):
     # Explicitly user-triggered: fills the remaining blank cells from the data itself (the column median for numbers,
@@ -1913,7 +1874,7 @@ def clean_audit_csv(req: AuditRequest, space: Downloads):
 
 
 @app.post("/clean/duplicates")
-def clean_duplicates(req: CleanAgentRequest, space: Changes):
+def clean_duplicates(req: FileRequest, space: Changes):
     # The user's answer to "keep or remove the identical rows": drops the repeats from the working table.
     _limit("light", space.person, req.filename)
 
@@ -2219,6 +2180,30 @@ def cleaning_apply(dataset_id: str, req: CleaningAnswers, space: Changes):
         audit_log.record("cleaning_decided", decisions=done["applied"], waiting=done["waiting"])
         again = [{"name": name, "state": o.state, "reasons": bi_routes.reasons(o.reasons)} for name, o in arrivals.decided(space, datasets.get(space, dataset_id)) if o is not None]
         return {"success": True, "applied": done["applied"], "feeds": again, "page": _cleaning_page(space, datasets.get(space, dataset_id))}
+    return _dataset_route(work)
+
+
+@app.post("/datasets/{dataset_id}/cleaning/help")
+def cleaning_help_route(dataset_id: str, space: Changes):
+    """The one AI call about the open questions of a layout. It suggests; nothing is applied or ticked."""
+    _limit("medium", space.person)
+
+    def work():
+        d = datasets.get(space, dataset_id)
+        if d is None:
+            return NO_SUCH_DATASET
+        audit_log.bind(dataset_id=str(d.id), filename=d.name[:80])
+
+        def call(text, first):
+            with ai_calls.asking(first):
+                return llm_provider.llm_chat_call(gate.says(text, *text.contains), temperature=0.0, max_tokens=1500)      # as clean_ai.packet declared it
+        try:
+            with privacy.about(space, [dataset_work.Open(space, d.url, d.name, d)]):
+                resilience.run_with_deadline(lambda: clean_review.ask_ai(space, d, call), "default")
+        except (clean_review.Refused, resilience.UserFacingError) as e:
+            return {"success": False, "error": str(e)}
+        audit_log.record("cleaning_help_asked")
+        return {"success": True, "page": _cleaning_page(space, datasets.get(space, dataset_id))}
     return _dataset_route(work)
 
 

@@ -17,7 +17,7 @@ HOW IT KEYS REQUESTS
     no user are counted per address (see api.py).
 
 POLICY (requests per window; env var RATE_LIMIT_MULTIPLIER scales all)
-    heavy  — auto-analyze, clean/agent: several LLM calls each
+    heavy  — auto-analyze: several LLM calls each
                4 / minute and 30 / hour
     medium — analyze, follow-up, multi-table, rag/query, rag/insights
                20 / minute and 200 / hour

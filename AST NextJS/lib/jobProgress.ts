@@ -1,5 +1,5 @@
 /**
- * lib/jobProgress.ts — follows Auto-Analyze or the Data Quality Agent while the worker does it: start it or take one that runs
+ * lib/jobProgress.ts — follows Auto-Analyze while the worker does it: start it or take one that runs
  * already, ask every two seconds, report each answer, and return what it answered. The page may be closed meanwhile: the job goes on,
  * and the page finds it again through /api/jobs/latest.
  */

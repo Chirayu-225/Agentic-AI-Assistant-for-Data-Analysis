@@ -33,7 +33,7 @@ READS = {("POST", p) for p in ("/profile", "/pii/scan", "/clean", "/data-checks"
     | {("GET", p) for p in ("/workspace", "/privacy", "/outside-tokens", "/datasets", "/documents", "/history", "/results", "/feeds", "/metrics", "/kpis", "/alerts", "/schedules", "/dashboards", "/briefs", "/memory", DATA, DATA + "/cleaning", DOC, ITEM, RESULT, FEED, FEED + "/columns", METRIC, METRIC + "/why", METRIC + "/forecast", KPI, ALERT, SCHEDULE, BOARD, BRIEF)}
 DOWNLOADS = {("POST", "/clean/audit/csv"), ("POST", "/multi-table/result")}
 CHANGES = {("POST", p) for p in ("/upload", "/connect/google-drive", "/connect/mysql", "/connect/postgres", "/analyze", "/auto-analyze", "/auto-analyze/start", "/auto-analyze/chart",
-                                 "/auto-analyze/follow-up", "/clean/agent", "/clean/agent/start", "/clean/fill", "/clean/scale", "/clean/duplicates", DATA + "/cleaning", DATA + "/cleaning/back", "/jobs/cancel", "/rag/index",
+                                 "/auto-analyze/follow-up", "/clean/fill", "/clean/scale", "/clean/duplicates", DATA + "/cleaning", DATA + "/cleaning/back", DATA + "/cleaning/help", "/jobs/cancel", "/rag/index",
                                  "/rag/index/start", "/rag/index/cancel", "/rag/query", "/rag/insights", "/multi-table/query", "/privacy/column", "/privacy/allow",
                                  "/feeds", "/feeds/offer", FEED + "/files", FEED + "/leave-out", FEED + "/daily", "/metrics", "/metrics/preview", "/metrics/from-words", "/metrics/suggestions", "/metrics/from-answer", "/kpis", "/dashboards", BOARD + "/pin", BOARD + "/unpin", "/briefs", "/briefs/schedule", BRIEF + "/decide", BRIEF + "/again", BRIEF + "/write", METRIC + "/explain", "/memory", "/memory/preview", "/metrics/investigate")} \
     | {("PATCH", DATA), ("PATCH", FEED), ("PATCH", METRIC), ("PATCH", KPI), ("PATCH", ALERT), ("PATCH", BOARD), ("PATCH", BRIEF), ("PATCH", ENTRY)} | {(m, p + d) for p in (DATA, DOC, ITEM, RESULT, FEED, METRIC, KPI, BOARD, BRIEF, ENTRY) for m, d in (("GET", "/deletion"), ("DELETE", ""))}
@@ -42,7 +42,7 @@ PERSON = {("GET", "/workspaces"), ("POST", "/workspaces"), ("POST", "/invitation
           ("GET", "/admin/service"), ("GET", "/admin/people"), ("GET", "/admin/jobs"), ("POST", "/admin/limit"), ("POST", "/admin/pause")}
 NO_USER = {("GET", "/health"), ("POST", "/auth/sign-in")}
 OUTSIDE = {("POST", "/outside/" + p) for p in ("list-data", "describe-dataset", "calculate", "search-document", "list-answers", "get-answer")}          # by access token: tests/api/test_outside_reading.py
-TEAM_TABLES = ("datasets", "dataset_versions", "documents", "history", "results", "result_sources", "jobs", "job_results", "workspace_members", "workspaces", "feeds", "feed_files", "metrics", "metric_versions", "metric_runs", "metric_values", "kpis", "alert_rules", "alerts", "schedules", "dashboards", "dashboard_tiles", "briefs", "brief_sources", "brief_writers", "memory_entries", "cleaning_states", "cleaning_lists", "cleaning_proposals", "cleaning_decisions", "feed_recipes", "cleaning_work")
+TEAM_TABLES = ("datasets", "dataset_versions", "documents", "history", "results", "result_sources", "jobs", "job_results", "workspace_members", "workspaces", "feeds", "feed_files", "metrics", "metric_versions", "metric_runs", "metric_values", "kpis", "alert_rules", "alerts", "schedules", "dashboards", "dashboard_tiles", "briefs", "brief_sources", "brief_writers", "memory_entries", "cleaning_states", "cleaning_lists", "cleaning_proposals", "cleaning_decisions", "feed_recipes", "cleaning_work", "cleaning_help")
 
 
 def check(label, cond, detail=""):
@@ -65,9 +65,9 @@ def stand_ins(api):
     join = 'REASONING: r.\n\n```python\nresult = con.sql("""SELECT o.order_id, o.amount, c.country FROM orders o JOIN people c ON o.customer_id = c.customer_id""").df()\n```'
     query_engine.llm_with_fallback = lambda prompt, *a, **k: join if "con.sql" in prompt else "result = df['amount'].sum()"
     ok = lambda *a, **k: {"success": True, "stub": True}
-    for name in ("run_auto_analyze", "redo_chart", "answer_followup", "run_cleaning_agent"):
+    for name in ("run_auto_analyze", "redo_chart", "answer_followup"):
         setattr(api, name, ok)
-    dataset_jobs.run_auto_analyze = dataset_jobs.run_cleaning_agent = ok
+    dataset_jobs.run_auto_analyze = ok
 
 
 def send(who, method, path, body=None, data=None, headers=None):

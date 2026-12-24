@@ -15,7 +15,6 @@ import sys
 
 import pandas as pd
 
-from data_cleaning.agent_verify import _parse_datetimes
 from data_cleaning.cleaning import _parse_dates, rule_based_clean
 from data_cleaning.date_text import classify, read_dates
 
@@ -141,11 +140,6 @@ def main():
     out, log = clean(["05/03/2026", "25/03/2026", "Jul 2025", "2025-07-15"])
     check("05/03/2026 is 5 March, as 25/03/2026 shows the column is day-first", days(out["when"]) == ["2026-03-05", "2026-03-25", "2025-07-01", "2025-07-15"], days(out["when"]))
     check("both conventions in one column: left as text, as before", "mixes day-first and month-first" in _parse_dates(pd.Series(["25/03/2026", "03/25/2026"]))[1])
-
-    print("\n== the check that compares a value before and after ==")
-    p = _parse_datetimes(pd.Series(["May-25", "Mar 5", "Jul 2025", "2025-07-01", "07/2025"]))
-    check("a date pandas gives no year to is no date at all (never 'the same date')", p.isna().tolist()[:2] == [True, True] and p.iloc[2] == p.iloc[3] == p.iloc[4], p.tolist())
-    check("... and a column pandas cannot read does not raise", _parse_datetimes(pd.Series([object(), "x"])).isna().all())
 
     print("\n== the old crash, as it happened ==")
     df = pd.DataFrame({"id": range(6), "Order Date": ["2025-07-15", "2025-07-16", "May-25", "Jun-25", "2025-07-17", "2025-07-18"]})

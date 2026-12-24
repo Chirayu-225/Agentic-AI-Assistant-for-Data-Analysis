@@ -66,6 +66,7 @@ SENTENCES = {
     "join_result_export": lambda b: "A join result could not be downloaded" if b.get("kind") == "refused" else "Saved a join result as a dataset" if b.get("kind") == "dataset" else "Downloaded a join result",
     "dataset_renamed": lambda b: "Renamed a dataset",
     "cleaning_went_back": lambda b: f"Went back to version {b.get('version') or 1} of a dataset",
+    "cleaning_help_asked": lambda b: "Asked the AI for help with the cleaning of a dataset",
     "cleaning_decided": lambda b: f"Decided about the cleaning of a dataset: {_n(b.get('decisions'), 'choice')}",
     "dataset_opened": lambda b: f"Opened a dataset, version {b.get('version') or 1}",
     "document_opened": lambda b: "Opened a document",
@@ -133,9 +134,7 @@ REQUESTS = {
     "/multi-table/query": "Asked a question across several datasets",
     "/metrics/from-words": "Described a metric in words",
     "/metrics/suggestions": "Asked for suggestions for metrics",
-    "/clean/agent": "Ran the Data Quality Agent",
-    "/clean/agent/start": "Started the Data Quality Agent",
-    "/jobs/cancel": "Cancelled Auto-Analyze or the Data Quality Agent",
+    "/jobs/cancel": "Cancelled Auto-Analyze",
     "/clean/fill": "Filled missing values",
     "/clean/scale": "Divided values by 1000",
     "/clean/duplicates": "Removed repeated rows",
@@ -146,13 +145,18 @@ REQUESTS = {
     "/rag/query": "Asked a question about a document",
     "/rag/insights": "Asked for the key insights of a document",
 }
-KINDS = [*SENTENCES, *("request POST " + path for path in REQUESTS)]
+# Entries of before, from routes that are gone.
+GONE = {
+    "/clean/agent": "Ran the Data Quality Agent",
+    "/clean/agent/start": "Started the Data Quality Agent",
+}
+KINDS = [*SENTENCES, *("request POST " + path for path in {**REQUESTS, **GONE})]
 
 
 def sentence(body: dict) -> str:
     if body["event"] != "request":
         return SENTENCES[body["event"]](body)
-    return REQUESTS[body["path"]] + (". It was refused" if (body.get("status") or 200) >= 400 else "")
+    return (REQUESTS.get(body["path"]) or GONE[body["path"]]) + (". It was refused" if (body.get("status") or 200) >= 400 else "")
 
 
 def _item(at, body: dict, detail, erased: bool) -> dict:

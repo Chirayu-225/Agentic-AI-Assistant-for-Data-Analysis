@@ -98,6 +98,8 @@ def main():
     said = [f(samples.get(k, {})) for k, f in activity.SENTENCES.items()] + [f({}) for f in activity.SENTENCES.values()] + [activity.sentence({"event": "request", "path": p, "status": 429}) for p in activity.REQUESTS]
     check("no code names, no underscores, no brackets", not [t for t in said if re.search(r"[_{}\[\]<>=]|None|null|sha|uuid|traceback", t, re.I)], said)
     check("the listed requests exist", {p for p in activity.REQUESTS} <= {r.path for r in api.app.routes})
+    check("... and an entry of a route that is gone still reads well", not {p for p in activity.GONE} & {r.path for r in api.app.routes} and all(f"request POST {p}" in activity.KINDS for p in activity.GONE)
+          and activity.sentence({"event": "request", "path": "/clean/agent", "status": 200}) == "Ran the Data Quality Agent")
     audit_log.record("sandbox_blocked", actor=actor, kind="pandas", error="Security block: KeyError at C:\\x\\y.py", code_preview="import os", filename="evil.csv", success=False)
     top = mine(asha)["items"][0]
     check("a blocked calculation is said in words, without its code or error", top["text"] == "A calculation was stopped by the safety rules" and set(top) == {"at", "text", "file", "erased"} and top["file"] == "evil.csv", top)

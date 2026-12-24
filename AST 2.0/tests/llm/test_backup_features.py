@@ -97,7 +97,6 @@ CASES = [
     ("Auto-Analyze", "/auto-analyze", {"fileUrl": "local://orders", "filename": "orders.csv"}),
     ("a document question", "/rag/query", {"docId": "d", "filename": "n.txt", "query": "What is the notice period?"}),
     ("document insights", "/rag/insights", {"docId": "d", "filename": "n.txt"}),
-    ("the cleaning agent", "/clean/agent", {"fileUrl": "local://orders", "filename": "orders.csv"}),
     ("Join Datasets", "/multi-table/query", {"datasets": [
         {"alias": "orders", "fileUrl": "local://orders", "filename": "orders.csv"},
         {"alias": "customers", "fileUrl": "local://customers", "filename": "customers.csv"}],
@@ -139,7 +138,7 @@ def main():
     for k in list(os.environ):       # api.py loads the developer's .env: nothing from it may reach a provider here
         if k.startswith(("GEMINI_", "FALLBACK_", "GROQ_")):
             os.environ.pop(k)
-    for k in ("REQUEST_DEADLINE_S", "AUTO_ANALYZE_DEADLINE_S", "CLEANING_AGENT_DEADLINE_S"):
+    for k in ("REQUEST_DEADLINE_S", "AUTO_ANALYZE_DEADLINE_S"):
         os.environ.pop(k, None)
     os.environ["CACHE_ENABLED"] = "0"
     srv = fp.ScriptedServer()

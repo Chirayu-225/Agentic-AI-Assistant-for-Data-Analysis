@@ -1,5 +1,5 @@
 """
-test_long_job_page.py - what the page does and says while the worker runs Auto-Analyze or the Data Quality Agent.
+test_long_job_page.py - what the page does and says while the worker runs Auto-Analyze.
 
 The page's own code (lib/jobProgress.ts, components/LongJobProgress.tsx) in Node, with answers of the server played to it.
 Run from the "AST 2.0" folder:   python -m tests.frontend.test_long_job_page
@@ -92,7 +92,7 @@ def main():
         check("the buttons: Run again, or Check again", "Run again" in o["again"] and "Check again" in o["check"], (o["again"], o["check"]))
     with open(os.path.join(WEB, "components", "CsvAnalysisTab.tsx"), encoding="utf-8") as f:
         tab = f.read()
-    check("the page asks what ran before when a file is opened, for both", '"/api/jobs/latest"' in tab and re.search(r"agentFound\(jobs\?\.clean_agent\)", tab) and re.search(r"analysisFound\(jobs\?\.auto_analyze\)", tab))
+    check("the page asks what ran before when a file is opened", '"/api/jobs/latest"' in tab and re.search(r"analysisFound\(jobs\?\.auto_analyze\)", tab))
     print("\n" + ("DONE - all passed" if not FAIL else f"DONE - {len(FAIL)} FAILURE(S): {FAIL}"))
     raise SystemExit(1 if FAIL else 0)
 

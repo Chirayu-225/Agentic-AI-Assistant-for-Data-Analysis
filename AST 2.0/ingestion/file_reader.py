@@ -3,7 +3,7 @@ file_reader.py — single shared entry point for turning uploaded file bytes
 into a DataFrame, for every backend service that needs one.
 
 WHY THIS EXISTS
-    analysis_service.py, auto_analyze_service.py, cleaning_agent.py, and
+    analysis_service.py, auto_analyze_service.py, and
     profile_service.py each had their own private `_read_csv(csv_bytes)`
     — identical copies of the same ~6 lines. That duplication is how a
     format gap like Excel support stayed invisible for so long: fixing it
@@ -245,7 +245,7 @@ def read_tabular_file(file_bytes: bytes, filename: str) -> pd.DataFrame:
     recent parse of the exact same bytes when there is one (cache_layer.
     frame_cache). Parsing is the dominant cost of most endpoints — ~24s
     for the large Excel sheet in the live timeout bug — and the same file
-    used to be re-parsed by /profile, /clean, /clean/agent, /auto-analyze
+    used to be re-parsed by /profile, /clean, /auto-analyze
     and every follow-up. The cache returns a COPY, keyed on a digest of
     the bytes, so it can't go stale or leak mutations between requests.
     Errors are never cached.

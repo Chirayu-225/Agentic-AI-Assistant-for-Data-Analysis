@@ -196,3 +196,23 @@ One section for each step of section 19 of [the design](design/cleaning-engine.m
   - Newer data over 5 MB for a regular table is still cleaned in the step that brings it, not by this job.
 - **Found by the last tests:** switching off a step of a large file always failed, with nothing changed. The check of what the card had shown did not expect a card without a picture of the result. It is fixed, and a test does it.
 - **Risks:** a large file with many different texts needs more memory than one of the same size with few. If it is too much, the user reads that and nothing changes.
+
+## Step 9: one AI call, and the old agent is gone
+
+- **Checks:** 204 of 207 test modules passed in the full run and 1 was skipped (as in step 1). 2 failed for real reasons: the page of a person's activity still named the route of the agent that is gone as one that exists, and the new AI call did not say at the call what it sends. Both were fixed, and the two modules and those around them passed after that. Eval gate PASS, type check and build clean.
+- **Benchmark:** the same figures as after step 7. The AI changes no result by itself, and the benchmark makes no call.
+- **Counted calls** (stand-in model): a new layout 1, a known layout 0, a file without questions 0, with *No AI* 0, four presses at once 1, after a failed call 0 more.
+- **Safeguards broken:** 18, all caught. 8 of them were missed at first, because a second safeguard behind each gave the same result. Tests were added that look at each one directly.
+- **Migration:** `0047_cleaning_help.sql`: one row for each layout of a workspace, so that a layout is asked about once. It is deleted with the dataset it was asked for.
+- **What is new:** `data_cleaning/clean_ai.py`. The AI can only choose among ids that it was given: a choice that the card offers anyway, a role from a fixed list, two values of one column. A choice gets the mark "Suggested by AI, not checked". A pair of values becomes a question.
+- **What is sent:** names, types, shares, shapes of texts, and the values of columns with few of them. Never a row, a private column or a value with an email or phone number. With *Strict*, only names and types.
+- **Gone:** the Data Quality Agent with its prompts, its route and nine test files that tested only it. Versions that it made stay as they are and can be read. A job of it that still waits ends with a sentence.
+- **Moved:** a version whose stored file was altered used to be replaced by the agent. The cleaning page does that now.
+- **Changes from the design:**
+  - The call is made by a button and not when the page opens. A call costs one of the daily number, and most files need none.
+  - The AI writes no wording for a card. A sentence of a model beside a decision could talk somebody into it.
+  - `clean_schema.py` stays as it was; only its part about how columns look is used.
+  - When the main provider is down, the backup answers in its place, as everywhere in the app. That is one counted call.
+- **Left:** `/clean/fill` and `/clean/scale` still work, but no page uses them any more.
+- **Exemption in a test:** the check that no value of the benchmark is written into the rules allows two words in `clean_plan.py`: `off` (the name of a switch) and `-999` (a usual stand-in for "missing").
+- **Risks:** no real model was used. How good the suggestions are is not measured.

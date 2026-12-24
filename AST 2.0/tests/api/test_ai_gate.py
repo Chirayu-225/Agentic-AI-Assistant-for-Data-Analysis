@@ -48,8 +48,6 @@ def reply(prompt: str) -> str:
         if "con.sql" in prompt:
             table = "data" if "TABLE 'data'" in prompt else "sales"
             return f'REASONING: r.\n```python\nresult = con.sql("""SELECT CAST(email AS INTEGER) AS n FROM {table}""").df()\n```'
-        if "Defects to fix" in prompt:
-            return f"REASONING:\n- region: x\n```python\n{quote}\ncleaned_df = df.copy()\n```"
         if "planning an analysis" in prompt:
             return json.dumps([{"question": "Which region sells most?", "metric": "amount", "code": quote}])
         if "ONE chart" in prompt or "expert Python data analyst" in prompt:
@@ -135,6 +133,12 @@ def main(rounds=(False,), policy=True):
         finally:
             del os.environ["AST_QUERY_PLAN"]
             n["n"] += 1
+    asked = upload(SALES.replace("amount", "amount,stock", 1).replace("\n", ",-\n").replace("stock,-", "stock"), "asked.csv")      # a dash: is it 0 or missing?
+
+    def help_():
+        root.execute("DELETE FROM cleaning_help")           # one call for a layout: here every call is the first
+        one = next(d["id"] for d in asha.get("/datasets", headers=H).json()["datasets"] if d["name"] == "asked.csv")
+        return send(f"/datasets/{one}/cleaning/help", {})
     features = {        # what each must send at least, so that a prompt that changed is noticed here
         "a question": (lambda: send("/analyze", {**sales, "query": f"how much {q} was sold"}), {"question", "columns", "values"}),
         "a question, written code": (written, {"question", "columns", "values"}),
@@ -143,7 +147,7 @@ def main(rounds=(False,), policy=True):
         "Auto-Analyze": (lambda: send("/auto-analyze", sales), {"columns", "values", "results"}),
         "a follow-up": (lambda: send("/auto-analyze/follow-up", {**sales, "question": f"why the {q}?", "insights": insights}), {"question", "columns", "results"}),
         "a chart drawn again": (lambda: send("/auto-analyze/chart", {**sales, "title": f"t{len(sent)} {time.monotonic()}", "why": "", "spec": f"bar of amount by region, {q}"}), {"question", "columns"}),
-        "the Data Quality Agent": (lambda: send("/clean/agent", sales), {"columns", "values"}),
+        "help with a cleaning": (help_, {"columns", "values"}),
         "a document question": (lambda: send("/rag/query", {"docId": doc, "filename": "note.txt", "query": f"what of the {q}?"}), {"question", "document"}),
         "document insights": (lambda: send("/rag/insights", {"docId": doc, "filename": "note.txt"}), {"document"}),
     }
@@ -159,7 +163,7 @@ def main(rounds=(False,), policy=True):
         mode["fails"] = fails
         print("\n== " + ("the code of the AI fails first" if fails else "everything works") + " ==")
         for name, (_, least) in features.items():
-            if fails and name in ("a follow-up", "a document question", "document insights"):
+            if fails and name in ("help with a cleaning", "a follow-up", "a document question", "document insights"):
                 continue
             out, texts = go(name)
             held = [({k for k, m in MARKS.items() if m in t.lower()}, kinds) for t, kinds in texts]
@@ -205,7 +209,7 @@ def by_policy(root, features, go):
     kinds = [k for _, k in sent[before:]]
     check("Strict: only texts with the question and the column names go", kinds and all(k <= {"question", "columns"} for k in kinds), kinds)
     check("... and none holds a value, a result or a word of a document", not [t for t, _ in sent[before:] if any(MARKS[k] in t.lower() for k in ("values", "results", "document"))])
-    check("... Auto-Analyze, follow-ups, the agent and documents send nothing", all(out[f][0] == 0 for f in ("Auto-Analyze", "a follow-up", "the Data Quality Agent", "a document question", "document insights")), out)
+    check("... Auto-Analyze, follow-ups and documents send nothing", all(out[f][0] == 0 for f in ("Auto-Analyze", "a follow-up", "a document question", "document insights")), out)
     root.execute("DELETE FROM workspace_policy")
     out = blocked(["a question", "a document question"])
     check("a workspace without a policy has the starting one: a file with a high report waits for a yes, a document goes",

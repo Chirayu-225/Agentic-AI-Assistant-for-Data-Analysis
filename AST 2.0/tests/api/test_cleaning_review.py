@@ -280,7 +280,7 @@ def main():
     signed.put_in(team, "ben", "editor")
     url2, ds2 = put(boss, FILE + b"42,1,03/04/2026,Pune,5\n", "other.csv")
     before = one("SELECT count(*) FROM dataset_versions")
-    for route, body in (("/clean/agent", {}), ("/clean/agent/start", {}), ("/clean/duplicates", {}), ("/clean/fill", {"choices": {"stock": {"method": "median"}}}), ("/clean/scale", {"columns": ["stock"]})):
+    for route, body in (("/clean/duplicates", {}), ("/clean/fill", {"choices": {"stock": {"method": "median"}}}), ("/clean/scale", {"columns": ["stock"]})):
         got = send(maker, "POST", route, {"fileUrl": url2, "filename": "other.csv", **body}).json()
         check(f"another editor is refused at {route}", got.get("success") is False and "person who added this data" in str(got.get("error")), got)
     check("... and no version came of it", one("SELECT count(*) FROM dataset_versions") == before)

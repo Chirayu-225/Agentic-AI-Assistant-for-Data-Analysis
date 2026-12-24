@@ -39,7 +39,7 @@ const FETCH_TIMEOUT_MS = 35_000;
 // Every route that calls a language model gets a little more time than the Python service's own request
 // budget for it (REQUEST_DEADLINE_S 120 s),
 // so the backend gives up first and the user sees its plain message instead of a generic client abort.
-// Keep it about 10 s above the backend's number if that is changed. Auto-Analyze and the Data Quality Agent take longer; no request waits for them (lib/jobProgress.ts).
+// Keep it about 10 s above the backend's number if that is changed. Auto-Analyze takes longer; no request waits for it (lib/jobProgress.ts).
 const MODEL_TIMEOUT_MS = 130_000;
 
 /** What became of saving an answer: where it is in the history, or a sentence for the user when it is not (fully) there. */
@@ -503,52 +503,6 @@ export function getProfile(who: SignedIn, req: ProfileRequest): Promise<ProfileR
   return callPythonService<ProfileResponse>(who, "/profile", req, FILE_READ_TIMEOUT_MS);
 }
 
-export interface CleanAgentRequest {
-  fileUrl: string;
-  filename: string;
-}
-
-export interface DataQualityDefect {
-  column: string;
-  type: string;
-  evidence: string;
-  action: string;
-}
-
-export interface CleanAgentResponse {
-  success: boolean;
-  filename?: string;
-  ruleLog?: string[];
-  defects?: DataQualityDefect[];
-  agentUsed?: boolean;
-  reasoning?: string[];
-  before?: { rows: number; columns: number; nullValues: number };
-  after?: { rows: number; columns: number; nullValues: number };
-  preview?: Record<string, unknown>[];
-  previewCount?: number;
-  error?: string;
-  // Set by the backend's verifier, which checks the model's fix against the table it ran on. All optional so an
-  // older response (without them) still type-checks and renders.
-  applied?: boolean; // true if at least one safe change was applied
-  reverted?: string[]; // plain-English summaries, e.g. "state: 1,267 existing values would have been blanked"
-  keptChanges?: AgentKeptChange[];
-  newColumns?: string[]; // flag columns the agent added (their empty cells are not counted in nullValues)
-  message?: string; // the one-line summary built from the verifier result
-  fill?: AgentFillSummary; // what the agent filled first, and the questions it could not answer itself
-  validators?: AgentValidatorSummary; // the deterministic value repairs that ran after the fill (no model involved)
-  scaleReview?: ScaleReviewItem[]; // columns with a few values exactly 1000x too large: a question, never a change
-  summary?: AgentSummary; // counts, per-column changes, flag columns and details, for the report layout
-  missingAfter?: Record<string, number>; // blanks left per original column in the table the agent produced
-  llmFallbackUsed?: boolean; // true when the backup model produced (part of) this report
-}
-
-export interface ScaleReviewItem {
-  column: string;
-  count: number;
-  typical: number | null;
-  examples: { row: number | null; value: number; suggested: number }[];
-}
-
 export interface ScaleFixResponse {
   success: boolean;
   changed?: number;
@@ -560,42 +514,6 @@ export interface ScaleFixResponse {
 
 export function scaleFix(who: SignedIn, req: { fileUrl: string; filename: string; columns: string[] }): Promise<ScaleFixResponse> {
   return callPythonService<ScaleFixResponse>(who, "/clean/scale", req, FILE_READ_TIMEOUT_MS);
-}
-
-export interface AgentRepairExample {
-  row: number;
-  before: string | number | null;
-  after: string | number | null; // null = left blank
-}
-
-export interface AgentRepair {
-  column: string;
-  rule: string; // e.g. "impossible_negative", "future_date", "mixed_date_formats", "unit_in_text", "swapped_values"
-  action: string; // "blanked" | "converted" | "rescaled" | "parsed" | "swapped back" | "dropped" | ...
-  count: number;
-  evidence: string; // plain English: what in the table justified the repair
-  examples: AgentRepairExample[]; // at most three
-}
-
-export interface AgentValidatorSummary {
-  entries: AgentRepair[];
-  changed: number; // cells changed
-  rowsDropped: number;
-  kept?: boolean | null; // true = the repaired table is used for the user's questions
-}
-
-export interface AgentFillSummary {
-  filled: FilledColumn[];
-  skipped: SkippedColumn[]; // kind "no_evidence" = a question for the user (fill with "Unknown" or leave empty)
-  totalFilled: number;
-  remainingText: number;
-  kept?: boolean | null; // true = the filled table is used for the user's questions
-}
-
-export interface AgentKeptChange {
-  column: string;
-  count: number; // cells tidied, or rows for an added column
-  kind: "tidied" | "added";
 }
 
 export function getCleaningReport(who: SignedIn, req: CleanRequest): Promise<CleanResponse> {
@@ -746,8 +664,8 @@ export function removeDuplicates(who: SignedIn, req: { fileUrl: string; filename
   return callPythonService<RemoveDuplicatesResponse>(who, "/clean/duplicates", req, FILE_READ_TIMEOUT_MS);
 }
 
-/** Auto-Analyze and the Data Quality Agent are done by the worker: starting one returns its id at once, and the page asks how it goes. */
-export type LongJobKind = "auto_analyze" | "clean_agent";
+/** Auto-Analyze is done by the worker: starting it returns its id at once, and the page asks how it goes. */
+export type LongJobKind = "auto_analyze" | "clean_agent"; // the second: jobs of before, from the agent that is gone
 
 export interface JobStart {
   success: boolean;
@@ -767,14 +685,10 @@ export interface JobStatus {
   worker?: boolean; // waiting: false when no worker runs
   cancelled?: boolean;
   canRunAgain?: boolean;
-  result?: unknown; // what the kind answers: AutoAnalyzeResponse or CleanAgentResponse
+  result?: unknown; // what the kind answers: AutoAnalyzeResponse
   changed?: boolean; // the data has changed since
   endedAt?: string | null;
   error?: string;
-}
-
-export function startCleaningAgent(who: SignedIn, req: CleanAgentRequest): Promise<JobStart> {
-  return callPythonService<JobStart>(who, "/clean/agent/start", req);
 }
 
 export function startAutoAnalyze(who: SignedIn, req: AutoAnalyzeRequest): Promise<JobStart> {
@@ -886,7 +800,7 @@ export interface FollowUpResponse {
   llmFallbackUsed?: boolean;
 }
 
-// LIVE BUG: same file as the /clean/agent and /profile bugs above
+// LIVE BUG: same file as the /profile bug above
 // (hotel_revenue_historical_full-2.xlsx) 502'd here too — "Follow-up
 // service unavailable: The operation was aborted due to timeout" at
 // 30522ms, just past the old 30s ceiling. Same root cause as
@@ -902,7 +816,7 @@ export interface FollowUpResponse {
 // for that LLM+sandbox work alone, assuming a cheap, already-parsed
 // dataset — it was never going to survive a large multi-sheet Excel
 // file's own read cost. 90s gives room for the read plus that full
-// LLM/sandbox chain, mirroring the /clean/agent fix above for the
+// LLM/sandbox chain, as for the
 // same reason.
 const FOLLOWUP_TIMEOUT_MS = MODEL_TIMEOUT_MS;
 
@@ -998,7 +912,7 @@ export interface MultiTableQueryResponse {
 }
 
 // Not live-bug-confirmed yet, but bumped preemptively for the same
-// reason as /clean/agent and /auto-analyze/follow-up above: every
+// reason as /auto-analyze/follow-up above: every
 // dataset in the join that ISN'T routed through the large-CSV/DuckDB
 // path (should_use_large_csv_path is CSV/TXT-only — see file_reader.py
 // — so ANY Excel file in a join always goes through pandas/openpyxl
@@ -1088,6 +1002,11 @@ export async function getCleaning(who: SignedIn, id: string, again = false): Pro
 
 export function goBackInCleaning(who: SignedIn, id: string, version: number, instead: number): Promise<CleaningDone> {
   return callPythonService<CleaningDone>(who, `${datasetPath(id)}/cleaning/back`, { version, instead }, FILE_READ_TIMEOUT_MS);
+}
+
+/** One call to the AI, for the questions of a layout that is new. It suggests; nothing is applied. */
+export function askAboutCleaning(who: SignedIn, id: string): Promise<CleaningDone> {
+  return callPythonService<CleaningDone>(who, `${datasetPath(id)}/cleaning/help`, {}, MODEL_TIMEOUT_MS);
 }
 
 export function decideCleaning(who: SignedIn, id: string, answers: CleaningAnswer[], agree: boolean): Promise<CleaningDone> {

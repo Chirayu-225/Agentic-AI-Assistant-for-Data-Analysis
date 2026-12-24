@@ -8,7 +8,7 @@ Given a CSV, produces:
      land visually — not a generic "chart every numeric column" dump.
 
 WHY THIS IS A SEPARATE, USER-TRIGGERED ENDPOINT (not automatic on upload)
-    Same reasoning as cleaning_agent.py: this costs several real LLM calls
+    This costs several real LLM calls
     (1 for insights, 1 for the chart plan, up to 3 more for chart code),
     so it should be something the user knowingly asks for, not a cost
     incurred silently on every upload.
@@ -60,7 +60,7 @@ UNREADABLE_FILE_ERROR = "This file could not be read as a table. Check that it i
 def _read_csv(csv_bytes: bytes, filename: str) -> pd.DataFrame:
     # Thin wrapper kept so call sites below don't need touching — the
     # real work (including Excel support) lives in file_reader.py, shared
-    # with analysis_service.py, cleaning_agent.py, and profile_service.py.
+    # with analysis_service.py and profile_service.py.
     return read_tabular_file(csv_bytes, filename)
 
 
@@ -160,7 +160,7 @@ def _parse_chart_plan(raw: str) -> list[dict]:
     # SPEC line can legitimately reference snake_case column names
     # (e.g. "product_line") that stripping would corrupt into
     # "productline", silently feeding a wrong column name to the next
-    # LLM call. Same bug, same fix as cleaning_agent.py's defect parser.
+    # LLM call.
     cleaned = raw.replace("**", "")
 
     blocks = re.split(r"(?=^\s*TITLE\s*:)", cleaned, flags=re.IGNORECASE | re.MULTILINE)

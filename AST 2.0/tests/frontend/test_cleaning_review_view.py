@@ -38,6 +38,10 @@ process.stdout.write(JSON.stringify({
   old: show({ new: false, compared: { rows: [40, 38], columns: [{ column: "amount", words: "adds up to 5, before to 9" }], count: 2 } }),
   working: [{}, { status: "waiting", before: 2 }, { applies: true }, { worker: false }].map((more) => out(h(Working, { work: { job: "j", applies: false, status: "running", elapsed: 12.4, before: 0, worker: true, ...more }, onStop() {} }))),
   first: show({ new: false, compared: { rows: [50, 48], columns: [], count: 1, first: true } }),
+  damaged: show({ new: false, compared: { rows: [48, 48], columns: [], count: 1, damaged: true } }),
+  help: ["", "offer", "asking", "done", "failed"].map((state) => show({ help: { state, roles: state === "done" ? [{ column: "<i>town", role: "a place" }] : [] } })),
+  lockedHelp: show({ you: false, right: "", help: { state: "offer", roles: [] } }),
+  suggested: show({ waiting: [{ rule: "x", count: 2, items: [item(1, { suggested: "blank" })] }] }),
   answered: show({ answered: [item(9, { chosen: "blank" })] }),
   effect: effectWords(item(1).choices[0]), rows: effectWords({ key: "k", words: "", chosen: false, rows: 1, sums: [{ column: "a", before: "9", after: "7" }] }),
 }));
@@ -57,6 +61,14 @@ def main():
     check("who does not decide sees the cards, locked, and whom they wait for", "Ben added this data and decides" in views.words(locked) and "<fieldset disabled" in locked and 'type="submit"' not in locked, locked[:600])
     check("... and no button that works", all("disabled" in b.split(">")[0] for b in locked.split("<button")[1:]), locked)
     check("an owner is told that the right is recorded", "as an owner" in views.words(seen["owner"]) and "recorded" in views.words(seen["owner"]))
+    damaged = views.words(seen["damaged"])
+    check("a table that was altered: said plainly, with both ways out", "cannot be read" in damaged and "earlier version below" in damaged and "stays until" not in damaged and "Use version 1" in damaged, damaged[:600])
+    none, offer, asking, done, failed = map(views.words, seen["help"])
+    check("the AI is offered with what it gets and what it costs, and only then is there a button", "Ask the AI once" in offer and "never gets rows" in offer and "one of today" in offer and not [w for w in (none, asking, done, failed) if "Ask the AI once" in w], offer[:700])
+    check("... not to somebody who does not decide", "Ask the AI" not in views.words(seen["lockedHelp"]))
+    check("... afterwards it says that nobody checked it, or that there was no answer", "nobody checked it" in done and "town: a place" in done and "<i>" not in seen["help"][3] and "did not answer" in failed and "being asked" in asking)
+    marked = seen["suggested"]
+    check("a suggestion is a mark beside its choice, once, and nothing is ticked", views.words(marked).count("Suggested by AI, not checked") == 1 and "checked=" not in marked.split("automatic steps")[0], marked[:1500])
     check("at most 12 cards at first", views.words(seen["many"]).count("card number") == 12 and "Show 3 more" in views.words(seen["many"]))
     check("equal questions share a card and can be answered together", "2 times the same question" in views.words(seen["group"]) and "All: words of blank" in views.words(seen["group"]))
     check("nothing waits: said in words", "Nothing waits for a decision." in views.words(seen["none"]))

@@ -12,8 +12,7 @@ import DatasetProfile from "@/components/DatasetProfile";
 import SaveNote from "@/components/SaveNote";
 import NewerData from "@/components/NewerData";
 import VersionNotice from "@/components/VersionNotice";
-import CleaningReport, { type AgentBlanks, type LiveStats } from "@/components/CleaningReport";
-import CleaningAgentReport, { type FillChoice, type ScaleChoice } from "@/components/CleaningAgentReport";
+import CleaningReport, { type LiveStats } from "@/components/CleaningReport";
 import AutoAnalyzeReport from "@/components/AutoAnalyzeReport";
 import LongJobProgress, { LongJobTrouble } from "@/components/LongJobProgress";
 import AuditDashboard from "@/components/AuditDashboard";
@@ -21,9 +20,6 @@ import type {
   AnalyzeResponse,
   ProfileResponse,
   CleanResponse,
-  CleanAgentResponse,
-  FillMissingResponse,
-  ScaleFixResponse,
   AutoAnalyzeResponse,
   DataCheckCard,
   JobStatus,
@@ -51,25 +47,6 @@ const EXAMPLE_QUERIES = [
 
 type PipelineStage = "idle" | "profiling" | "awaiting-clean-consent" | "cleaning" | "ready";
 
-// The agent's fills, per column, for the cleaning report (see AgentBlanks there).
-function agentBlanks(r: CleanAgentResponse | null): AgentBlanks | null {
-  if (!r?.success || !r.missingAfter) return null;
-  const filled: AgentBlanks["filled"] = {};
-  for (const f of r.fill?.filled ?? []) {
-    const how =
-      f.method === "inferred"
-        ? `from rows with the same ${f.from ?? "key"}`
-        : f.method === "derived"
-          ? "by exact arithmetic"
-          : f.method === "median"
-            ? "with the column median"
-            : `with "${String(f.value)}"`;
-    const prev = filled[f.column];
-    filled[f.column] = { count: (prev?.count ?? 0) + f.count, how: prev ? `${prev.how}; ${how}` : how };
-  }
-  return { missingNow: r.missingAfter, filled };
-}
-
 function FinishedBefore({ what, at }: { what: string; at: string | null }) {
   if (!at) return null;
   return <p className="font-mono text-sm text-muted">{what} finished on {new Date(at).toLocaleString()}. This is its result.</p>;
@@ -80,12 +57,8 @@ export default function CsvAnalysisTab({ file }: { file: UploadedFile | null }) 
   const [reviewing, setReviewing] = useState(false); // the cards about the cleaning are open
   const [profile, setProfile] = useState<ProfileResponse | null>(null);
   const [cleaning, setCleaning] = useState<CleanResponse | null>(null);
-  const agent = useLongJob<CleanAgentResponse>(file, "/api/clean/agent");
   const analysis = useLongJob<AutoAnalyzeResponse>(file, "/api/auto-analyze");
-  const agentReport = agent.report;
-  const [fillChoices, setFillChoices] = useState<Record<string, FillChoice>>({});
-  const [scaleChoices, setScaleChoices] = useState<Record<string, ScaleChoice>>({});
-  // The scorecard's "after" numbers once the user removes duplicate rows or fills blanks (null = nothing changed yet).
+  // The scorecard's "after" numbers once the user removes duplicate rows (null = nothing changed yet).
   const [live, setLive] = useState<LiveStats | null>(null);
   const [result, setResult] = useState<AnalyzeResponse | null>(null);
   const [asked, setAsked] = useState(""); // the question that the result is about
@@ -97,15 +70,11 @@ export default function CsvAnalysisTab({ file }: { file: UploadedFile | null }) 
   // nothing about the user's data changes), then STOPS and waits for
   // explicit consent before the clean step, which rewrites values
   // (fills nulls, reparses types, etc.) — see handleConfirmClean below.
-  // The cleaning AGENT is a separate, further opt-in on top of this —
-  // see CleaningAgentReport / handleRunAgent.
   useEffect(() => {
     if (!file) {
       setStage("idle");
       setProfile(null);
       setCleaning(null);
-      setFillChoices({});
-      setScaleChoices({});
       setLive(null);
       setResult(null);
       setDataCheckCards(null);
@@ -119,8 +88,6 @@ export default function CsvAnalysisTab({ file }: { file: UploadedFile | null }) 
       setStage("profiling");
       setProfile(null);
       setCleaning(null);
-      setFillChoices({});
-      setScaleChoices({});
       setLive(null);
       setResult(null);
       setDataCheckCards(null);
@@ -160,15 +127,12 @@ export default function CsvAnalysisTab({ file }: { file: UploadedFile | null }) 
       setProfile({ success: false, error: plainError(err) });
     }
     setCleaning(null);
-    setFillChoices({});
-    setScaleChoices({});
     setLive(null);
     setResult(null);
     setStage("ready");
   }
 
   // What was started for this file before: it may still run, or have finished while the page was closed.
-  const { found: agentFound } = agent;
   const { found: analysisFound } = analysis;
   useEffect(() => {
     if (!file) return;
@@ -180,9 +144,8 @@ export default function CsvAnalysisTab({ file }: { file: UploadedFile | null }) 
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ fileUrl: file.url, filename: file.filename }),
         });
-        const { jobs } = (await res.json()) as { jobs?: { clean_agent?: JobStatus; auto_analyze?: JobStatus } };
+        const { jobs } = (await res.json()) as { jobs?: { auto_analyze?: JobStatus } };
         if (cancelled) return;
-        agentFound(jobs?.clean_agent);
         analysisFound(jobs?.auto_analyze);
       } catch {
         // Then the page offers to run them, and a job that runs already is not started a second time.
@@ -191,7 +154,7 @@ export default function CsvAnalysisTab({ file }: { file: UploadedFile | null }) 
     return () => {
       cancelled = true;
     };
-  }, [file, agentFound, analysisFound]);
+  }, [file, analysisFound]);
 
   // One non-blocking fetch of the data-check cards when the pipeline reaches
   // "ready". Purely advisory: any failure just means no note is shown.
@@ -244,92 +207,19 @@ export default function CsvAnalysisTab({ file }: { file: UploadedFile | null }) 
     setStage("ready");
   }
 
-  // Records one user choice's effect on the table: the new row / null counts and a plain-language line about it.
-  function applyLive(
-    after: { rows: number; nullValues: number } | undefined,
-    describe: (rowsDelta: number, nullsDelta: number) => string,
-    fill?: FillMissingResponse,
-  ) {
+  // The user removed the repeated rows: the new counts and a line about it.
+  function duplicatesRemoved(removed: number, after?: { rows: number; nullValues: number }) {
     if (!after) return;
     setLive((prev) => {
-      const baseRows = prev?.rows ?? cleaning?.after?.rows ?? after.rows;
-      const baseNulls = prev?.nullValues ?? cleaning?.after?.nullValues ?? after.nullValues;
-      const line = describe(after.rows - baseRows, after.nullValues - baseNulls);
-      return {
-        rows: after.rows,
-        nullValues: after.nullValues,
-        events: [...(prev?.events ?? []), line],
-        missingNow: fill?.missingAfter ?? prev?.missingNow,
-        filled: [...(prev?.filled ?? []), ...(fill?.filled ?? [])],
-      };
+      const nulls = after.nullValues - (prev?.nullValues ?? cleaning?.after?.nullValues ?? after.nullValues);
+      const rows = after.rows - (prev?.rows ?? cleaning?.after?.rows ?? after.rows);
+      const line = `Removed ${removed.toLocaleString()} duplicate rows: rows ${signed(rows)}, null values ${signed(nulls)}`;
+      return { rows: after.rows, nullValues: after.nullValues, events: [...(prev?.events ?? []), line] };
     });
   }
 
   function signed(n: number) {
     return (n < 0 ? "−" : "+") + Math.abs(n).toLocaleString();
-  }
-
-  function handleRunAgent() {
-    setLive(null); // the agent rebuilds the working table, so the earlier choices no longer apply
-    setFillChoices({});
-    setScaleChoices({});
-    agent.run();
-  }
-
-  // The user's answer to one of the agent's questions: fill that column's blanks with "Unknown", or leave them empty.
-  async function handleFillChoice(column: string, choice: "unknown" | "empty") {
-    if (!file) return;
-    if (choice === "empty") {
-      setFillChoices((prev) => ({ ...prev, [column]: "empty" }));
-      return;
-    }
-    setFillChoices((prev) => ({ ...prev, [column]: "working" }));
-    try {
-      const res = await ask("/api/clean/fill", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          fileUrl: file.url,
-          filename: file.filename,
-          unknownColumns: [column],
-        }),
-      });
-      const data = (await res.json()) as FillMissingResponse;
-      setFillChoices((prev) => ({ ...prev, [column]: data.success ? "unknown" : "failed" }));
-      if (data.success) {
-        applyLive(data.after, (_r, n) => `Filled the blanks in '${column}' with "Unknown": null values ${signed(data.before ? data.after!.nullValues - data.before.nullValues : n)}`, data);
-      }
-    } catch {
-      setFillChoices((prev) => ({ ...prev, [column]: "failed" }));
-    }
-  }
-
-  // The user's answer to the x1000 question: divide those values by 1000, or keep them as they are.
-  async function handleScaleChoice(column: string, choice: "fix" | "keep") {
-    if (!file) return;
-    if (choice === "keep") {
-      setScaleChoices((prev) => ({ ...prev, [column]: "kept" }));
-      return;
-    }
-    setScaleChoices((prev) => ({ ...prev, [column]: "working" }));
-    try {
-      const res = await ask("/api/clean/scale", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          fileUrl: file.url,
-          filename: file.filename,
-          columns: [column],
-        }),
-      });
-      const data = (await res.json()) as ScaleFixResponse;
-      setScaleChoices((prev) => ({ ...prev, [column]: data.success ? "fixed" : "failed" }));
-      if (data.success && data.changed) {
-        applyLive(data.after, () => `Divided ${data.changed!.toLocaleString()} values in '${column}' by 1000 (they looked 1000× too large)`);
-      }
-    } catch {
-      setScaleChoices((prev) => ({ ...prev, [column]: "failed" }));
-    }
   }
 
   async function handleQuery(query: string, withoutRules = false) {
@@ -391,14 +281,14 @@ export default function CsvAnalysisTab({ file }: { file: UploadedFile | null }) 
           )}
           {profile?.dataset && <VersionNotice filename={file.filename} facts={profile.dataset} />}
           {profile && <CleaningNotice found={profile.cleaning} />}
-          {profile?.success && profile.datasetId && !reviewing && (
+          {profile?.datasetId && !reviewing && (
             <div>
               <button onClick={() => setReviewing(true)} className="px-4 py-2 rounded-md border border-border font-mono text-base text-accent">
                 Look at the cleaning
               </button>
             </div>
           )}
-          {profile?.success && profile.datasetId && reviewing && <CleaningReview key={profile.datasetId} datasetId={profile.datasetId} onApplied={() => void reloadProfile()} />}
+          {profile?.datasetId && reviewing && <CleaningReview key={profile.datasetId} datasetId={profile.datasetId} onApplied={() => void reloadProfile()} />}
           {profile && <DatasetProfile profile={profile} />}
           {profile && <NewerData key={file.url} fileUrl={file.url} filename={file.filename} />}
           {profile?.success && <SentToAi item={{ fileUrl: file.url, filename: file.filename }} version={stage} />}
@@ -438,66 +328,22 @@ export default function CsvAnalysisTab({ file }: { file: UploadedFile | null }) 
               ▸ Running cleaning engine...
             </p>
           )}
-          {cleaning && <CleaningReport report={cleaning} live={live} agent={agentBlanks(agentReport)} />}
-
-          {/* Gated on reaching "ready" (post clean/skip decision), NOT on
-              nulls remaining — the agent looks for general data quality
-              defects (inconsistent categories, outliers, meaningful
-              nulls) independent of whether any nulls are actually left,
-              so it's still worth offering on a dataset with zero nulls. */}
-          {stage === "ready" && agent.state === "idle" && (
-            <div className="border border-accent/40 rounded-lg bg-panel p-5">
-              <p className="font-mono text-base text-text mb-1">
-                Let the model audit this dataset for defects rule-based cleaning can&apos;t catch.
-              </p>
-              <p className="font-mono text-sm text-muted mb-4">
-                The data quality agent looks for things pattern-matching structurally
-                can&apos;t — inconsistent category spellings (&quot;USA&quot; / &quot;U.S.&quot;),
-                implausible-but-not-malformed values, and meaningful missing values — then
-                proposes and applies fixes. It also fills the blanks your own file proves
-                (for example from other rows of the same customer) and asks you what to do
-                with the rest. This calls the LLM and may take longer than the instant
-                rule-based pass above.
-              </p>
-              <button
-                onClick={handleRunAgent}
-                className="px-4 py-2 rounded-md bg-accent text-canvas font-mono text-base font-semibold"
-              >
-                Run Data Quality Agent
-              </button>
-            </div>
-          )}
-          {agent.trouble && <LongJobTrouble trouble={agent.trouble} onRun={handleRunAgent} />}
-          {agent.state === "running" && <LongJobProgress title="The Data Quality Agent" progress={agent.progress} onCancel={agent.cancel} />}
-          <FinishedBefore what="The Data Quality Agent" at={agent.finishedAt} />
-          {agentReport && (
-            <CleaningAgentReport
-              report={agentReport}
-              choices={fillChoices}
-              onChoose={handleFillChoice}
-              scaleChoices={scaleChoices}
-              onScaleChoose={handleScaleChoice}
-            />
-          )}
+          {cleaning && <CleaningReport report={cleaning} live={live} />}
 
           {file && stage === "ready" && (
             <AuditDashboard
-              key={agentReport || profile?.dataset?.agentRan ? "agent" : "clean"}
+              key={profile?.dataset?.agentRan ? "agent" : "clean"}
               fileUrl={file.url}
               filename={file.filename}
-              scope={agentReport || profile?.dataset?.agentRan ? "agent" : "clean"}
+              scope={profile?.dataset?.agentRan ? "agent" : "clean"}
               onDuplicatesRemoved={(r) => {
-                if (!r.removed) return;
-                applyLive(r.after, (rows, nulls) =>
-                  `Removed ${r.removed!.toLocaleString()} duplicate rows: rows ${signed(rows)}, null values ${signed(nulls)}`,
-                );
+                if (r.removed) duplicatesRemoved(r.removed, r.after);
               }}
             />
           )}
 
 
-          {/* User-triggered, same reasoning as the cleaning agent above —
-              costs several LLM calls, so it never runs automatically. */}
+          {/* User-triggered: it costs several LLM calls, so it never runs automatically. */}
           {stage === "ready" && analysis.state === "idle" && (
             <div className="border border-accent/40 rounded-lg bg-panel p-5">
               <p className="font-mono text-base text-text mb-1">

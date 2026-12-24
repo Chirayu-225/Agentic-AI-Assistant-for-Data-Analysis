@@ -33,7 +33,7 @@ from tests.api import test_deleting as one  # noqa: E402
 from tests.api.test_delete_everything import fill  # noqa: E402
 from tests.jobs import test_start  # noqa: E402
 from tests.jobs.test_worker import until  # noqa: E402
-from tests.support import fake_ai  # noqa: E402
+from tests.support import fake_ai, old_agent  # noqa: E402
 
 FAIL = one.FAIL
 check = one.check
@@ -165,8 +165,8 @@ def main():
     state = lambda who: ("is_large" in who.request("POST", "/profile", json=orders).text, total(who))
     before = state(ben.at(a)), state(ben.at(b))
     check("both answer about the uploaded file, and have it in memory now", before[0] == before[1] and before[0][0] is False and before[0][1], before)
-    cleaned = ben.at(a).ask("/clean/agent", orders)
-    check("cleaned through the first: a new version with one more column", cleaned["success"] and "is_large" in str(cleaned), str(cleaned)[:600])
+    made = old_agent.left(ben.user_id, ben.at(a).ask("/datasets")["datasets"][0]["id"], lambda t: t.assign(region=t["region"].replace("Nrth", "North"), is_large=t["amount"] > 100))
+    check("a worker makes a version with one more column: neither backend is told", made is not None)
     after = state(ben.at(b)), state(ben.at(a))
     check("the second uses the new version, although it had the old one in memory", after[0] == after[1] == (True, before[0][1]), (before, after))
     trail = [ben.at(n).ask("/clean/audit", {**orders, "scope": "agent"}) for n in (a, b)]
@@ -207,8 +207,8 @@ def main():
         if len(seen) != 1 or got[0].json().get("success") is not False:
             wrong.append((method, his[0], [r.text[:120] for r in got]))
     kinds = {
-        ("/profile", "/clean", "/pii/scan", "/data-checks", "/clean/agent", "/clean/fill", "/clean/audit", "/clean/audit/csv", "/clean/duplicates", "/auto-analyze", "/rag/index",
-         "/rag/index/start", "/auto-analyze/start", "/clean/agent/start", "/jobs/latest"): (orders["fileUrl"], unknown, file),
+        ("/profile", "/clean", "/pii/scan", "/data-checks", "/clean/fill", "/clean/audit", "/clean/audit/csv", "/clean/duplicates", "/auto-analyze", "/rag/index",
+         "/rag/index/start", "/auto-analyze/start", "/jobs/latest"): (orders["fileUrl"], unknown, file),
         ("/analyze",): (orders["fileUrl"], unknown, lambda u: {**file(u), "query": "total"}),
         ("/clean/scale",): (orders["fileUrl"], unknown, lambda u: {**file(u), "columns": ["amount"]}),
         ("/auto-analyze/chart",): (orders["fileUrl"], unknown, lambda u: {**file(u), "title": "t", "spec": "s"}),

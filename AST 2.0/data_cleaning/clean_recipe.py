@@ -19,7 +19,7 @@ import numpy as np
 from data_cleaning import clean_engine, clean_large, clean_plan, clean_versions, notice, number_text, text_table
 from data_cleaning.clean_plan import OFF, Known
 from security import sending
-from storage import cleaning_decisions, cleaning_states, datasets, local_store, recipes, versions
+from storage import cleaning_decisions, cleaning_help, cleaning_states, datasets, local_store, recipes, versions
 
 MOST_VALUES = 200               # different ones, in a column that is remembered by its values
 SIZE = 50                       # times larger or smaller than before
@@ -84,18 +84,20 @@ def learn(space, dataset, private: Iterable[str] = ()) -> bool:
     if not current or dataset.version is None or dataset.version.kind != clean_versions.KIND:
         return True
     answers = cleaning_decisions.decided(space, dataset.id)
-    cleaned = clean_engine.clean(local_store.load(dataset.url, space), dataset.name, answers, Known(columns=(context(space, dataset) or Known()).columns), dataset.created_at)
+    cleaned = clean_engine.clean(local_store.load(dataset.url, space), dataset.name, answers, context(space, dataset) or Known(), dataset.created_at)
     if not cleaned.verdict.ok:
         return False
     return all([recipes.add(space, f, clean_engine.ENGINE, *make(cleaned, answers, private)) for f in current])
 
 
 def context(space, dataset) -> Optional[Known]:
-    """How the columns of its regular table usually look: for the questions of the page. No answers: those of this file are its own."""
+    """How the columns of its regular table usually look, and what the AI thinks is the same in this file: for the questions of the page. No answers:
+    those of this file are its own."""
+    pairs = cleaning_help.pairs(space, dataset.id)
     for feed, _, _ in recipes.feeds_of(space, dataset.id):
         if recipe := recipes.newest(space, feed):
-            return Known(columns=recipe.expected.get("columns", []))
-    return None
+            return Known(columns=recipe.expected.get("columns", []), pairs=pairs)
+    return Known(pairs=pairs) if pairs else None
 
 
 # ── a new file ───────────────────────────────────────────────────────────────

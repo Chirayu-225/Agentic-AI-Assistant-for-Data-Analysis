@@ -102,11 +102,19 @@ df = pd.DataFrame({
 })
 
 from analysis.profiler import build_dataset_profile, format_profile_for_llm
-from data_cleaning.defect_prompts import build_defect_profile, format_defect_profile_for_llm
+from data_cleaning import clean_ai, clean_plan, clean_review
+
+
+def cleaning_packet(table) -> str:
+    content = table.assign(stock="-").to_csv(index=False).encode()           # a dash is a question, and without a question nothing is sent
+    s = clean_review.state_of(content, "t.csv", {}, clean_plan.Known(), None)
+    cards = [{"question": q.id, "rule": q.rule, "column": q.column, "choices": [{"key": c.key} for c in q.choices]} for q in s.now.plan.questions]
+    return str(clean_ai.packet(clean_ai.evidence(s.look), cards, True)[0])
+
 
 for fmt_name, text in (
     ("dataset profile", format_profile_for_llm(build_dataset_profile(df))),
-    ("defect profile", format_defect_profile_for_llm(build_defect_profile(df))),
+    ("cleaning packet", cleaning_packet(df)),
 ):
     for secret in ("Asha Rao", "Vikram Shah", "asha@x.com", "9876543210", "9123456780"):
         check(f"{fmt_name} never contains {secret!r}", secret not in text)

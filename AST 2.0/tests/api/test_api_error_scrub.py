@@ -2,7 +2,7 @@
 test_api_error_scrub.py — the API boundary scrubs every service result: no "Traceback", no ".py", no "C:\\" reaches the
 client, while the final exception line stays. Services are stubbed (no network, no Groq).
 
-  * one case per route family: analyze, rag/index, rag/query, rag/insights, profile, clean, data-checks, clean/agent,
+  * one case per route family: analyze, rag/index, rag/query, rag/insights, profile, clean, data-checks,
     auto-analyze, auto-analyze/follow-up, multi-table/query
   * a nested case ("charts_error" inside an auto-analyze result)
   * a success response is returned unchanged
@@ -80,7 +80,6 @@ def main():
         ("profile", "get_profile", "/profile", FILE),
         ("clean", "get_cleaning_report", "/clean", FILE),
         ("data-checks", "_data_checks_response", "/data-checks", FILE),
-        ("clean/agent", "run_cleaning_agent", "/clean/agent", {**FILE}),
         ("auto-analyze", "run_auto_analyze", "/auto-analyze", {**FILE}),
         ("auto-analyze/follow-up", "answer_followup", "/auto-analyze/follow-up",
          {**FILE, "insights": [{"finding": "f", "action": "a"}], "question": "q", "priorQa": []}),

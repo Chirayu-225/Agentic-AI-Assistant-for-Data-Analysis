@@ -111,7 +111,7 @@ check("unparseable or empty file -> never leaks", d.get("success") is True or d.
 
 # existing routes untouched
 paths = {r.path for r in api.app.routes}
-check("existing routes still present", {"/clean", "/profile", "/analyze", "/upload", "/clean/agent"} <= paths)
+check("existing routes still present", {"/clean", "/profile", "/analyze", "/upload", "/clean/fill"} <= paths)
 
 print()
 if FAIL:

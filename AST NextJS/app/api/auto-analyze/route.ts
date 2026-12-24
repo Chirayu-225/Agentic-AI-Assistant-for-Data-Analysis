@@ -4,7 +4,7 @@
  * intelligence pipeline: up to 5 ranked business insights (each with a
  * concrete action) plus up to 3 charts chosen specifically to make those
  * insights visible at a glance. Explicitly separate from any automatic
- * post-upload step — like /api/clean/agent, this costs several real LLM
+ * post-upload step: this costs several real LLM
  * calls, so the user should knowingly opt in via the button rather than
  * have it fire silently on every upload.
  */

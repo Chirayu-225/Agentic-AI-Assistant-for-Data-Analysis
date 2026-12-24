@@ -50,7 +50,7 @@ def main():
         raise SystemExit(1)
     page = {name: html.replace("<!-- -->", "") for name, html in json.loads(r.stdout).items()}
     print("== the Privacy page ==")
-    check("all three levels, with what is off", all(w in page["owner"] for w in ("Standard", "Strict", "No AI", "Auto-Analyze, follow-ups, the Data Quality Agent", "Nothing goes to the AI.")))
+    check("all three levels, with what is off", all(w in page["owner"] for w in ("Standard", "Strict", "No AI", "Auto-Analyze, follow-ups and everything about documents are off", "Nothing goes to the AI.")))
     check("it says that a change cannot take back what was sent", "cannot take back what was sent before" in page["owner"])
     check("an owner has a button to save", ">Save</button>" in page["owner"])
     check("everybody else sees the settings, locked, and who can change them", ">Save</button>" not in page["member"] and "Only an owner of Sales &lt;b&gt;" in page["member"] and page["member"].count("<fieldset disabled") == 3, page["member"][:400])

@@ -17,9 +17,8 @@ import json
 import os
 import subprocess
 import sys
-from types import SimpleNamespace
 
-from tests.support import signed, signing
+from tests.support import old_agent, signed, signing
 
 os.environ.update(RATE_LIMIT_ENABLED="0", AST_QUERY_PLAN="0")
 FAIL = []
@@ -41,15 +40,8 @@ def start():
     with contextlib.redirect_stdout(io.StringIO()):
         import api
     from analysis import query_engine
-    from execution import sandbox_limits
-    from llm import llm_provider
     api.SERVICE_SECRET = signing.SERVICE_SECRET
     query_engine.llm_with_fallback = lambda prompt, *a, **k: JOIN if "con.sql" in prompt else "result = int(df['price'].sum())"
-    llm_provider.llm_with_fallback = lambda prompt, *a, **k: ("REASONING:\n- price: marked\n```python\ncleaned_df = df.copy()\n```" if "Defects to fix" in prompt
-                                                               else "COLUMN: price\nTYPE: outliers\nEVIDENCE: some are large\nACTION: mark them\n")
-    sandbox_limits.run_sandboxed_real = sandbox_limits.run_sandboxed
-    sandbox_limits.run_sandboxed = lambda code, df, *a, **k: (SimpleNamespace(success=True, produced=True, value=df.assign(price_is_large=df["price"] > 1000), error=None)
-                                                              if "cleaned_df" in code else sandbox_limits.run_sandboxed_real(code, df, *a, **k))
     api.run_auto_analyze = lambda content, filename, owner, table=None: {"success": True, "rows": None if table is None else [len(table), *map(str, table.columns)]}
     return api
 
@@ -118,17 +110,17 @@ def main():
     d = listed()["orders.csv"]
     check("once it was read: rows, columns, size and date", (d["rows"], d["columns"], d["versions"], d["bytes"]) == (63, 6, 1, len(ORDERS)) and d["createdAt"] and "dataset" not in p, d)
     a0 = send(asha, "/analyze", {**file, "query": "total price"}).json()
-    steps = [("the agent", "/clean/agent", {}, "Data Quality Agent"), ("divide by 1000", "/clean/scale", {"columns": ["price"]}, "Values divided by 1000"),
+    steps = [("the old agent", None, {}, "Data Quality Agent"), ("divide by 1000", "/clean/scale", {"columns": ["price"]}, "Values divided by 1000"),
              ("remove repeats", "/clean/duplicates", {}, "Repeated rows removed"), ("fill with Unknown", "/clean/fill", {"unknown": True}, "Blanks filled")]
-    counts = [1]
+    counts, large = [1], lambda t: t.assign(price_is_large=t["price"] > 1000)
     for label, path, extra, words in steps:
-        r = send(asha, path, {**file, **extra}).json()
+        r = send(asha, path, {**file, **extra}).json() if path else {"success": bool(old_agent.left(asha.user_id, d["id"], large))}
         one = send(asha, "/datasets/" + d["id"], method="GET").json()
         counts.append(len(one["versions"]))
         made = counts[-1] > counts[-2]
         check(f"{label}: a new version, and the current one", r["success"] and (made or label == "fill with Unknown") and [v["current"] for v in one["versions"]] == [False] * (counts[-1] - 1) + [True]
               and (not made or one["versions"][-1]["madeBy"] == words), (r.get("message"), r.get("error"), one["versions"]))
-    check("the agent says that its result is saved", "saved as a new version" in send(asha, "/clean/agent", {**file, "filename": "orders.csv"}).json()["message"])
+    old_agent.left(asha.user_id, d["id"], large)
     for _, path, extra, _ in steps[1:]:
         send(asha, path, {**file, **extra})
     again = send(asha, "/datasets/" + d["id"], method="GET").json()
@@ -209,9 +201,11 @@ def main():
         "/clean/duplicates": file, "/clean/audit": file, "/auto-analyze": file}.items()}
     check("every page that needs it says so, in the same plain words", set(said.values()) == {sentence} and "Traceback" not in sentence and ".parquet" not in sentence, said)
     check("... a join too", sentence in send(asha, "/multi-table/query", {"query": "q", "datasets": [{"alias": "o", **file}, {"alias": "p", "fileUrl": people, "filename": "people.csv"}]}).json()["error"])
-    url2 = upload(asha, ORDERS.encode(), "orders.csv")
-    r = send(asha, "/clean/agent", file).json()
-    check("the way out it names works: upload again, run the agent", url2 == url and r["success"] and send(asha, "/analyze", {**file, "query": "total price"}).json()["success"], r.get("error"))
+    said = send(asha, "/profile", file).json()
+    page = send(asha, f"/datasets/{said['datasetId']}/cleaning", method="GET").json()
+    check("the way out it names is there: the cleaning opens, says it too, and lists the earlier versions", "Look at the cleaning" in sentence and page["success"] and page["compared"].get("damaged") is True and {v["number"] for v in page["versions"]} >= {1, current.number}, page)
+    r = send(asha, f"/datasets/{d['id']}/cleaning/back", {"version": 1, "instead": current.number}).json()
+    check("... and it works", r["success"] and send(asha, "/analyze", {**file, "query": "total price"}).json()["success"], r.get("error"))
     with open(path, "r+b") as f:
         f.write(b"????")
     check("the older, altered version is not repaired by guessing", datasets.get(asha.user_id, d["id"]).version.id != current.id)

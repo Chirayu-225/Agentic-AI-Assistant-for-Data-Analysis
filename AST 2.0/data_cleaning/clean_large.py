@@ -69,7 +69,10 @@ def _work(order: Order, place: str) -> dict:
         if order.chosen is None:
             s = clean_review.state_of(data, order.filename, order.answers, known, order.day)
             old = None if order.old is None else versions.read_table(*order.old)
-            return {"found": clean_review.found_in(s, old, order.filename)}
+            out = clean_review.found_in(s, old, order.filename)
+            if order.old is not None and old is None and "compared" in out:
+                out["compared"] = clean_review.not_compared(s)
+            return {"found": out}
         given = {**order.answers, **{a["question"]: a["choice"] for a in order.chosen}}
         cleaned = clean_engine.clean(data, order.filename, given, known, order.day)
         clean_review.as_shown(cleaned, order.chosen, order.cards)

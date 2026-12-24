@@ -1,8 +1,9 @@
 """
-test_dataset_jobs.py - Auto-Analyze and the Data Quality Agent as jobs give the same as in a request, for the right person.
+test_dataset_jobs.py - Auto-Analyze as a job gives the same as in a request, for the right person.
 
 The API in this process, a real worker in another one, the real sandbox, and a stand-in at the place where the AI is called.
-  * the report and the cleaned data are the same as those of /auto-analyze and /clean/agent, with as many AI calls
+  * the report is the same as that of /auto-analyze, with as many AI calls
+  * a job of the Data Quality Agent, which waited while the app was updated, ends with a sentence and changes nothing
   * the page was closed: the result is there when the dataset is opened again, and gone once the data has changed
   * the backend uses the version the worker made, although it had the table before in memory, and so does the audit trail
   * no personal data in what the AI is given; the calls count for the user of the job, and stop at the limit
@@ -21,7 +22,7 @@ import tempfile
 from tests.support import signed, signing
 
 os.environ.update(RATE_LIMIT_ENABLED="0", AST_TEST_AI_LOG=os.path.join(tempfile.mkdtemp(prefix="ast_ai_"), "calls.jsonl"))
-from tests.support import fake_ai  # noqa: E402
+from tests.support import fake_ai, old_agent  # noqa: E402
 
 FAIL = []
 H = {"x-service-secret": signing.SERVICE_SECRET}
@@ -111,42 +112,40 @@ def main():
     check("Ben gets the answer for an id that never existed", send(ben, "/jobs/status", {"jobId": out["jobId"]}) == unknown == send(ben, "/jobs/status", {"jobId": "?"}) and unknown["success"] is False, unknown)
     hers = file_of(asha, table(2), "hers.csv")              # the same file would be his own: he has uploaded it too
     check("... also when he cancels it, or asks with her file", send(ben, "/jobs/cancel", {"jobId": out["jobId"]}) == send(ben, "/jobs/cancel", {"jobId": "0" * 32})
-          and send(ben, "/jobs/latest", hers).get("jobs") is None and send(ben, "/auto-analyze/start", hers)["success"] is False and send(ben, "/clean/agent/start", hers)["success"] is False)
+          and send(ben, "/jobs/latest", hers).get("jobs") is None and send(ben, "/auto-analyze/start", hers)["success"] is False)
 
-    print("\n== the same cleaned data ==")
-    sums = {"query": "amount sold in each region"}
+    print("\n== the data changes ==")
+    from storage import job_queue, working_table
     send(asha, "/clean", there), send(asha, "/clean/audit", {**there, "scope": "agent"})                     # the backend has the tables of before in memory
     trail_before = send(asha, "/clean/audit", {**there, "scope": "agent"})
-    plain = send(ben, "/clean/agent", here)
-    job = send(asha, "/clean/agent/start", there)["jobId"]
-    second = ended(asha, job)
-    check("(both have applied a fix)", plain.get("applied") and second.get("result", {}).get("applied"), (plain, second, worker.log[-5:]))
-    for answer in (plain, second["result"]):            # its lines about identifiers come in no fixed order
-        answer["ruleLog"] = sorted(answer["ruleLog"])
-    differ = [k for k in plain if k not in ("elapsed", "durationMs") and plain[k] != second["result"].get(k)]
-    check("the agent's report is the same as in a request", not differ and set(plain) == set(second["result"]), (differ, {k: (plain[k], second["result"].get(k)) for k in differ}))
     of = lambda who: next(d for d in datasets.list_all(who.user_id)[0] if d.name == "orders.csv")
+    count = lambda: rows("SELECT count(*) FROM dataset_versions")[0][0]
+    had, asked = count(), len(fake_ai.calls())
+    old_job, _ = job_queue.start(asha.user_id, job_queue.AGENT, of(asha).id)
+    last = ended(asha, str(old_job))
+    check("a job of the old agent ends with a sentence: no AI call, and the data is as it was", last["result"]["success"] is False and "not part of the app any more" in last["result"]["error"] and "not changed" in last["result"]["error"]
+          and count() == had and len(fake_ai.calls()) == asked, last)
+    large = lambda t: t.assign(region=t["region"].replace("Nrth", "North"), is_large=t["amount"] > 100)
+    for w in (asha, ben):
+        old_agent.left(w.user_id, of(w).id, large)                                  # as a worker does it: this process is not told
     now = [versions.current(w.user_id, of(w).id) for w in (asha, ben)]
-    check("... and so is the data, as the same version", now[0].number == now[1].number > 1 and versions.load(asha.user_id, now[0]).equals(versions.load(ben.user_id, now[1])), now)
-    from storage import working_table
+    check("(both have the same version now)", now[0].number == now[1].number > 1 and versions.load(asha.user_id, now[0]).equals(versions.load(ben.user_id, now[1])), now)
     held = working_table.get(asha.user_id, working_table.key(there["fileUrl"], of(asha).id))
-    check("the backend goes on with the version the worker made", held is not None and "is_large" in held.cleaned_df.columns , held and list(held.cleaned_df.columns))
+    check("the backend goes on with the version a worker made", held is not None and "is_large" in held.cleaned_df.columns, held and list(held.cleaned_df.columns))
     trail = [send(w, "/clean/audit", {**f, "scope": "agent"}) for w, f in ((asha, there), (ben, here))]
     built = [t["summary"].pop("builtAt", None) for t in (*trail, trail_before)]              # each trail says when it was built, to the second
     check("... and so does the audit trail", all(built) and trail[0] == trail[1] and trail[0] != trail_before, trail[0])
     latest = send(asha, "/jobs/latest", there)["jobs"]
-    latest["clean_agent"]["result"]["ruleLog"].sort()
-    check("opened again: the agent's report is there; the older analysis is not, because the data has changed", set(latest) == {"clean_agent"} and latest["clean_agent"]["result"] == second["result"], latest.keys())
+    check("opened again: the older analysis is not there, because the data has changed", "auto_analyze" not in latest, latest.keys())
     check("... it stays in the history", len(send(asha, "/results")["items"]) == 1)
-    table_now = held.cleaned_df.copy()
-    working_table.put(asha.user_id, working_table.key(there["fileUrl"], of(asha).id), "orders.csv", b"", table_now.head(30), "fill")
-    check("changed once more: the agent's report is not shown for other data", send(asha, "/jobs/latest", there)["jobs"] == {})
     old, name = held.cleaned_df.copy(), working_table.key(there["fileUrl"], of(asha).id)
-    newer = versions.add(asha.user_id, of(asha).id, old.head(7), "agent")               # as the worker does it: this process is not told
+    working_table.put(asha.user_id, name, "orders.csv", b"", old.head(30), "fill")
+    check("changed once more: the answer of a job about other data is not shown", send(asha, "/jobs/latest", there)["jobs"] == {})
+    newer = versions.add(asha.user_id, of(asha).id, old.head(7), "agent")
     check("a worker makes a version while the backend has an older one in memory: the newer one counts", len(working_table.get(asha.user_id, name).cleaned_df) == 7 and working_table.get(asha.user_id, name).version == str(newer))
 
     print("\n== personal data, and the limit ==")
-    check("(there were calls of both kinds)", any("Defects to fix" in c["prompt"] for c in fake_ai.calls()) and any("planning an analysis" in c["prompt"] for c in fake_ai.calls()))
+    check("(there were calls)", any("planning an analysis" in c["prompt"] for c in fake_ai.calls()))
     check("no name, address or number reached the AI", fake_ai.leaks(MARKERS) == [], fake_ai.leaks(MARKERS))
     said = "".join(worker.log)
     check("... nor the worker's own log, and no file name either", not [m for m in MARKERS + ["orders.csv"] if m in said], said[-500:])
@@ -159,7 +158,7 @@ def main():
     root.execute("UPDATE users SET daily_call_limit = NULL WHERE id = %s", (cleo.user_id,))
 
     print("\n== when it cannot be done ==")
-    from storage import job_queue, local_store
+    from storage import local_store
     gone = file_of(cleo, table(9), "gone.csv")
     worker.end()
     job = send(cleo, "/auto-analyze/start", gone)["jobId"]
@@ -185,17 +184,15 @@ def main():
     out = send(cleo, "/jobs/status", {"jobId": job})
     check("an error of ours: a plain sentence without a trace, and the job is over", out["result"] == {"success": False, "error": dataset_jobs.FAILED} and "boom" not in printed.getvalue(), (out, printed.getvalue()))
     key = "gsk_" + "a1B2c3D4" * 5
-    dataset_jobs.run_auto_analyze = real
-    kept = dataset_jobs.run_cleaning_agent
-    dataset_jobs.run_cleaning_agent = lambda *a, **k: {"success": True, "message": f"used {key}", "applied": False}
-    job = send(cleo, "/clean/agent/start", third)["jobId"]
+    dataset_jobs.run_auto_analyze = lambda *a, **k: {"success": True, "filename": "third.csv", "insights": [{"finding": f"used {key}", "action": "Look."}], "charts": []}
+    job = send(cleo, "/auto-analyze/start", third)["jobId"]
     with contextlib.redirect_stdout(io.StringIO()):
         app_worker.do(job_queue.take(job_queue.LONG))
     out = send(cleo, "/jobs/status", {"jobId": job})
     check("a secret in an answer is not kept", out["result"]["success"] and key not in json.dumps(out), out)
-    dataset_jobs.run_cleaning_agent = kept
+    dataset_jobs.run_auto_analyze = real
     words = send(asha, "/my-activity")
-    check("My activity says it in plain words", "Started Auto-Analyze" in json.dumps(words) and "Started the Data Quality Agent" in json.dumps(words) and "/jobs/" not in json.dumps(words), words)
+    check("My activity says it in plain words", "Started Auto-Analyze" in json.dumps(words) and "/jobs/" not in json.dumps(words), words)
     root.close()
 
     print("\n" + ("DONE - all passed" if not FAIL else f"DONE - {len(FAIL)} FAILURE(S): {FAIL}"))

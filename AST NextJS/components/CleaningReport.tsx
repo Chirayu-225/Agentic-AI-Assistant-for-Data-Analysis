@@ -38,34 +38,11 @@ function DeltaStat({
   );
 }
 
-// What the table looks like NOW, after the user's own choices (removing duplicate rows, filling blanks). Kept by the parent.
+// What the table looks like NOW, after the user's own choices (removing duplicate rows). Kept by the parent.
 export interface LiveStats {
   rows: number;
   nullValues: number;
   events: string[];
-  missingNow?: Record<string, number>; // blanks left per column after the user's latest fill
-  filled?: FilledColumn[]; // every cell the user's fills have filled so far
-}
-
-// What the Data Quality Agent did to the blanks after this step, so the report shows counts AFTER cleaning
-// instead of saying a column is still blank once the agent has filled it.
-export interface AgentBlanks {
-  missingNow: Record<string, number>; // blanks left per column in the agent's table
-  filled: Record<string, { count: number; how: string }>; // blanks the agent filled per column
-  byUser?: Record<string, { count: number; how: string }>; // blanks filled afterwards by the user's choices
-}
-
-// The blanks as they are after the user's own fills ("Unknown"), on top of what the agent did.
-export function withUserFills(agent?: AgentBlanks | null, live?: LiveStats | null): AgentBlanks | null {
-  if (!agent || !live?.missingNow) return agent ?? null;
-  const byUser: NonNullable<AgentBlanks["byUser"]> = {};
-  for (const f of live.filled ?? []) {
-    const how = f.method === "text" ? `with "${String(f.value)}"` : "from the data";
-    const prev = byUser[f.column];
-    const all = prev && !prev.how.includes(how) ? `${prev.how}; ${how}` : how;
-    byUser[f.column] = { count: (prev?.count ?? 0) + f.count, how: all };
-  }
-  return { ...agent, missingNow: live.missingNow, byUser };
 }
 
 const VISIBLE_ITEMS = 5;
@@ -76,25 +53,9 @@ interface Group {
   warn: boolean;
 }
 
-// One action line, with the agent's later fill applied to "N missing values left blank".
-function viewOf(a: CleanAction, agent?: AgentBlanks | null): CleanAction {
-  if (a.kind !== "missing" || !agent || a.columns.length !== 1) return a;
-  const col = a.columns[0];
-  const left = agent.missingNow[col];
-  if (left === undefined) return a;
-  const f = agent.filled[col];
-  const parts = [`${(a.rows ?? 0).toLocaleString()} missing after this step`];
-  if (f && f.count) parts.push(`${f.count.toLocaleString()} filled by the Data Quality Agent (${f.how})`);
-  const u = agent.byUser?.[col];
-  if (u && u.count) parts.push(`${u.count.toLocaleString()} filled by your choice (${u.how})`);
-  parts.push(left ? `${left.toLocaleString()} left blank` : "none left blank");
-  return { ...a, text: parts.join(" · "), warn: left > 0 }; // rows: the rows this step left blank
-}
-
-export function groupActions(actions: CleanAction[], agent?: AgentBlanks | null): Group[] {
+export function groupActions(actions: CleanAction[]): Group[] {
   const map = new Map<string, CleanAction[]>();
-  for (const raw of actions) {
-    const a = viewOf(raw, agent);
+  for (const a of actions) {
     const key = a.columns.length ? a.columns.join(", ") : "Whole table";
     map.set(key, [...(map.get(key) ?? []), a]);
   }
@@ -123,8 +84,8 @@ function GroupView({ g }: { g: Group }) {
   );
 }
 
-function ActionsTaken({ actions, agent }: { actions: CleanAction[]; agent?: AgentBlanks | null }) {
-  const groups = groupActions(actions, agent);
+function ActionsTaken({ actions }: { actions: CleanAction[] }) {
+  const groups = groupActions(actions);
   // Every group with a warning stays visible; the others fill up to VISIBLE_ITEMS lines, the rest fold away.
   const shown: Group[] = [];
   const folded: Group[] = [];
@@ -162,11 +123,9 @@ function ActionsTaken({ actions, agent }: { actions: CleanAction[]; agent?: Agen
 export default function CleaningReport({
   report,
   live,
-  agent,
 }: {
   report: CleanResponse;
   live?: LiveStats | null;
-  agent?: AgentBlanks | null;
 }) {
   if (!report.success) {
     return (
@@ -178,9 +137,7 @@ export default function CleaningReport({
   }
 
   const { before, after, log } = report;
-  const blanks = withUserFills(agent, live);
-  const agentNulls = blanks ? Object.values(blanks.missingNow).reduce((n, v) => n + v, 0) : null;
-  const nullsNow = live ? live.nullValues : agentNulls ?? after?.nullValues ?? 0;
+  const nullsNow = live ? live.nullValues : after?.nullValues ?? 0;
 
   return (
     <div className="border border-border rounded-lg bg-panel p-5 mb-6">
@@ -209,7 +166,7 @@ export default function CleaningReport({
 
       <p className="font-mono text-[13px] text-muted tracking-widest mb-2">ACTIONS TAKEN, BY COLUMN</p>
       {report.actions ? (
-        <ActionsTaken actions={report.actions} agent={blanks} />
+        <ActionsTaken actions={report.actions} />
       ) : (
         <div className="flex flex-col gap-1.5 font-mono text-sm">
           {(log ?? []).map((line: string, i: number) => (

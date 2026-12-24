@@ -1,5 +1,5 @@
 /**
- * app/api/jobs/status/route.ts — how Auto-Analyze or the Data Quality Agent is going, and what it answered. The page asks every two seconds.
+ * app/api/jobs/status/route.ts — how Auto-Analyze is going, and what it answered. The page asks every two seconds.
  */
 
 import { NextRequest, NextResponse } from "next/server";

@@ -370,3 +370,13 @@ A test makes every allowed calculation on twelve made-up tables and shows that n
 **How it was tested.** Files of 1 and 5 MB were cleaned both ways, and the results are equal. Files of 49 and 195 MB were cleaned by the job, and both computations agreed. The job was also stopped in every way we could think of: cancelled, killed, out of memory, out of time, dataset deleted. Nothing was left behind.
 
 **Limits.** 200 MB is the largest upload. A file that needs more than 4.5 GB of memory is refused with a sentence.
+
+## Cleaning, step 9: what the AI may do
+
+**What it does.** When a file with new columns has open questions, a person can ask the AI once. It marks the answers it thinks are likely. The older agent, which wrote its own code to change data, was removed.
+
+**How it works.** The AI gets a description of the columns and a list of numbered questions with their choices. Its reply may only name those numbers. Anything else in the reply is thrown away, so it cannot add a step or write a sentence on the page. The result is kept for this layout, so the next file with the same columns needs no call.
+
+**How it was tested.** A stand-in model counts the calls and tries to misbehave: it invents steps, columns and values, and sends broken text. A column name and a cell that contain an instruction change nothing. Planted emails, phone numbers and names of people are looked for in the text that is sent.
+
+**Limits.** No real model was used in the tests. The mark says "not checked" because nobody checked it.

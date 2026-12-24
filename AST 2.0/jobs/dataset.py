@@ -10,7 +10,7 @@ from fastapi.encoders import jsonable_encoder
 from audit import audit_log
 from data_cleaning import notice
 from security.secret_text import without_secrets
-from storage import cache_layer, datasets, versions, working_table
+from storage import datasets, versions, working_table
 
 
 class Open:
@@ -53,16 +53,6 @@ class Open:
             return {}
         return {"dataset": {"versionNo": self.version.number, "changedBy": self.version.words, "changedAt": self.version.created_at.isoformat(timespec="seconds"),
                             "agentRan": self.agent_day is not None}}
-
-
-def replace_damaged(this: Open, content: bytes, keep) -> None:
-    """The agent found nothing to change, and the current version cannot be read: go on from the original file."""
-    try:
-        this.table()
-    except versions.Damaged:
-        from ingestion.file_reader import read_tabular_file
-        from data_cleaning.cleaning import rule_based_clean
-        keep(cache_layer.cached_rule_clean(read_tabular_file(content, this.filename), content, rule_based_clean)[0])
 
 
 # ── what is kept of an answer ────────────────────────────────────────────────

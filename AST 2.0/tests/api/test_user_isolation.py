@@ -59,10 +59,10 @@ def main():
     query_engine.llm_with_fallback = lambda prompt, *a, **k: join if "con.sql" in prompt else "result = df['amount'].sum()"
     ok = lambda *a, **k: {"success": True, "stub": True}
     # several model calls each, and tested elsewhere: here only who may reach them matters
-    for name in ("run_auto_analyze", "redo_chart", "answer_followup", "run_cleaning_agent"):
+    for name in ("run_auto_analyze", "redo_chart", "answer_followup"):
         setattr(api, name, ok)
     from jobs import dataset_jobs
-    dataset_jobs.run_auto_analyze = dataset_jobs.run_cleaning_agent = ok
+    dataset_jobs.run_auto_analyze = ok
 
     def send(who, path, body, **extra):
         signed.reset_limits()
@@ -90,9 +90,9 @@ def main():
     story = {"insights": [{"finding": "f", "action": "a"}], "question": "q"}
     cases = {       # path: (body with Ben's id, the same body with an id that never existed)
         "/analyze": [{**file(u), "query": "total amount"} for u in (orders, nobody)],
-        **{p: [file(u) for u in (orders, nobody)] for p in ("/profile", "/clean", "/pii/scan", "/data-checks", "/clean/agent", "/clean/fill", "/clean/audit",
+        **{p: [file(u) for u in (orders, nobody)] for p in ("/profile", "/clean", "/pii/scan", "/data-checks", "/clean/fill", "/clean/audit",
                                                               "/clean/audit/csv", "/clean/duplicates", "/auto-analyze", "/rag/index", "/rag/index/start",
-                                                              "/auto-analyze/start", "/clean/agent/start", "/jobs/latest", "/feeds/offer")},
+                                                              "/auto-analyze/start", "/jobs/latest", "/feeds/offer")},
         **{p: [{**file(u), **more} for u in (orders, nobody)] for p, more in (("/privacy/preview", {}), ("/privacy/allow", {}), ("/privacy/column", {"column": "amount", "private": True}))},
         "/clean/scale": [{**file(u), "columns": ["amount"]} for u in (orders, nobody)],
         "/auto-analyze/chart": [{**file(u), "title": "t", "spec": "s"} for u in (orders, nobody)],
@@ -143,7 +143,7 @@ def main():
     ids["result"] = joined["saved"]["id"]
     ask = lambda who, method, path, body=None: (signed.reset_limits(), who.request(method, path, headers=H, **({"json": body} if body is not None else {})))[1]
     named = {("GET", "/datasets/{dataset_id}"): None, ("PATCH", "/datasets/{dataset_id}"): {"name": "mine now.csv"}, ("POST", "/datasets/{dataset_id}/open"): {},
-             ("GET", "/datasets/{dataset_id}/cleaning"): None, ("POST", "/datasets/{dataset_id}/cleaning"): {"answers": [], "agree": True}, ("POST", "/datasets/{dataset_id}/cleaning/back"): {"version": 1, "instead": 2},
+             ("GET", "/datasets/{dataset_id}/cleaning"): None, ("POST", "/datasets/{dataset_id}/cleaning"): {"answers": [], "agree": True}, ("POST", "/datasets/{dataset_id}/cleaning/back"): {"version": 1, "instead": 2}, ("POST", "/datasets/{dataset_id}/cleaning/help"): {},
              ("GET", "/history/{item_id}"): None, ("GET", "/results/{item_id}"): None,
              ("GET", "/documents/{document_id}"): None, ("POST", "/documents/{document_id}/open"): {},
              **{(m, p): None for p in ("/datasets/{dataset_id}", "/documents/{document_id}", "/history/{item_id}", "/results/{item_id}")

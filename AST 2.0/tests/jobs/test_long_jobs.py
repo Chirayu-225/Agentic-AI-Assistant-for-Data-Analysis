@@ -1,5 +1,5 @@
 """
-test_long_jobs.py - Auto-Analyze and the Data Quality Agent in real worker processes, when something comes in between.
+test_long_jobs.py - Auto-Analyze in real worker processes, when something comes in between.
 
   * documents of others are indexed while long jobs run, and two people's long jobs run side by side
   * a worker is killed after it asked the AI: interrupted, no call is made again by itself, and "Run again" works
@@ -70,7 +70,8 @@ def main():
     check(f"... and so is Asha's own ({took:.1f} s)", got == "done" and status(asha, held)["status"] == "running", (got, took))
     done = ended(ben, start(ben, b))
     check("Ben's analysis runs beside hers", done["status"] == "done" and done["result"]["success"] and status(asha, held)["status"] == "running", done)
-    second = start(asha, a, "clean/agent")
+    a2 = file_of(asha, table("MARKC"), "a2.csv")
+    second = start(asha, a2)
     time.sleep(1)
     st = status(asha, second)
     check("a second long one of the same user waits for her first", (st["status"], st["worker"]) == ("waiting", True), st)
@@ -82,16 +83,17 @@ def main():
     root.execute("UPDATE jobs SET lease_until = now() - interval '1 second' WHERE id = %s", (held,))       # 45 seconds later
     st = status(asha, held)
     check("the page says that it was interrupted and offers to run it again", (st["status"], st["canRunAgain"], st["cancelled"]) == ("interrupted", True, False) and "no AI call is made twice" in st["error"], st)
-    p = Process(AST_TEST_AI_HOLD="senior data quality analyst")
+    p = Process(AST_TEST_AI_HOLD="planning an analysis")
     check("(another worker takes the job that waited)", running(asha, second), p.log[-5:])
-    check("the interrupted one is not started by itself: no planning call again", not any("planning an analysis" in c["prompt"] for c in fake_ai.calls()[before:])
+    check("the interrupted one is not started by itself: no planning call again", sum("planning an analysis" in c["prompt"] for c in fake_ai.calls()[before:]) <= 1
           and rows("SELECT status, attempt FROM jobs WHERE id = %s", held) == [("interrupted", 1)], rows("SELECT status, attempt FROM jobs WHERE id = %s", held))
-    check("opened again, the page finds both", {k: v["status"] for k, v in send(asha, "/jobs/latest", a)["jobs"].items()} == {"auto_analyze": "interrupted", "clean_agent": "running"}, send(asha, "/jobs/latest", a))
+    check("opened again, the page finds each at its own file", [{k: v["status"] for k, v in send(asha, "/jobs/latest", f)["jobs"].items()} for f in (a, a2)] == [{"auto_analyze": "interrupted"}, {"auto_analyze": "running"}], send(asha, "/jobs/latest", a))
 
     print("\n== cancelled in the middle ==")
-    until(lambda: any("senior data quality analyst" in c["prompt"] for c in fake_ai.calls()[before:]))
-    dataset = datasets.list_all(asha.user_id)[0][0]
-    check("cancelled", send(asha, "/jobs/cancel", {"jobId": second}) == {"success": True, "cancelled": True} and status(asha, second)["cancelled"] is True and "Your data was not changed" in status(asha, second)["error"], status(asha, second))
+    until(lambda: any("planning an analysis" in c["prompt"] for c in fake_ai.calls()[before:]))
+    check("(that one call is of the job that waited)", sum("planning an analysis" in c["prompt"] for c in fake_ai.calls()[before:]) == 1 and rows("SELECT attempt FROM jobs WHERE id = %s", held) == [(1,)])
+    dataset = next(x for x in datasets.list_all(asha.user_id)[0] if x.name == "a2.csv")
+    check("cancelled", send(asha, "/jobs/cancel", {"jobId": second}) == {"success": True, "cancelled": True} and status(asha, second)["cancelled"] is True and "was cancelled" in status(asha, second)["error"], status(asha, second))
     now = asked()
     p.go()
     check("(the worker drops it)", p.said("cancelled"), p.log[-5:])
@@ -124,11 +126,12 @@ def main():
     check("a waiting job is cancelled", status(ben, job)["cancelled"] is True)
 
     print("\n== deleted ==")
-    p = Process(AST_TEST_AI_HOLD="senior data quality analyst")
+    p = Process(AST_TEST_AI_HOLD="planning an analysis")
     gone = file_of(ben, table("MARKGONE"), "gone.csv")
     dataset = next(x for x in datasets.list_all(ben.user_id)[0] if x.name == "gone.csv")
-    job, waits = start(ben, gone, "clean/agent"), start(ben, gone)
-    check("(one runs, one waits)", until(lambda: any("senior data quality analyst" in c["prompt"] and c["who"] == ben.user_id for c in fake_ai.calls())), p.log[-4:])
+    before = asked()
+    job, waits = start(ben, gone), str(job_queue.start(ben.user_id, job_queue.CLEAN, dataset.id)[0])
+    check("(one runs, one waits)", until(lambda: any("planning an analysis" in c["prompt"] and c["who"] == ben.user_id for c in fake_ai.calls()[before:])) and status(ben, waits)["status"] == "waiting", p.log[-4:])
     out = send(ben, f"/datasets/{dataset.id}", method="DELETE")
     now = asked()
     check("the dataset is deleted, and both jobs with it", out == {"success": True} and [status(ben, j)["status"] for j in (job, waits)] == ["lost", "lost"], out)

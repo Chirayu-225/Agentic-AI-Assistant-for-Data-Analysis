@@ -17,7 +17,7 @@ from tests.support import postgres as pg
 
 FAIL = []
 OWNED = ["datasets", "dataset_versions", "documents", "history", "results", "result_sources", "usage_daily", "jobs", "job_results", "feeds", "feed_files", "metrics", "metric_versions",
-         "metric_runs", "metric_values", "kpis", "alert_rules", "alerts", "schedules", "dashboards", "dashboard_tiles", "briefs", "brief_sources", "brief_writers", "memory_entries", "cleaning_states", "cleaning_lists", "cleaning_proposals", "cleaning_decisions", "feed_recipes", "cleaning_work"]
+         "metric_runs", "metric_values", "kpis", "alert_rules", "alerts", "schedules", "dashboards", "dashboard_tiles", "briefs", "brief_sources", "brief_writers", "memory_entries", "cleaning_states", "cleaning_lists", "cleaning_proposals", "cleaning_decisions", "feed_recipes", "cleaning_work", "cleaning_help"]
 SHA = "a" * 64
 
 
@@ -83,6 +83,7 @@ def fill(u):
         c.execute("INSERT INTO cleaning_decisions (workspace_id, dataset_id, question, choice, seen, right_of) SELECT workspace_id, id, 'q', 'keep', repeat('a', 64), 'uploader' FROM datasets WHERE created_by = %s LIMIT 1", (u,))
         c.execute("INSERT INTO feed_recipes (feed_id, workspace_id, version_no, engine, answers, expected) SELECT id, workspace_id, 1, 1, '[]', '{}' FROM feeds WHERE created_by = %s LIMIT 1", (u,))
         c.execute("INSERT INTO cleaning_work (workspace_id, dataset_id, about) SELECT workspace_id, id, repeat('a', 64) FROM datasets WHERE created_by = %s LIMIT 1", (u,))
+        c.execute("INSERT INTO cleaning_help (workspace_id, layout, dataset_id) SELECT workspace_id, repeat('b', 64), id FROM datasets WHERE created_by = %s LIMIT 1", (u,))
         c.execute("INSERT INTO usage_daily (user_id, day, calls) VALUES (%s, current_date, 3)", (u,))
         c.execute("INSERT INTO jobs (workspace_id, kind, document_id) VALUES (%s, 'index_document', %s)", (u, i["document"]))
         for thing, answer in (("dataset", "'x', NULL"), ("derived", f"NULL, '{i['result']}'")):         # an answer, and a saved report
@@ -222,7 +223,7 @@ def rights(db, a):
             ("kpis", "target"), ("kpis", "changed_at"), ("alert_rules", "settings"), ("alert_rules", "enabled"), *(("alerts", x) for x in ("facts", "state", "note", "handled_by", "handled_at")),
             ("dashboards", "name"), ("dashboard_tiles", "forecast"), ("dashboard_tiles", "position"), ("briefs", "lines"), ("memory_entries", "enabled"),
             # 0046: what a job found out about a large file. Never for which file or which answers
-            ("cleaning_work", "found"), ("cleaning_work", "problem"),
+            ("cleaning_work", "found"), ("cleaning_work", "problem"), ("cleaning_help", "state"), ("cleaning_help", "suggestion"),
             # 0034: work that comes back by itself. Never for whom, and never when it is due: the database sets both
             *(("schedules", x) for x in ("weekday", "at_time", "time_zone", "enabled", "link", "last_try", "last_state", "last_said")),
             *(("jobs", x) for x in ("status", "not_before", "lease_until", "ended_at", "stage", "stage_done", "stage_total"))},
@@ -302,7 +303,7 @@ def erasing(db, a, b, mine, theirs, want, actors):
     got = counts(a)
     check("... while the document and the dataset made from the join stay", got == {
         "datasets": 1, "dataset_versions": 0, "documents": 1, "history": 1, "results": 0, "result_sources": 0, "usage_daily": 1, "jobs": 2, "job_results": 0,
-        "feeds": 1, "feed_files": 1, "metrics": 1, "metric_versions": 1, "metric_runs": 0, "metric_values": 0, "kpis": 1, "alert_rules": 1, "alerts": 0, "schedules": 1, "dashboards": 1, "dashboard_tiles": 1, "briefs": 0, "brief_sources": 0, "brief_writers": 0, "memory_entries": 1, "cleaning_states": 0, "cleaning_lists": 0, "cleaning_proposals": 0, "cleaning_decisions": 0, "feed_recipes": 1, "cleaning_work": 0}, got)
+        "feeds": 1, "feed_files": 1, "metrics": 1, "metric_versions": 1, "metric_runs": 0, "metric_values": 0, "kpis": 1, "alert_rules": 1, "alerts": 0, "schedules": 1, "dashboards": 1, "dashboard_tiles": 1, "briefs": 0, "brief_sources": 0, "brief_writers": 0, "memory_entries": 1, "cleaning_states": 0, "cleaning_lists": 0, "cleaning_proposals": 0, "cleaning_decisions": 0, "feed_recipes": 1, "cleaning_work": 0, "cleaning_help": 0}, got)
     with database.transaction() as c:
         paths = {r[0] for r in c.execute("SELECT path FROM erasures")}
     check("... and its files are noted for removal", paths == {
@@ -340,7 +341,7 @@ def main():
             for u, mail in ((a, "a@example.com"), (b, "b@example.com")):
                 c.execute("INSERT INTO users (id, email) VALUES (%s, %s)", (u, mail))
         mine, theirs = fill(a), fill(b)
-        want = {"datasets": 2, "dataset_versions": 2, "documents": 1, "history": 2, "results": 1, "result_sources": 1, "usage_daily": 1, "jobs": 3, "job_results": 2, "feeds": 1, "feed_files": 2, "metrics": 1, "metric_versions": 1, "metric_runs": 1, "metric_values": 1, "kpis": 1, "alert_rules": 1, "alerts": 1, "schedules": 1, "dashboards": 1, "dashboard_tiles": 2, "briefs": 1, "brief_sources": 1, "brief_writers": 1, "memory_entries": 1, "cleaning_states": 1, "cleaning_lists": 1, "cleaning_proposals": 1, "cleaning_decisions": 1, "feed_recipes": 1, "cleaning_work": 1}
+        want = {"datasets": 2, "dataset_versions": 2, "documents": 1, "history": 2, "results": 1, "result_sources": 1, "usage_daily": 1, "jobs": 3, "job_results": 2, "feeds": 1, "feed_files": 2, "metrics": 1, "metric_versions": 1, "metric_runs": 1, "metric_values": 1, "kpis": 1, "alert_rules": 1, "alerts": 1, "schedules": 1, "dashboards": 1, "dashboard_tiles": 2, "briefs": 1, "brief_sources": 1, "brief_writers": 1, "memory_entries": 1, "cleaning_states": 1, "cleaning_lists": 1, "cleaning_proposals": 1, "cleaning_decisions": 1, "feed_recipes": 1, "cleaning_work": 1, "cleaning_help": 1}
         row_rules(a, b, mine, theirs, want)
         rights(db, a)
         actors = never_changed(db, a, b, mine, theirs)

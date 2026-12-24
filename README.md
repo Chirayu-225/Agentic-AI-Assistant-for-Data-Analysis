@@ -13,7 +13,7 @@ Ask plain-English questions about a spreadsheet and get numbers you can check. T
 
 | | |
 |---|---|
-| Automated test modules | **215**, all offline (no network, no API key) |
+| Automated test modules | **207**, all offline (no network, no API key) |
 | Eval gate | **56** hand-checked questions over 4 datasets: 56 correct, **0 wrong answers shown as verified** |
 | Adversarial suite | **92** attack checks: query-plan, sandbox, prompt injection, hijacked model, cross-session, resource |
 | Double computation | **10 of 10** injected engine faults caught; no false alarms over **2,500** random plans |
@@ -125,7 +125,7 @@ Every calculated spreadsheet answer has a **"How this was computed"** panel with
 - **Nothing is removed alone**: exact copies, rows with the same ID and similar rows are reported. A row called *Total* is set aside only when its numbers are the sums of the rows above it.
 - **Data checks**: impossible negatives, future dates, end-before-start, a percent scale, decimal shifts, swapped values. They report and change nothing. A check that crashes is named.
 - **What is still open is said beside every figure**: answers, reports, joins, metrics, dashboards, alerts, explanations and briefs name the open points of the data, in amber when they touch a column that was used. A date that nobody has decided stops every value over time. A saved answer says what was settled since.
-- **Data Quality Agent** (optional AI step): diagnoses defects a fixed rule can't catch, writes a fix that runs in the sandbox, and validates the result before keeping it.
+- **Help of the AI with cleaning** (optional): one press asks once for a layout that is new. It can only mark a choice that is offered anyway, name the role of a column, and point at two values that may mean the same. It cannot write a step, and nothing is ticked. No row is sent; values only from columns with few of them, and never with *Strict*.
 - **Fill missing values from evidence in the table only**: a value another column proves (every row of one customer has the same postal code), or an exact formula that holds on every other row (`amount = quantity × unit_price`). Dates and IDs are never filled; text with no evidence stays blank; a median fill happens only on request. Every fill is reported.
 - **Scale review**: a few values exactly 1000× the rest of a whole-number column (5000 among 1–20) are flagged, and divided by 1000 only when the user clicks.
 - **Audit trail**: every change the cleaners made, filterable in a dashboard and downloadable as CSV.
@@ -169,11 +169,11 @@ Code computes every figure here, twice (DuckDB and pandas), and shows none that 
 - **Sign-in with Google or GitHub** (required). The same verified email on both is one account; an unverified one is refused. The cookie is encrypted and holds two random ids. A session ends after 7 days without use, after 30 days in any case, or at sign-out, in the database and not only in the browser. Every request that can change something must come from the app's own pages. The web app signs a token that names the user for every single backend call; the backend checks it on every route.
 - **Workspaces**: everybody has a personal workspace that nobody else sees. Anyone can create a team and invite people by email address as viewer (looks), editor (adds and changes) or owner (also members, settings and deleting). Nothing is mailed: the invitation is shown when that person signs in with that verified address, and ends after 14 days. The address of the page names the open workspace, so two tabs can show two. AI calls count for the person who asks.
 - **Each user's data apart**: uploads, imports and join results go to `AST 2.0/data/users/<user id>/uploads/` and document indexes to `.../index/`, two files for each document. Nothing expires; it stays until its owner deletes it. Two people with the same file have two copies.
-- **My datasets**: every uploaded or imported table is listed with its source, rows, versions and date, and opens again without an upload. Each change that cleaning makes (the Data Quality Agent, a fill, a divide by 1000, removed repeats) is saved as a new version, never changed, and deleted only by its owner. Questions, Auto-Analyze, joins, the profile and the audit trail all use the current version, also after a restart. Every spreadsheet answer names the version it was computed from.
+- **My datasets**: every uploaded or imported table is listed with its source, rows, versions and date, and opens again without an upload. Each change that cleaning makes (your decisions on the cleaning page, a fill, a divide by 1000) is saved as a new version, never changed, and deleted only by its owner. Questions, Auto-Analyze, joins, the profile and the audit trail all use the current version, also after a restart. Every spreadsheet answer names the version it was computed from.
 - **History**: answers, follow-ups, answers about documents, Auto-Analyze reports and join results are saved as they were shown, with the dataset version or the document's index they were computed from, and open again without a model call. A saved answer keeps its status: cross-checked only if it was, BETA for joins and documents. When the data has changed or the document was indexed again since, the page says so and offers to ask again. Keys, tokens and passwords are taken out before saving. If saving fails, the answer is still shown, with a note.
 - **Deleting**: every dataset, document, saved answer, report and join result has a Delete button. The confirmation first lists what goes with it and what stays. Files go too: an upload once nothing else uses it, and a document's text, by building the user's index folder again from the documents that are left. An editor deletes what they added, as long as no colleague has saved an answer, a result or a cleaned version of it. An owner deletes everything. An owner can delete a whole team by typing its name. *Delete my data* on the Account page removes the account with the personal workspace and the teams where nobody else is. For a team with others and no second owner, the page asks who shall take it over, or whether it goes too. What the person added to other teams stays, shown as added by a former member. If the app is stopped halfway, the next start finishes the deletion. What was done stays in the audit log without names, file names or contents, and its chain still verifies.
 - **What deleting cannot reach**: text that was already sent to the AI provider, your own backups of the computer or the database, files you downloaded, and places on the disk that were freed but not yet written over. While other files of a regular table are there, the SHA-256 of a deleted one is kept, so that it is recognised if it comes back.
-- **Resilience**: a circuit breaker per provider (opens after 3 failures in a row, 60 s cooldown, one trial call), automatic failover from Groq to Gemini, and one time budget per request that caps every model call (120 s; 180 s for the cleaning agent, 300 s for Auto-Analyze). The Groq client's own retries are off; at most two retries on a short outage are ours, and none starts that could not finish inside the request's time. The backup call gets one short retry on a 502/503/504 or a 429 that asks for a brief wait, never more. When both fail, every feature shows one plain sentence that names the real cause for each provider (a used-up daily quota, a per-minute limit, a busy model) and never raw HTTP text. Every model-backed endpoint marks an answer from the second provider with `llmFallbackUsed`, and the web app shows "Answered by the backup model, so this may be slower or less detailed". Backup calls count against the daily cap like any other.
+- **Resilience**: a circuit breaker per provider (opens after 3 failures in a row, 60 s cooldown, one trial call), automatic failover from Groq to Gemini, and one time budget per request that caps every model call (120 s, and 300 s for Auto-Analyze). The Groq client's own retries are off; at most two retries on a short outage are ours, and none starts that could not finish inside the request's time. The backup call gets one short retry on a 502/503/504 or a 429 that asks for a brief wait, never more. When both fail, every feature shows one plain sentence that names the real cause for each provider (a used-up daily quota, a per-minute limit, a busy model) and never raw HTTP text. Every model-backed endpoint marks an answer from the second provider with `llmFallbackUsed`, and the web app shows "Answered by the backup model, so this may be slower or less detailed". Backup calls count against the daily cap like any other.
 
 ---
 
@@ -183,10 +183,10 @@ Code computes every figure here, twice (DuckDB and pandas), and shows none that 
 flowchart LR
     UI[Next.js app<br/>sign-in, tabs, ShowWork] -->|X-Service-Secret| API[FastAPI api.py]
     API --> ING[ingestion<br/>readers, connectors, PDF tables]
-    API --> CLN[data_cleaning<br/>rules, agent, checks, audit trail]
+    API --> CLN[data_cleaning<br/>rules, questions, checks, audit trail]
     API --> ANA[analysis<br/>shortcuts, query plan, verify, auto-analyze, joins]
     API --> RAG[rag<br/>passage search in files, cited answers]
-    PG -->|waiting jobs| WRK[jobs.worker<br/>indexing, Auto-Analyze,<br/>Data Quality Agent]
+    PG -->|waiting jobs| WRK[jobs.worker<br/>indexing, Auto-Analyze,<br/>cleaning of large files]
     WRK --> RAG
     ANA --> EXE[execution<br/>sandbox, limits, codec]
     CLN --> EXE
@@ -203,7 +203,7 @@ flowchart LR
 |---|---|
 | `api.py` | HTTP routes, shared-secret check, error scrubbing |
 | `ingestion/` | File readers, encoding detection, Google Drive and MySQL connectors, PDF table extraction |
-| `data_cleaning/` | Rule-based cleaning, Data Quality Agent and its prompts, data checks, fill and scale services, audit trail |
+| `data_cleaning/` | Rule-based cleaning, its questions and the one AI call about them, data checks, fill and scale services, audit trail |
 | `analysis/` | Question answering: shortcuts, typed query plan, independent verifier, auto-analyze, multi-table joins, profiler |
 | `metrics/` | Periods, metric definitions, values computed twice, parts of a change, the usual range, forecasts, the catalogue, memory in questions |
 | `monitoring/` | Newer files of a regular table, rules and alerts, the daily sheet, "why did it change", and the sentences for figures |
@@ -216,7 +216,7 @@ flowchart LR
 | `storage/` | Each user's files, datasets and their versions, caches per user, accounts database |
 | `audit/` | Hash-chained audit log and the change ledger |
 | `auth/` | Accounts, linked sign-ins, sessions and the signed user token |
-| `jobs/` | The worker, a second program that takes long work from the queue: indexing, Auto-Analyze, the Data Quality Agent, checks of regular tables, the daily sheet, briefs and investigations. It also holds the clock for work that comes back by itself |
+| `jobs/` | The worker, a second program that takes long work from the queue: indexing, Auto-Analyze, the cleaning of large files, checks of regular tables, the daily sheet, briefs and investigations. It also holds the clock for work that comes back by itself |
 | `start.py` | Starts the backend and one worker together |
 | `outside/` | What an AI program outside of the app may ask for, and the one place that decides what may leave |
 | `erasure/` | Deleting one item or a whole account, what goes with it in words, and finishing after a stop |
@@ -364,7 +364,7 @@ Backend and worker together, in a PowerShell window in `AST 2.0`:
 .\astfs\Scripts\python.exe -m start
 ```
 
-This starts three processes: two backends, which share port 8000, and the **worker**, which indexes documents and runs Auto-Analyze and the Data Quality Agent. Ctrl+C ends all of them. If one stops by itself, the others go on and it is started again. With less than 8 GB of memory free, start one backend instead of two:
+This starts three processes: two backends, which share port 8000, and the **worker**, which indexes documents and runs Auto-Analyze and the cleaning of large files. Ctrl+C ends all of them. If one stops by itself, the others go on and it is started again. With less than 8 GB of memory free, start one backend instead of two:
 
 ```powershell
 .\astfs\Scripts\python.exe -m start --backends 1
@@ -376,9 +376,9 @@ While you change the backend's code, add `--reload`. It starts one backend. The 
 .\astfs\Scripts\python.exe -m start --reload
 ```
 
-To run them apart, use one window for each (this way there is one backend). Without a worker, indexing, Auto-Analyze and the Data Quality Agent wait in the queue, and the page says that the program is not running. Everything else works.
+To run them apart, use one window for each (this way there is one backend). Without a worker, indexing, Auto-Analyze and the cleaning of large files wait in the queue, and the page says that the program is not running. Everything else works.
 
-A worker does one document and up to two long jobs at the same time, so a long analysis does not hold up anybody's documents. After a crash, indexing starts again by itself. Auto-Analyze and the agent do not, because they call the AI: they are marked as interrupted, and the page has a **Run again** button.
+A worker does one document and up to two long jobs at the same time, so a long analysis does not hold up anybody's documents. After a crash, indexing starts again by itself. Auto-Analyze does not, because it calls the AI: it is marked as interrupted, and the page has a **Run again** button.
 
 ```powershell
 .\astfs\Scripts\python.exe -m uvicorn api:app --port 8000
@@ -505,7 +505,7 @@ All settings are environment variables in `AST 2.0\.env` (see `.env.example`).
 | `FALLBACK_LLM_BASE_URL`, `FALLBACK_LLM_API_KEY`, `FALLBACK_CODE_MODEL`, `FALLBACK_CHAT_MODEL` | unset | Any OpenAI-compatible second provider; wins over the Gemini preset |
 | `LLM_BREAKER_FAILURES` / `LLM_BREAKER_COOLDOWN_S` | 3 / 60 | Circuit breaker |
 | `REQUEST_DEADLINE_S` | 120 | Time budget per request across all model calls |
-| `CLEANING_AGENT_DEADLINE_S` / `AUTO_ANALYZE_DEADLINE_S` | 180 / 300 | Time budget for the two requests that make several model calls in a row |
+| `AUTO_ANALYZE_DEADLINE_S` | 300 | Time budget for the request that makes several model calls in a row |
 | `FALLBACK_TIMEOUT_S` | 60 | Longest one backup-provider call may take (always cut down to what the request has left) |
 | `LLM_DAILY_CALL_LIMIT` | 400 | Model calls per day of all users (both providers together) before refusing |
 | `LLM_MODEL_DAILY_LIMIT` | 90 | Calls per day to each of the two main models, counted by itself because the provider limits each one by itself; 0 = no limit. Set it to a little under the number on the limits page of your Groq account |
@@ -541,7 +541,7 @@ From the `AST 2.0` folder, in PowerShell (the whole suite takes several minutes)
 .\astfs\Scripts\python.exe run_tests.py
 ```
 
-That runs all 215 test modules, offline. Words after it run only the modules whose name contains them:
+That runs all 207 test modules, offline. Words after it run only the modules whose name contains them:
 
 ```powershell
 .\astfs\Scripts\python.exe run_tests.py storage llm
@@ -578,7 +578,7 @@ npm.cmd run build
 - **Saved answers.** `tests/api/test_history.py` saves every kind of answer, reopens them in a second process whose model must not be asked, makes saving fail, and looks for planted secrets in everything that was stored.
 - **Documents after a restart.** `tests/api/test_documents.py` kills a process while it indexes, starts a new one, and checks that the job waits for a worker and says *interrupted* after the second time, that every document is listed and answers from its kept index, and that saved document answers reopen without a model call.
 - **Outside AI programs.** `tests/api/test_outside_reading.py` looks for planted names in everything an outside program can get. `tests/outside/test_bridge.py` plays such a program with the package's own client. It uses port 8100 and needs the environment in `AST outside/venv`; without it the test is reported as SKIPPED.
-- **Long jobs.** `tests/jobs/test_dataset_jobs.py` compares Auto-Analyze and the Data Quality Agent in a real worker with the same work in a request. `tests/jobs/test_long_jobs.py` kills the worker, cancels and deletes in the middle, and counts every AI call of a stand-in model.
+- **Long jobs.** `tests/jobs/test_dataset_jobs.py` compares Auto-Analyze in a real worker with the same work in a request. `tests/jobs/test_long_jobs.py` kills the worker, cancels and deletes in the middle, and counts every AI call of a stand-in model.
 - **Datasets after a restart.** `tests/api/test_datasets.py` cleans a dataset, starts a second process with nothing in memory, and compares everything the pages show.
 
 ### Eval gate (release check)
@@ -666,7 +666,7 @@ All routes are `POST` unless noted, take JSON, and require the `X-Service-Secret
 | `POST /privacy/outside`, `GET` and `POST /outside-tokens`, `POST /outside-tokens/end` | The owner's switch for AI programs outside of the app; list, make and end the access tokens for them |
 | `POST /outside/list-data`, `/outside/describe-dataset`, `/outside/calculate`, `/outside/search-document`, `/outside/list-answers`, `/outside/get-answer` | For AI programs outside of the app, with an access token only: files, columns, a calculated summary, passages of one document and saved answers |
 | `/analyze` | Answer a question (shortcut → plan → Python fallback) |
-| `/auto-analyze/start`, `/clean/agent/start` | Put Auto-Analyze or the Data Quality Agent into the queue; the answer is an id |
+| `/auto-analyze/start` | Puts Auto-Analyze into the queue; the answer is an id |
 | `/jobs/status`, `/jobs/cancel`, `/jobs/latest` | How such a job is going and what it answered; cancel it; what runs or was finished for one dataset |
 | `GET` and `POST /feeds`, `/feeds/offer`, `/feeds/{id}/files`, `/feeds/{id}/leave-out`, `/feeds/{id}/daily`, `GET /feeds/{id}/columns` | Regular tables: list and make, offer a new file to them, take or leave out a file, the daily sheet, columns for the form |
 | `GET` and `POST /metrics`, `/metrics/preview`, `/metrics/from-words`, `/metrics/suggestions`, `/metrics/from-answer` | Metrics: list and define, try one, write one from words, suggestions, from a saved answer |
@@ -677,7 +677,8 @@ All routes are `POST` unless noted, take JSON, and require the `X-Service-Secret
 | `GET` and `POST /memory`, `/memory/preview` | What the workspace remembers, and how many rows a rule would leave out |
 | `GET`, `PATCH` and `DELETE` of `/feeds/{id}`, `/metrics/{id}`, `/kpis/{id}`, `/dashboards/{id}`, `/briefs/{id}`, `/memory/{id}`, and `GET .../deletion` | One item: read, change, delete, and what goes with it |
 | `/auto-analyze`, `/auto-analyze/chart`, `/auto-analyze/follow-up` | Verified findings and charts; grounded follow-ups |
-| `/clean`, `/clean/agent`, `/clean/fill`, `/clean/scale` | Rule cleaning, AI cleaning, exact fills, scale review |
+| `/clean`, `/clean/fill`, `/clean/scale` | Rule cleaning, exact fills, scale review |
+| `/datasets/{id}/cleaning/help` | The one AI call about the open questions of a new layout |
 | `/data-checks` | Value checks (negatives, dates, encoding) |
 | `/clean/audit`, `/clean/audit/csv`, `/clean/duplicates` | Audit trail, its CSV, remove-duplicates choice |
 | `/multi-table/query` | Question across several aliased datasets |

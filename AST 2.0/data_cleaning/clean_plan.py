@@ -71,6 +71,7 @@ class Known(NamedTuple):
     """What is known from the files before, of a regular table (data_cleaning/clean_recipe.py)."""
     answers: list = []          # of {"rule", "column", "detail", "choice"}
     columns: list = []          # of dicts: how each column looks when nothing is wrong
+    pairs: list = []            # of [column, value, value]: what the AI thinks is the same (clean_ai.py). Each becomes a question, never an operation
 
 
 class Plan(NamedTuple):
@@ -554,6 +555,7 @@ def _window(two: set, years: tuple) -> int:
 def _like_known(s: _Sheet, name: str, rest: Counter, forms: dict) -> dict:
     """A value that is new in this regular table and nearly the same as a known one: Bengalooru and Bengaluru."""
     known = {v.casefold(): v for v in (s.usual.get(name) or {}).get("values") or ()}
+    thought = {a: forms.get(b, b) for c, a, b in s.known.pairs if c == name and a in rest and b in rest}
     told = f"like:{name}:"
     asked = {q[len(told):]: v for q, v in s.answers.items() if q.startswith(told) and v != KEEP}
     out = {}
@@ -561,8 +563,11 @@ def _like_known(s: _Sheet, name: str, rest: Counter, forms: dict) -> dict:
         if t in forms or t in known.values():
             continue
         near = asked.get(t) or known.get(t.casefold()) or next((v for k, v in sorted(known.items()) if _near(t.casefold(), k)), None)
+        by_ai = near is None and t in thought
+        near = near or thought.get(t)
         if near and len(told) + len(t) <= 200 and len(near) <= 300:
-            q = Question("spelling", name, f"A value of `{name}` is new and nearly the same as one of the files before.", (Choice(near, "It is the same: write it as before"),), rest[t], s.rows(name, {t}), ("like", t))
+            words, same = (f"The AI thinks that two values of `{name}` mean the same. Nobody checked that.", f"It is the same as “{near}”") if by_ai else (f"A value of `{name}` is new and nearly the same as one of the files before.", "It is the same: write it as before")
+            q = Question("spelling", name, words, (Choice(near, same),), rest[t], s.rows(name, {t}), ("like", t))
             if s.ask(q) not in ("", KEEP):
                 out[t] = near
     return out
