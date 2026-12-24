@@ -182,7 +182,7 @@ def opened(space, dataset_id: str):
             given_outside.looked(space, dataset, before | set(map(names_hash, found)))
         about = given_outside.about(space, dataset.id)
         known = about.known - {names_hash(n) for n in rules.public}                 # what an owner said counts for this file
-        private = [c for c in frame.columns if c in found or names_hash(c) in known]
+        private = [c for c in frame.columns if c in found or any(names_hash(n) in known for n in sending.of_column(c))]
         guarded = bool(private) or bool(rules.private) or bool(known) or bool(before) or about.from_people or not (read and all_read)
         yield Table(dataset, frame, private, guarded, guarded and (about.in_table or about.from_people))
         if policy.column_rules(space, [dataset.id]) != marked or given_outside.about(space, dataset.id) != about or held(space, dataset.id, "high" if rules.high else "none"):          # changed while this was made

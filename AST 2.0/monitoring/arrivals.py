@@ -15,8 +15,9 @@ When the table has a recipe (data_cleaning/clean_recipe.py), the file is cleaned
     format            the order of day and month, the decimal sign or the currency is another one, or more texts cannot be read
     size              the usual size of the numbers is 50 times larger or smaller
     categories        most values of a column are new
+    sheets            the workbook has a sheet with a table that was not there before, and the sheet from before is used
     check             the second computation did not agree. Cannot be accepted
-`cleaned`, `older`, `starts_later`, `format`, `size` and `categories` are used after somebody has said so ("use it as it is").
+`cleaned`, `older`, `starts_later`, `format`, `size`, `categories` and `sheets` are used after somebody has said so ("use it as it is").
 """
 from __future__ import annotations
 
@@ -34,7 +35,7 @@ from security import sending
 from security.private_columns import names_hash, private_columns
 from storage import datasets, feeds, given_outside, policy, recipes, versions
 
-MAY_ACCEPT = ("cleaned", "older", "starts_later", "format", "size", "categories")
+MAY_ACCEPT = ("cleaned", "older", "starts_later", "format", "size", "categories", "sheets")
 _KIND = {"num": "numbers", "str": "text", "bool": "yes and no", "datetime": "dates", "other": "values of different kinds"}
 _FORMAT = {"number": "the values are not numbers any more", "date": "the values are not dates any more", "a question about how to read it": "a question about how to read the values waits for an answer",
            "texts that cannot be read": "more texts cannot be read than before", "the period": "many dates are after the day up to which this file is complete, and nothing in it proves the order of day and month",
@@ -142,6 +143,7 @@ def reason_words(reason: dict) -> str:
             "format": f"In the column {column}, {_FORMAT.get(reason.get('what'), reason.get('what'))}.",
             "size": f"The numbers in the column {column} are usually about {reason.get('times')} times larger or smaller than before.",
             "categories": f"Most values of the column {column} are new ({reason.get('count')}). It may be another column, or use other codes.",
+            "sheets": f"The workbook has a new sheet with a table ({', '.join(f'“{n}”' for n in reason.get('names', ()))}), and the sheet from before is used. Say on the page about the cleaning of this file which one is right, or use it as it is.",
             "check": "The cleaning of the regular table did not pass its check for this file, so the file is not used.",
             "older": f"It ends on {reason.get('new')}, and the file before on {reason.get('old')}.",
             "starts_later": f"It begins on {reason.get('new')}, and the file before on {reason.get('old')}. A new file replaces the one before, so the time before {reason.get('new')} would be gone.",
@@ -207,7 +209,7 @@ def arrive(space, feed_id, dataset: datasets.Dataset, complete_to: date, accepte
     raise Refused("Several files arrived at the same moment. Try again.")
 
 
-def decided(space, dataset: datasets.Dataset) -> list:
+def decided(space, dataset: datasets.Dataset, made: Optional[tuple] = None) -> list:
     """Somebody decided about the cleaning of this file. Where it is held, it is looked at again; where it is the current one, the recipe learns.
     -> [(name of the regular table, Outcome)] of the first. An answer never says yes to a reason that has to be accepted."""
     out = []
@@ -218,7 +220,7 @@ def decided(space, dataset: datasets.Dataset) -> list:
             except (Refused, source.NotReadable) as e:
                 print(f"[monitoring] a held file could not be looked at again: {type(e).__name__}", flush=True)
     dataset = datasets.get(space, str(dataset.id))
-    clean_recipe.learn(space, dataset, _about_people(space, dataset, source.read(space, dataset))["found"])
+    clean_recipe.learn(space, dataset, _about_people(space, dataset, source.read(space, dataset))["found"], made)
     return out
 
 

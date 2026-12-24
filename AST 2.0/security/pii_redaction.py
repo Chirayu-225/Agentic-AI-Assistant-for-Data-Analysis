@@ -397,7 +397,7 @@ def withholding_enabled() -> bool:
 def personal_columns(columns) -> list:
     """Columns whose VALUES must never reach an LLM prompt: marked by somebody (sending.py), or judged by name."""
     named = withholding_enabled()
-    return [c for c in columns if sending.is_private(c) or (named and classify_column_name(c) == "personal" and not sending.is_public(c))]
+    return [c for c in columns if sending.is_private(c) or (named and any(classify_column_name(n) == "personal" for n in sending.of_column(c)) and not sending.is_public(c))]
 
 
 # A column ending in "name" that has one of these words before it names a thing, not a person.
@@ -413,10 +413,11 @@ def withheld_columns(columns) -> list:
     says it names a thing (product_name, city_name, ...). Values of these columns are masked in a typed question too."""
     held = set(personal_columns(columns))
     for col in columns:
-        toks = re.split(r"[^a-z0-9]+", str(col).lower())
-        if classify_column_name(col) == "review" or (toks[-1] in ("name", "names") and not (set(toks[:-1]) & _THINGS)):
-            if not sending.is_public(col):
-                held.add(col)
+        for name in sending.of_column(col):
+            toks = re.split(r"[^a-z0-9]+", name.lower())
+            if classify_column_name(name) == "review" or (toks[-1] in ("name", "names") and not (set(toks[:-1]) & _THINGS)):
+                if not sending.is_public(col):
+                    held.add(col)
     return [c for c in columns if c in held]
 
 

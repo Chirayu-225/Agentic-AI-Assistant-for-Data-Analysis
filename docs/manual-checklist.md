@@ -243,6 +243,7 @@ Use a CSV file between 5 and 200 MB. The worker has to run.
 | Open a file with times such as `2026-03-05T10:00:00+05:30` | The local time is read. The text with its offset stands beside it |
 | Open a workbook with two sheets, answer a question, then choose the other sheet | The other sheet has its own questions |
 | Choose a sheet and another answer, and press Apply | "Apply that answer alone, and then the others." Nothing changes |
+| Open a file without names, whose first row holds a mail address | A question asks which line holds the names |
 
 ## Newer data with a recipe
 
@@ -252,6 +253,9 @@ Use a CSV file between 5 and 200 MB. The worker has to run.
 | Add a file of the next month, written in the same way | "Sales uses this file now", and "1 question was answered as for the file before" |
 | Add one where the dates begin with the month | It is held, and the reason is in words. The metric says that newer data waits |
 | Add one where `amount` is called `net amt`, with a metric on `amount` | It is held. **Look at the cleaning** asks whether it is the old column. After the answer it is used |
+| Add one in euros instead of rupees, with one cell that holds only a dash, and answer the question about the dash | It stays held, for the currency |
+| For a workbook where you chose a sheet, add one with one more sheet | It is held, and the new sheet is named |
+| Go back to version 1 of the current file, then add the next one | The question is asked again |
 
 ## Delete
 

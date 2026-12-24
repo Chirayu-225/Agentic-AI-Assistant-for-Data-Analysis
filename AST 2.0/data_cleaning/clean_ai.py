@@ -81,6 +81,8 @@ def _cleared(column: dict, held: set) -> bool:
 
 def packet(columns: list, cards: list, standard: bool) -> tuple:
     """-> (the text, what its ids stand for). (None, None) when no open question is one for the AI."""
+    if any(c["key"].startswith("header:") for card in cards for c in card["choices"]):
+        return None, None                               # nobody knows yet whether the names are names, or the first row of the data
     ids = {f"c{i}": c for i, c in enumerate(columns, 1)}
     by_name = {c["name"]: i for i, c in ids.items()}
     questions, lines = {}, []

@@ -35,7 +35,7 @@ def pairs(space, dataset_id) -> list:
 
 def claim(space, layout: str, dataset_id) -> bool:
     with database.transaction(space) as conn:
-        return conn.execute("INSERT INTO cleaning_help (workspace_id, layout, dataset_id) VALUES (%s, %s, %s) ON CONFLICT (workspace_id, layout) DO UPDATE SET state = 'asking' "
+        return conn.execute("INSERT INTO cleaning_help (workspace_id, layout, dataset_id) VALUES (%s, %s, %s) ON CONFLICT (workspace_id, layout) DO UPDATE SET state = 'asking', dataset_id = EXCLUDED.dataset_id "
                             "WHERE cleaning_help.state = 'free' RETURNING 1", (str(space), layout, dataset_id)).fetchone() is not None
 
 

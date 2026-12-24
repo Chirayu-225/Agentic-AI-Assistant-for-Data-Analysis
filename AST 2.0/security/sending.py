@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import contextlib
 import contextvars
+import re
 from dataclasses import dataclass
 from typing import Iterable, Optional
 
@@ -44,14 +45,25 @@ def current() -> Optional[Rules]:
     return _rules.get()
 
 
+_BESIDE = re.compile(r"(.*\S)[_ ]+(?:original|currency)(?:[_ ]+[0-9]+)?", re.IGNORECASE | re.DOTALL)
+
+
+def of_column(name) -> list:
+    """The column itself, and the one whose texts or currencies the cleaning put into it: `pay_original` holds cells of `pay`."""
+    out = [str(name)]
+    while m := _BESIDE.fullmatch(out[-1].strip()):
+        out.append(m[1])
+    return out
+
+
 def is_private(column) -> bool:
     now = _rules.get()
-    return now is not None and key(column) in now.private
+    return now is not None and any(key(c) in now.private for c in of_column(column))
 
 
 def is_public(column) -> bool:
     now = _rules.get()
-    return now is not None and key(column) in now.public and key(column) not in now.private
+    return now is not None and any(key(c) in now.public for c in of_column(column)) and not is_private(column)
 
 
 def values_allowed() -> bool:

@@ -167,10 +167,12 @@ def _keep(space, feed: feeds.Feed, metric: metric_rows.Metric, table: pd.DataFra
     now = feeds.get(space, feed.id)
     if dataset.version is None or now is None or now.current is None or now.current.version_id != dataset.version.id:
         return                                  # newer data came in between: that is computed for itself
-    done, stopped = {}, notices.why_no_dates(space, dataset, metric.definition["date"])
+    if notices.why_no_dates(space, dataset, metric.definition["date"]):
+        return                                  # settled a minute later, perhaps without a new version: so it is said each time and not kept
+    done = {}
     for period in wanted_periods:
         if metric_rows.run_of(space, metric.version_id, dataset.version.id, period, now.current.complete_to) is None:
-            done[period] = _computed(table, defs.read(metric.definition), period, now.current.complete_to, stopped)
+            done[period] = _computed(table, defs.read(metric.definition), period, now.current.complete_to)
     for period, s in done.items():
         metric_rows.keep(space, metric_rows.Run(metric.version_id, dataset.version.id, dataset.id, period, s.complete_to, s.problem, s.without_date, s.open_rows), s.values)
 
@@ -196,7 +198,9 @@ def kept(space, feed: feeds.Feed, metric: metric_rows.Metric, period: str) -> Op
         return None
     run = metric_rows.run_of(space, metric.version_id, feed.current.version_id, period, feed.current.complete_to)
     if run is None:
-        return None
+        dataset = datasets.get(space, str(feed.current.dataset_id))
+        why = notices.why_no_dates(space, dataset, metric.definition["date"]) if dataset is not None else ""
+        return Series([], feed.current.complete_to, problem=why) if why else None
     found = [values.Value(start, value, rows, values.NONE if value is None else values.OK) for start, value, rows in metric_rows.values_of(space, run)]
     return Series(found, run.complete_to, run.without_date, run.open_rows, run.problem)
 

@@ -343,6 +343,26 @@ def _like_rows(row: list, below: list) -> bool:
     return bool(kinds) and len(row) == len(below[0]) and _filled(row) >= max(2, 0.9 * usual) and all(_cls(row[j]) == k for j, k in kinds.items() if row[j].strip()) and any(row[j].strip() for j in kinds)
 
 
+_MAIL = re.compile(r"[^@\s]+@[^@\s]+\.[^@\s]+")
+
+
+def _is_data(row, below) -> bool:
+    """A date above dates, a mail address above mail addresses, 1,250.50 above numbers: the line belongs to the rows. A year or a small number can be a name."""
+    def what(t: str) -> str:
+        t = t.strip()
+        kind = "mail" if len(t) <= LONGEST and _MAIL.fullmatch(t) else _cls(t)
+        digits = re.sub(r"[^0-9]", "", t)
+        return "" if kind == "number" and re.fullmatch(r"[0-9]+", t) and (len(digits) < 4 or 1900 <= int(digits[:9]) <= 2100) else kind or ""
+    if _numbered(row):
+        return False
+    for j, c in enumerate(row):
+        if (mine := what(c)) in ("mail", "date", "number"):
+            col = [b[j] for b in below if j < len(b) and b[j].strip()]
+            if len(col) >= 3 and sum((_cls(v) == "number") if mine == "number" else what(v) == mine for v in col) >= 0.8 * len(col):
+                return True
+    return False
+
+
 def _numbered(row: list) -> bool:
     """c1, c2, c3 or Column 1, Column 2: names that a program gave. No row of data counts up like that."""
     parts = [re.fullmatch(r"([^0-9]+)([0-9]{1,4})", x.strip()) for x in row]
@@ -366,9 +386,11 @@ def _find(recs: list, raw, res: dict, given: Optional[int]) -> None:
         c.update(index=i, line=ln, key=tuple(x.strip() for x in row))
         if not dense and _numbered(row):
             c["labelness"], c["score"] = 1.0, max(c["score"], 1.0)
+        under = [r for _, r in nb[i + 1:i + 1 + BELOW_ROWS]]
+        c["data"] = c["labelness"] >= PLAUSIBLE_LABELNESS and (_is_data(row, under) or any(x["data"] for x in cands) and _like_rows(row, under))
         dense += c["fill"] >= DENSE_FILL
         cands.append(c)
-    plausible = sorted((c for c in cands if c["labelness"] >= PLAUSIBLE_LABELNESS and c["fill"] >= DENSE_FILL),
+    plausible = sorted((c for c in cands if c["labelness"] >= PLAUSIBLE_LABELNESS and c["fill"] >= DENSE_FILL and not c["data"]),
                        key=lambda c: -c["score"])
     headerless = not plausible
     hidx = None

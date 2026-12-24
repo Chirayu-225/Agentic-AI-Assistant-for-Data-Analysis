@@ -465,7 +465,7 @@ def _large_page(space, dataset) -> dict:
         return {**_page(space, dataset, look.found), "problem": problem}
     if look is not None and look.problem:
         raise Refused(look.problem)
-    if not getattr(space, "may_change", False):
+    if not cleaning_decisions.right(None, space, dataset.id):           # what the page shows to whoever decides is made for whoever decides
         raise Refused(NOT_YET)
     work, _ = cleaning_work.start(space, dataset.id, about)
     return _working(space, work)
@@ -473,7 +473,7 @@ def _large_page(space, dataset) -> dict:
 
 def look_again(space, dataset) -> None:
     """After a look that failed."""
-    if clean_large.is_large(_size(space, dataset)) and getattr(space, "may_change", False):
+    if clean_large.is_large(_size(space, dataset)) and cleaning_decisions.right(None, space, dataset.id):
         cleaning_work.start(space, dataset.id, _about(space, dataset, cleaning_decisions.decided(space, dataset.id), _known(space, dataset)))
 
 
@@ -552,7 +552,8 @@ def back(space, dataset, number: int, instead: int) -> None:
         raise Refused("That version is not there.")
     try:
         made = cleaning_lists.get(space, dataset.id, there[number].id) if there[number].kind == clean_versions.KIND else None
-        versions.use(space, dataset.id, there[number].id, there[instead].id, also=lambda conn: made is not None and cleaning_decisions.restore(conn, space, dataset.id, made.answers, right))
+        answers = made.answers if made is not None else {} if there[number].is_original else None                 # as it came, nothing was answered yet
+        versions.use(space, dataset.id, there[number].id, there[instead].id, also=lambda conn: answers is not None and cleaning_decisions.restore(conn, space, dataset.id, answers, right))
     except (versions.Refused, versions.Gone):
         raise Changed() from None
 

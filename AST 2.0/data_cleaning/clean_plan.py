@@ -85,6 +85,10 @@ HEADER_ASKS = ("header", "two_level_header_suspected", "headerless")
 SHEET, HEADER = Question("sheet", "", "", (), 1).id, Question("structure", "", "", (), 1, detail=("header",)).id
 
 
+# About how a column or the file is written, or about words: it does not matter how many cells there are.
+ANY_NUMBER = {"date_order", "decimal_sign", "currencies", "spelling", "units", "yes_no", "sheet", "structure", "lost_zeros"}
+
+
 class Known(NamedTuple):
     """What is known from the files before, of a regular table (data_cleaning/clean_recipe.py)."""
     answers: list = []          # of {"rule", "column", "detail", "choice"}
@@ -149,8 +153,8 @@ class _Sheet:
         return ""
 
     def _as_many(self, q: Question, a: dict) -> bool:
-        """Taking rows out was agreed for a share of the rows. For many more of them a person is asked again."""
-        return q.rule != "exact_copies" or q.count <= max(UNREAD_SHARE, 3 * a.get("share", 0)) * len(self.table)
+        """An answer about some cells was given for a share of the rows. For many more of them a person is asked again."""
+        return q.rule in ANY_NUMBER or q.count <= max(UNREAD_SHARE, 3 * a.get("share", 0)) * len(self.table)
 
     def rows(self, name: str, texts) -> tuple:
         """The raw rows whose cell in this column holds one of these texts."""
@@ -164,7 +168,7 @@ class _Sheet:
 
 def general(q: Question) -> list | None:
     """What makes it the same question in another file. None: it is about rows of this file only."""
-    if q.rule == "structure" and q.detail[:1] != ("header",) or q.rule == "renamed" or q.detail[:1] in (("like",), ("rows",)):
+    if q.rule == "structure" and q.detail[:1] != ("header",) or q.rule in ("renamed", "percent_scale") or q.detail[:1] in (("like",), ("rows",)):         # 15 beside 0.15 was a slip once, and 3 beside 0.15 can be 300%
         return None
     if q.rule == "total_label":
         return [q.detail[0]]
@@ -468,7 +472,7 @@ def _numbers(s: _Sheet, j: int, name: str, rest: Counter, numbers: set, tokens: 
     if n_unsure:
         what = "percentages and plain numbers" if unsure else "both decimal signs"
         options = (Choice("read", "They are percentages too: 0.15 means 0.15%" if in_percent else "Read 5% as 5"), Choice("blank", "Leave those cells blank"))[not unsure:]
-        q = Question("percent_or_number" if unsure else "number_reading", name, f"`{name}` has {what}: {n_unsure:,} value{'s' if n_unsure > 1 else ''} can be read in two ways.", options, n_unsure, s.rows(name, unsure | unread), ("percent",) if unsure else ("sign",))
+        q = Question("percent_or_number" if unsure else "number_reading", name, f"`{name}` has {what}: {n_unsure:,} value{'s' if n_unsure > 1 else ''} can be read in two ways.", options, n_unsure, s.rows(name, unsure | unread), ("percent", "plain among percentages" if in_percent else "percentages among plain") if unsure else ("sign",))
         answer = s.ask(q)
         if n_unsure > 0.2 * total and answer == "":
             return True
@@ -621,12 +625,18 @@ def _near(a: str, b: str) -> bool:
     """One letter apart, or two in a long word. Never when a digit is in it: A-1001 and A-1002 are two things."""
     if a == b or min(len(a), len(b)) < 5 or abs(len(a) - len(b)) > 2 or any(c.isdigit() for c in a + b):
         return False
+    most = 2 if min(len(a), len(b)) >= 8 else 1
+    size = len(a) // (most + 1)
+    if not any(a[k * size:(k + 1) * size] in b for k in range(most + 1)):            # so few changes leave one of the parts whole. Nearly all pairs end here
+        return False
     row = list(range(len(b) + 1))
     for i, x in enumerate(a, 1):
         last, row[0] = row[0], i
         for j, y in enumerate(b, 1):
             last, row[j] = row[j], min(row[j] + 1, row[j - 1] + 1, last + (x != y))
-    return row[-1] <= (2 if min(len(a), len(b)) >= 8 else 1)
+        if min(row) > most:
+            return False
+    return row[-1] <= most
 
 
 def _yes_no(s: _Sheet, name: str, rest: Counter) -> bool:
@@ -680,10 +690,12 @@ def _text(s: _Sheet, name: str, rest: Counter, tokens: list) -> None:
             q = Question("spelling", name, f"{words:,} value{'s' if words > 1 else ''} of `{name}` differ{'' if words > 1 else 's'} from another one only in capital letters, spaces or a full stop.",
                          (Choice("join", "Write them the same way"),), n, s.rows(name, set(joined)), tuple(sorted(joined.items())))
             if s.ask(q) == "join":
-                earlier = [b for a in s.known.answers if (a["rule"], a["column"], a["choice"]) == ("spelling", name, "join") and _same(q, a["detail"]) for _, b in a["detail"] if b in joined or b in joined.values()]
-                if earlier:                             # written as in the files before, also when the other way is more frequent here
-                    every = {*joined, *joined.values()}
-                    joined = {t: earlier[0] for t in every if t != earlier[0]}
+                earlier = {b for a in s.known.answers if (a["rule"], a["column"], a["choice"]) == ("spelling", name, "join") and _same(q, a["detail"]) for _, b in a["detail"]}
+                words = defaultdict(set)                # the last question is about many words: each stays a word of its own
+                for t, b in joined.items():
+                    words[b] |= {t, b}
+                as_before = {b: next((t for t in sorted(every) if t in earlier), b) for b, every in words.items()}         # also when the other way is more frequent here
+                joined = {t: as_before[b] for b, every in words.items() for t in every if t != as_before[b]}
                 forms = {**{t: joined.get(best, best) for t, best in forms.items()}, **joined}
         forms |= _like_known(s, name, rest, forms)
     if forms:

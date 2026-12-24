@@ -86,6 +86,8 @@ def _work(order: Order, place: str) -> dict:
         return {"stopped": problem, "by_check": True}
     from data_cleaning import notice
     out = {"made": clean_versions.record_of(cleaned, True, given)._asdict(), "status": cleaned.verdict.status, "waiting": len(cleaned.plan.questions), "state": notice.packed_new(cleaned)}
+    from data_cleaning import clean_recipe
+    out["recipe"] = clean_recipe.make(cleaned, given)               # with the values of private columns: clean_recipe.learn() takes them out
     table = cleaned.frame()
     del cleaned
     out.update(rows=len(table), columns=len(table.columns))

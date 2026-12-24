@@ -11,14 +11,18 @@ stored table, so the same file and the same list give the same SHA-256, and a ve
 """
 from __future__ import annotations
 
+import re
 import uuid
 from typing import NamedTuple
 
 from data_cleaning import clean_apply, clean_engine, clean_ops, text_table
 from data_cleaning.clean_engine import Cleaned
-from storage import cleaning_lists, local_store, versions
+from security import sending
+from security.private_columns import names_hash
+from storage import cleaning_lists, given_outside, local_store, policy, versions
 
 KIND = "cleaning"
+_RENAME = re.compile(r"rename:(.+?)(?:@#[0-9a-f]{8})?", re.DOTALL)
 
 
 class NotSaved(RuntimeError):
@@ -51,8 +55,23 @@ def record_of(cleaned: Cleaned, decided: bool, answers: dict | None) -> cleaning
     return cleaning_lists.Kept(cleaned.raw_sha256, clean_engine.ENGINE, cleaned.digest, [o.to_dict() for o in cleaned.ops], {k: e.to_dict() for k, e in cleaned.result.effects.items()}, decided, answers or {})
 
 
+def _keep_private(space, dataset, answers: dict) -> None:
+    """A column that gets the name of an old one stays private under both. Before the version is there, so that no moment is without the mark."""
+    renamed = [(m[1], old) for q, old in answers.items() if (m := _RENAME.fullmatch(q)) and old not in ("keep", "open")]
+    if not renamed:
+        return
+    marks, known = policy.column_rules(space, [dataset.id]).get(str(dataset.id), {}), given_outside.about(space, dataset.id).known
+    for pair in renamed:
+        keys = [sending.key(n) for n in pair]
+        if any(marks.get(k) for k in keys) or any(names_hash(n) in known for n in pair):
+            for k in keys:
+                if marks.get(k) is None:
+                    policy.mark_column(space, dataset.id, k, True)
+
+
 def save_made(space, dataset, made: dict, checked: str, table, **more) -> uuid.UUID:
     """What another process made and checked (clean_large.py). The database asks for "verified" and for the file of this dataset, as always."""
+    _keep_private(space, dataset, made["answers"])
     return versions.add(space, dataset.id, table, KIND, from_original=True, record=lambda conn, version_id: cleaning_lists.add(conn, space, dataset.id, version_id, cleaning_lists.Kept(**made), checked), **more)
 
 
@@ -60,6 +79,7 @@ def save(space, dataset, cleaned: Cleaned, decided: bool = True, answers: dict |
     """`decided`: False when the list holds automatic steps only. `answers`: what the list follows from. `more` goes to versions.add."""
     if problem := problem_of(cleaned, dataset.file_sha256):
         raise NotSaved(problem)
+    _keep_private(space, dataset, answers or {})
     table = cleaned.frame()
     kept = record_of(cleaned, decided, answers)
     return versions.add(space, dataset.id, table, KIND, from_original=True,

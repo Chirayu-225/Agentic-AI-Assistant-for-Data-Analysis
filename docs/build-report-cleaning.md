@@ -270,3 +270,40 @@ A separate agent attacked the code of step 5: the cleaning itself, who decides, 
   - A file that nobody has looked at since its upload has no number in the list, and not 0.
 - **Not changed:** the names, descriptions and fields of the tools, so the approved list of them is the same.
 - **Risks:** the sentence asks the AI program to pass the note on. Whether it does is up to that program.
+
+## Second attack, after step 10
+
+A separate agent attacked what the first attack left out: recipes and regular tables, large files, the AI help, AI programs outside of the app, metrics, and the database rules of steps 6 to 10. It reported 16 findings, 6 of them serious.
+
+- **Between workspaces: nothing found.**
+- **Checks:** 211 of 212 test modules pass and 1 is skipped (as in step 1). Eval gate PASS, type check and build clean. A fuzzer compared what the cards promise with what happens in 8,682 cleanings, without a difference.
+- **Benchmark:** on the dev split the same figures as after step 8: precision 100%, 0 of 701,475 correct cells made wrong, 91.1% of the cells match the truth (89.9% before). Look-alikes: 88 right, 132 asked, 0 silent, 0 wrong of 220. Answers: 0 of 160 silently wrong.
+- **Safeguards broken:** 32, all caught. 7 of them were missed at first, and tests were added. Two more pieces of code turned out to do nothing that another one did not do already, and were removed.
+- **Migration:** `0049_after_the_second_attack.sql`.
+
+| Found | Now |
+|---|---|
+| **Serious** | |
+| With more than 20 words written in two ways, the recipe turned the remaining different words into one word | Each word stays its own, also in the last question that is about many words |
+| The text beside a private column (`pay_original`) was not private, for the AI and for programs outside of the app | What stands beside a private column is private with it |
+| A private column that was given the name of an old column lost its mark | The mark counts under both names |
+| A program outside of the app could ask for the same sum before and after a decision about one row, and work out that person's value | For data about people it gets figures from the first version it asked about. This was only so for regular tables |
+| Any answer about a column released a held file, also one in euros instead of rupees | An answer settles only what its question was about |
+| An answer about 1 row called "Total" was used for 15 rows, and one about percentages for the opposite case | Answers about some cells count for at most three times that share of the rows. A percent scale is asked about in each file |
+| **Medium** | |
+| Going back to the file as it came did not take the answers back, so the next file repeated them | The decisions are open again, and the recipe has no answers |
+| A metric stayed without values after "Keep as it is" | A reason that somebody can settle is not kept with the metric. The answer starts a new check |
+| A first row with a mail address or a date could be taken for the names, with no question, and its cells reached the AI as names | It is a question. Until it is answered, the AI help sends nothing |
+| 57 KB of new words took 88 seconds with a recipe | 900 new words beside 200 known ones take seconds |
+| Past the app, another editor could change what the page shows to the person who decides, or what the AI suggested | The database accepts both only from the person concerned |
+| **Small** | |
+| A new sheet in a workbook was not mentioned | The file is held, and the sheet is named |
+| The words of a column that was marked private later stayed in the recipes | They leave every version of the recipes |
+| Fewer than 10 numbers of another size, and a text column that became numbers, were not mentioned | Both are said. The size is compared from 3 numbers on |
+
+- **Also changed:** a large file is no longer cleaned a second time for the recipe. When it cannot be looked up whether a date waits, no metric over time is computed.
+- **Accepted, not changed:**
+  - A column such as `assigned` whose cells are full names is not recognised as personal data by its name or its cells. An owner or editor can mark it as private.
+  - A file of 5 to 50 MB that arrives for a regular table with a recipe is cleaned while the page waits. The agent measured 47 seconds for 7 MB.
+  - While a file waits for the question which line holds its names, the ordinary questions to the AI still send the names as they are.
+- **Not reached by either attack:** dashboards and alerts with real figures, a file deleted during a job, and a systematic search of the logs for values.

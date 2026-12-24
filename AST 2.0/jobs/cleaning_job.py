@@ -84,7 +84,7 @@ def _save(job: Job, work, dataset, out: dict, before, path: str) -> bool:
         return False
     cleaning_states.keep(space, dataset.id, version, notice.ENGINE, {**out["state"], "recipe": cleaning_decisions.recipe_of(space, dataset.id)})
     audit_log.record("cleaning_decided", decisions=len(work.answers), waiting=out["waiting"])
-    arrivals.decided(space, datasets.get(space, dataset.id))
+    arrivals.decided(space, datasets.get(space, dataset.id), out["recipe"])
     return True
 
 

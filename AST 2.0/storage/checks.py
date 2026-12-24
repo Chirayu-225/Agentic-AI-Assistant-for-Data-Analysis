@@ -36,7 +36,7 @@ def _add(conn, space, dataset_id, settings: str) -> None:
 
 def seen(conn, space, feed_id) -> Optional[str]:
     """None: the regular table is not there any more."""
-    row = conn.execute("SELECT concat_ws(' ', x.dataset_id, d.current_version_id, x.complete_to, "
+    row = conn.execute("SELECT concat_ws(' ', x.dataset_id, d.current_version_id, x.complete_to, (SELECT max(c.id) FROM cleaning_decisions c WHERE c.dataset_id = d.id), "
                        "(SELECT string_agg(v.id::text, ' ' ORDER BY v.id) FROM metric_versions v JOIN metrics m ON m.id = v.metric_id AND m.workspace_id = v.workspace_id WHERE m.feed_id = f.id AND m.workspace_id = f.workspace_id), "
                        "(SELECT string_agg(k.id::text || k.changed_at::text, ' ' ORDER BY k.id) FROM kpis k JOIN metrics m ON m.id = k.metric_id AND m.workspace_id = k.workspace_id WHERE m.feed_id = f.id AND k.workspace_id = f.workspace_id)) "
                        "FROM feeds f LEFT JOIN feed_files x ON x.feed_id = f.id AND x.workspace_id = f.workspace_id AND x.state = 'current' LEFT JOIN datasets d ON d.id = x.dataset_id AND d.workspace_id = f.workspace_id "

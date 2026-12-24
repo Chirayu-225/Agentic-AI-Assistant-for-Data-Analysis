@@ -35,7 +35,9 @@ def private_columns(table: pd.DataFrame) -> list:
     """Marked by somebody, named like personal data, or with personal data in the cells, unless an owner said that it is not private.
     Inside `with sending.rules(...)`, which knows what was marked."""
     held = set(withheld_columns(table.columns))
-    return [c for c in table.columns if c in held or (not sending.is_public(c) and _holds_personal_data(table[c]))]
+    held |= {c for c in table.columns if c not in held and not sending.is_public(c) and _holds_personal_data(table[c])}
+    keys = {sending.key(c) for c in held}               # a text beside a private column is a cell of it
+    return [c for c in table.columns if c in held or (not sending.is_public(c) and any(sending.key(n) in keys for n in sending.of_column(c)[1:]))]
 
 
 def names_hash(name) -> str:

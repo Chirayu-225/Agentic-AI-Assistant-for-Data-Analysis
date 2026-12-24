@@ -39,6 +39,9 @@ def of_feed(space, feed: Optional[feeds.Feed], definition: Optional[dict] = None
 
 
 def why_no_dates(space, dataset: datasets.Dataset, column: str) -> str:
-    if not notice.of(space, dataset).date_waits(column):
+    found = notice.of(space, dataset)
+    if found.unknown:
+        return f"It could not be looked up whether a question about the dates in {column} is open. Until then nothing is computed over time."
+    if not found.date_waits(column):
         return ""
     return f"The dates in {column} can be read in two ways, and nobody has said which one is right. Until then nothing is computed over time."

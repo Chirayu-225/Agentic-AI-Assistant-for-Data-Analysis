@@ -400,3 +400,13 @@ A test makes every allowed calculation on twelve made-up tables and shows that n
 **How it was tested.** Planted values and names are looked for in everything that is sent, at each privacy level. A token was tried on every page of the cleaning, and none opened.
 
 **Limits.** The app cannot make the other program repeat the note.
+
+## Cleaning: what the second attack found
+
+**What was done.** After step 10, a separate agent attacked the parts around the cleaning: recipes, large files, the AI help and the programs outside of the app. Again it found no way between workspaces, and 16 faults elsewhere.
+
+**What they had in common.** Most of them were about a second moment. An answer was right for one file and wrong for the next. A figure was harmless alone, and told a person's pay beside the figure from the day before. A column was private, and its copy was not.
+
+**How it was tested.** Each finding that was fixed has a test, and each fix was broken on purpose to see that the test notices.
+
+**Limits.** An AI program outside of the app now gets no new figures from a file about people after a cleaning decision. That is safe, and it means that the person has to look in the app.

@@ -225,7 +225,7 @@ def rights(db, a):
             ("kpis", "target"), ("kpis", "changed_at"), ("alert_rules", "settings"), ("alert_rules", "enabled"), *(("alerts", x) for x in ("facts", "state", "note", "handled_by", "handled_at")),
             ("dashboards", "name"), ("dashboard_tiles", "forecast"), ("dashboard_tiles", "position"), ("briefs", "lines"), ("memory_entries", "enabled"),
             # 0046: what a job found out about a large file. Never for which file or which answers
-            ("cleaning_work", "found"), ("cleaning_work", "problem"), ("cleaning_help", "state"), ("cleaning_help", "suggestion"),
+            ("cleaning_work", "found"), ("cleaning_work", "problem"), ("cleaning_help", "state"), ("cleaning_help", "suggestion"), ("cleaning_help", "dataset_id"),
             # 0034: work that comes back by itself. Never for whom, and never when it is due: the database sets both
             *(("schedules", x) for x in ("weekday", "at_time", "time_zone", "enabled", "link", "last_try", "last_state", "last_said")),
             *(("jobs", x) for x in ("status", "not_before", "lease_until", "ended_at", "stage", "stage_done", "stage_total"))},
