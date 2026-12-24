@@ -21,7 +21,7 @@ from typing import NamedTuple
 
 import numpy as np
 
-from data_cleaning import clean_apply, date_text, findings, number_text
+from data_cleaning import clean_apply, clean_detect, date_text, findings, number_text
 from data_cleaning.clean_ops import ROW, Op
 from data_cleaning.cleaning import clean_names
 from data_cleaning.findings import FOUND, Finding
@@ -92,6 +92,7 @@ class Look:
         self.table, self.found = table, names_of(table)
         self.names = _renamed(self.found, answers or {})
         self.counts = [clean_apply.counted(c) for c in table.cells]
+        self.typed, self.seen_values, self.first = {}, {}, None          # for the checks of values: see _values
         years = {int(y) for counts in self.counts for t in list(counts)[:5000] if _as_date(t) for y in _FOUR.findall(t)}
         self.years = tuple(sorted(years))
         self.cells = [{t: number_text.read_cell(t) for t in counts} for counts in self.counts]
@@ -103,7 +104,7 @@ class _Sheet:
     """One plan in the making."""
 
     def __init__(self, look: Look, answers: dict, known: Known):
-        self.found, self.known, self.carried = look.found, known, []
+        self.look, self.found, self.known, self.carried = look, look.found, known, []
         self.usual = {c["name"]: c for c in known.columns}
         self.table, self.names, self.counts, self.cells, self.years, self.comma, self.answers = look.table, look.names, look.counts, look.cells, look.years, look.comma, answers
         self.ops, self.questions, self.findings, self.answered = [], [], [], []
@@ -143,7 +144,7 @@ class _Sheet:
 
 def general(q: Question) -> list | None:
     """What makes it the same question in another file. None: it is about rows of this file only."""
-    if q.rule == "structure" and q.detail[:1] != ("header",) or q.rule == "renamed" or q.detail[:1] == ("like",):
+    if q.rule == "structure" and q.detail[:1] != ("header",) or q.rule == "renamed" or q.detail[:1] in (("like",), ("rows",)):
         return None
     if q.rule == "total_label":
         return [q.detail[0]]
@@ -203,6 +204,11 @@ def plan(table, answers: dict | None = None, look: Look | None = None, column: s
         rule("types", _types, j)
     if column is None:
         rule("exact_copies", _copies)
+        rule("value_checks", _values)
+    else:                                               # what was found in the whole table is not looked for again
+        for a in s.look.first or ():
+            if a.column == column:
+                _ask_value(s, a)
     return Plan([o for o in s.ops if s.answers.get(step_of(o)) != OFF or o.name in ("use_layout", "name_columns")], s.questions, [*s.findings, *{(f.rule, f.column): f for f in done}.values()], s.answered, s.carried)
 
 
@@ -241,6 +247,38 @@ def _structure(s: _Sheet) -> None:
         s.say("total_sum", "", wrong, f"{wrong} total row{'s' if wrong > 1 else ''} set aside {'are' if wrong > 1 else 'is'} not the sum of the rows above.")
     if t.renamed or s.found != clean_names(t.names):
         s.say("names", "", 1, "Several columns had the same name, so a number was added.")
+
+
+def _values(s: _Sheet) -> None:
+    """Values that were read and look wrong (clean_detect.py). It needs the columns as the operations so far leave them, each worked out once."""
+    ours = defaultdict(list)
+    for o in s.ops:
+        if len(o.columns) == 1 and s.answers.get(step_of(o)) != OFF:
+            ours[o.columns[0]].append(o)
+    waits = [q for q in s.questions if q.column and q.rule in ("placeholder_number", "number_reading", "percent_or_number")]         # those cells are asked about already
+    key = (*(tuple(o.id for o in ours[n]) for n in s.names), tuple(q.id for q in waits))
+    if key not in s.look.seen_values:
+        columns = {}
+        for j, n in enumerate(s.names):
+            if (j, key[j]) not in s.look.typed:
+                s.look.typed[j, key[j]] = clean_apply.run_columns({n: s.table.cells[j]}, ours[n]).columns[n]
+            columns[n] = s.look.typed[j, key[j]]
+        s.look.seen_values[key] = clean_detect.candidates(s.names, columns, dict(zip(s.names, s.table.cells)), s.table.day, {(q.column, r) for q in waits for r in q.rows})
+    asked, said = s.look.seen_values[key]
+    if s.look.first is None:
+        s.look.first = asked
+    for a in asked:
+        _ask_value(s, a)
+    for x in said:
+        s.say(*x)
+
+
+def _ask_value(s: _Sheet, a) -> None:
+    answer = s.ask(Question(a.rule, a.column, a.words, tuple(Choice(k, w) for k, w, _ in a.choices), len(a.rows), a.rows, a.detail))
+    for op in next((ops for k, _, ops in a.choices if k == answer), ()):
+        if op.name == "convert_unit":                   # it reads the texts itself
+            s.ops = [o for o in s.ops if o.columns != op.columns or o.name not in ("keep_text", "map_values")]
+        s.ops.append(op)
 
 
 def _shape(s: _Sheet, j: int) -> tuple:

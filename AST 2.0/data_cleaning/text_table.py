@@ -47,6 +47,7 @@ class TextTable:
     records: int                # lines of the file with something in them, and without
     encoding: str
     renamed: bool               # two columns had the same name in the file
+    day: object = None          # when it was uploaded, as far as that is known: the “today” of the checks
 
     def __len__(self) -> int:
         return len(self.lines)

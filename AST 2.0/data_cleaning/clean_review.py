@@ -62,7 +62,7 @@ def _state(space, dataset) -> _State:
         raise Refused(TOO_LARGE)
     answers = cleaning_decisions.decided(space, dataset.id)
     try:
-        table = clean_engine.read(data, dataset.name, answers)
+        table = clean_engine.read(data, dataset.name, answers, dataset.created_at)
     except text_table.Unreadable as e:
         raise Refused(str(e)) from None
     look = clean_plan.Look(table, answers)
@@ -79,10 +79,11 @@ def too_large(data: bytes, filename: str) -> bool:
 # ── what a choice would do ───────────────────────────────────────────────────
 
 def _column(s: _State, name: str, ops: list) -> clean_apply.Result:
-    """One column with the operations that are about it alone. Its rows are all rows of the file."""
-    j = s.look.names.index(name)
-    ours = [o for o in ops if o.columns == (name,) and not o.uses - {name}]
-    return clean_apply.run_columns({name: s.table.cells[j]}, ours)
+    """One column with the operations that change it, and the columns that these read. Its rows are all rows of the file."""
+    ours = [o for o in ops if name in o.columns]
+    others = {c for o in ours for c in o.uses} - {name}
+    ours += [o for o in ops if len(o.columns) == 1 and o.columns[0] in others and not o.uses - set(o.columns)]
+    return clean_apply.run_columns({n: s.table.cells[s.look.names.index(n)] for n in (name, *sorted(others))}, ours)
 
 
 def _hash(column: Column) -> str:
@@ -99,8 +100,8 @@ def _text(column: Column, i: int) -> str:
 
 def _preview(s: _State, q: clean_plan.Question, key: str) -> dict:
     """What this choice does to the column, against the table as it is now."""
-    name = q.column
-    ops = clean_plan.plan(s.table, {**s.answers, q.id: key}, s.look, name, s.known).ops
+    name = q.column or _exchanged(s, q)[0]
+    ops = clean_plan.plan(s.table, {**s.answers, q.id: key}, s.look, None if q.rule in _ACROSS else name, s.known).ops
     after, before = _column(s, name, ops), _column(s, name, s.now.ops)
     new, old, raw = after.columns[name], before.columns[name], s.table.cells[s.look.names.index(name)]
     (nc, nt), (oc, ot) = clean_apply._texts(new), clean_apply._texts(old)
@@ -115,11 +116,22 @@ def _preview(s: _State, q: clean_plan.Question, key: str) -> dict:
             if len(examples) == EXAMPLES:
                 break
     out = {"kind": new.kind, "cells": int(other.sum()), "blank": int(((a == "") & (raw != "")).sum()), "examples": examples, "after": _hash(new)}
-    if len(after.columns) > 1:
-        out["more"] = [c for c in after.columns if c != name]
+    if more := [c for c in after.columns if c not in s.look.names]:
+        out["more"] = more
+    if out["blank"] and name not in after.sides:
+        out["beside"] = False                           # the text is not in the table any more, only in the uploaded file
     if new.kind == "number":
         out["sum"] = [clean_ops.total(v for v in old.values.tolist() if v == v) if old.kind == "number" else "", clean_ops.total(v for v in new.values.tolist() if v == v)]
     return out
+
+
+def _offered(s: _State, q: clean_plan.Question, key: str) -> list:
+    """The operations of a choice of the checks of values."""
+    return next((ops for a in s.look.first or () if (a.rule, a.column, a.detail) == (q.rule, q.column, q.detail) for k, _, ops in a.choices if k == key), [])
+
+
+def _exchanged(s: _State, q: clean_plan.Question) -> tuple:
+    return next((o.columns for c in q.choices for o in _offered(s, q, c.key) if o.name == "swap_columns"), ())
 
 
 def _of_rows(s: _State, q: clean_plan.Question, key: str) -> dict:
@@ -127,7 +139,8 @@ def _of_rows(s: _State, q: clean_plan.Question, key: str) -> dict:
     if key == clean_plan.KEEP:
         return {"rows": 0}
     here = {int(r): i for i, r in enumerate(s.now.result.rows)}
-    at = [here[r] for r in q.rows if r in here]
+    which = {r for o in _offered(s, q, key) if o.name == "set_aside_rows" for c in o.params["where"] for r in c["value"]} or set(q.rows)          # the first ones or the later ones
+    at = [here[r] for r in sorted(which) if r in here]
     sums = []
     for name, c in s.now.result.columns.items():
         if c.kind == "number" and at:
@@ -136,10 +149,11 @@ def _of_rows(s: _State, q: clean_plan.Question, key: str) -> dict:
             if np.nansum(np.abs(gone)):
                 rest = np.delete(values, at)
                 sums.append({"column": name, "before": clean_ops.total(v for v in values.tolist() if v == v), "after": clean_ops.total(v for v in rest.tolist() if v == v)})
-    examples = [{"line": int(s.table.lines[r]), "before": " | ".join(c[r] for c in s.table.cells)[:300], "after": ""} for r in q.rows[:EXAMPLES]]
-    return {"rows": q.count, "sums": sums[:5], "examples": examples}
+    examples = [{"line": int(s.table.lines[r]), "before": " | ".join(c[r] for c in s.table.cells)[:300], "after": ""} for r in sorted(which)[:EXAMPLES]]
+    return {"rows": len(which) if _offered(s, q, key) else q.count, "sums": sums[:5], "examples": examples}
 
 
+_ACROSS = ("swapped", "fill_by_rule")       # what is worked out from more than one column
 _FILE = ("sheet", "structure", "renamed")
 
 
@@ -147,7 +161,8 @@ def _card(s: _State, q: clean_plan.Question) -> dict:
     chosen = s.answers.get(q.id, "")
     choices = []
     for c in q.choices:
-        does = {} if q.rule in _FILE and not q.rows else _of_rows(s, q, c.key) if not q.column or q.rule == "renamed" else _preview(s, q, c.key)
+        rows_go = not (q.column or _exchanged(s, q)) or q.rule == "renamed" or any(o.name == "set_aside_rows" for o in _offered(s, q, c.key))
+        does = {} if q.rule in _FILE and not q.rows else _of_rows(s, q, c.key) if rows_go else _preview(s, q, c.key)
         choices.append({"key": c.key, "words": c.words, "chosen": c.key == chosen, **does})
     said = [s.sha, clean_engine.ENGINE, q.rule, q.column, q.words, q.count, list(map(int, q.rows)), [{k: v for k, v in c.items() if k != "chosen"} for c in choices]]
     return {"question": q.id, "rule": q.rule, "column": q.column, "words": q.words, "count": q.count, "choices": [{k: v for k, v in c.items() if k != "after"} for c in choices],
@@ -172,7 +187,7 @@ def _cards(s: _State) -> tuple:
     for q in found.answered:                    # an operation that is there only because of an answer is taken back with the answer
         without = {o.id for o in clean_plan.plan(s.table, {**s.answers, q.id: clean_plan.KEEP}, s.look, (q.column or None) if q.rule != "renamed" else None, s.known).ops}
         mine = {o.id for o in s.now.ops if (o.columns[:1] == (q.column,) if q.column else not o.columns)}
-        by_answer |= mine - without
+        by_answer |= mine - without | {o.id for o in _offered(s, q, s.answers.get(q.id, ""))}
     steps = [_step(s, o, o.id in running, s.now.result.effects.get(o.id) if s.now.result else None) for o in all_ops if o.id not in by_answer]
     return waits, done, steps
 
@@ -271,7 +286,7 @@ def apply(space, dataset, answers: list, agree: bool = False) -> dict:
         if a["choice"] not in ({c["key"] for c in card["choices"]} if "choices" in card else {clean_plan.OFF, clean_plan.ON}):
             raise Refused("That choice is not offered.")
     given = {**s.answers, **{a["question"]: a["choice"] for a in answers}}
-    cleaned = clean_engine.clean(s.data, dataset.name, given, s.known)
+    cleaned = clean_engine.clean(s.data, dataset.name, given, s.known, dataset.created_at)
     kept = lambda conn: cleaning_decisions.decide(conn, space, dataset.id, [(a["question"], a["choice"], a["seen"]) for a in answers], right)
     before = dataset.version.id if dataset.version is not None and not dataset.version.is_original else None
     try:

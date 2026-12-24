@@ -148,3 +148,32 @@ One section for each step of section 19 of [the design](design/cleaning-engine.m
   - Sentences about waiting data say "the person who added it" and give no name, because briefs and AI programs can read them.
   - There is no question about a changed size yet. A person says yes with "Use it as it is".
 - **Risks:** the limits 50 times, 50% and 5% are start values. The recipe keeps the known values of category columns until the regular table is deleted, also when the file they came from is deleted.
+
+## Step 7: values that look wrong
+
+- **Checks:** 208 of 214 test modules passed in the full run and 1 was skipped (as in step 1). The other 5 (`test_cleaning_notice`, `test_old_index`, `test_roles`, `test_typed_question_privacy`, `test_sandbox_indexers`) ran into time limits while the computer was overloaded, and each passed when run again alone. Eval gate PASS, type check and build clean.
+- **Benchmark** (dev split, before → after this step):
+
+| Measure | Before | After |
+|---|---|---|
+| Defects with a look-alike: right / asked / silent / wrong, of 220 | 88 / 33 / 99 / 0 | 88 / 132 / **0** / 0 |
+| False questions on correct look-alikes, of 198 | 0 | 0 |
+| Correct cells made wrong, of 701,475 | 0 | 0 |
+| Precision of what is touched or marked | 100% | 100% |
+| Cells or rows marked in files without defects | 0 | 0 |
+| Wrong answers without a notice, of 160 | 3 (2.1%) | **0** |
+
+- **Found, by type** (dev split): impossible values 102 of 102, units 36 of 36, percent scale 32 of 32, lost zeros 67 of 67, swapped values 104 of 104, near copies 100 of 100, end before start 53 of 59, 100 times too large 86 of 103, future dates 80 of 100. The other 20 future dates are in columns where the order of day and month is still a question. They are found once that is answered, and the test checks it.
+- **Not found:** keys that belong to no row of another file (68). That needs two files, and the design does not ask for it.
+- **Safeguards broken:** 22, all caught. 9 of them were missed at first: the tests did not hold correct data that a wider rule would ask about. Those tests were added.
+- **Migration:** none.
+- **What is new:** `data_cleaning/clean_detect.py`, with 14 checks. Nothing looks at the name of a column: with `c1`, `c2`, `c3` the same questions about the same cells come out. Rules between columns (A × B = C, A + B = C, one date never before another, one name for each code) are found in the data and only point at rows that break them.
+- **A new operation:** `blank_cells` leaves chosen cells blank. It always needs a person.
+- **Changes from the design:**
+  - Values that are only far from the others are said and not asked. A question about each large order would be a false alarm.
+  - A refund in a column of money is said and not asked.
+  - A rule between columns needs 95% of the rows, not 99%. With 99%, two mistakes in 130 rows hide the rule that shows them.
+  - There is no question "Is `ref` a code or a quantity?".
+  - A step whose answer is about chosen rows is not repeated by a recipe.
+- **Time:** 100,000 rows with 10 columns: 8.8 s for all rules together, 2.1 s of it for these checks, on a busy computer. The goal is 10 s.
+- **Risks:** the benchmark holds only the mistakes that its author thought of. A wrong value that looks normal is not found.

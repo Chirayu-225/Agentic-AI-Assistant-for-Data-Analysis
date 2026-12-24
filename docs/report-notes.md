@@ -350,3 +350,13 @@ A test makes every allowed calculation on twelve made-up tables and shows that n
 **How it was tested.** One pair of files for each kind of change: order and names of columns, new columns, new and similar categories, dates, decimal signs, currencies, sizes, texts and copies. Also the shared sheet that is read while nobody is there.
 
 **Limits.** The recipe knows only what the file before showed. A change that looks normal in every column is not noticed.
+
+## Cleaning, step 7: values that look wrong
+
+**What it does.** Values that can be read and still look wrong become questions: 100 times too large, below zero, in the future, in another unit, in the wrong column, an end before its start, or nearly the same row twice.
+
+**How it works.** Every check looks at values and at rules between columns that hold for nearly all rows. Quantity times price is the amount in 98% of the rows, so the other 2% are worth a question. An order that is 100 times larger and keeps the rule is real, and nobody is asked.
+
+**How it was tested.** Each kind of mistake is planted next to a correct case that looks the same. All columns are also renamed to `c1`, `c2`, `c3`, and the same questions have to come out.
+
+**Limits.** Wrong values inside the usual range are not found. All limits are start values from the development split.

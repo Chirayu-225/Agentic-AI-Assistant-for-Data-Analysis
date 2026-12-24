@@ -66,6 +66,7 @@ BY_HAND = {
     "scale": (Op("scale", ("qty",), {"factor": "0.01", "where": [{"column": "qty", "op": ">", "value": 50}]}), [NUMBER("qty")], {"qty": ["2", "3", "4", "4", "1"]}, None),
     "swap_columns": (Op("swap_columns", ("qty", "price"), {"where": [{"column": ROW, "op": "in", "value": [4]}]}), [NUMBER("qty"), NUMBER("price")],
                      {"qty": ["2", "3", "4", "4", "30"], "price": ["10", "5", "2.5", "2.5", "100"]}, None),
+    "blank_cells": (Op("blank_cells", ("qty",), {"where": [{"column": ROW, "op": "in", "value": [0, 4]}]}), [NUMBER("qty")], {"qty": ["", "3", "4", "4", ""]}, None),
     "set_aside_rows": (Op("set_aside_rows", (), {"where": [{"column": "note", "op": "blank"}], "reason": "not_data"}), [], {"id": ["1", "3", "3", "4"]}, [0, 2, 3, 4]),
     "drop_copies": (Op("drop_copies"), [], {"id": ["1", "2", "3", "4"]}, [0, 1, 2, 4]),
     "fill": (Op("fill", ("total",), {"rule": {"kind": "product", "from": ["qty", "price"]}}), [NUMBER("qty"), NUMBER("price"), NUMBER("total")], {"total": ["20", "15", "10", "10", "3000"]}, None),

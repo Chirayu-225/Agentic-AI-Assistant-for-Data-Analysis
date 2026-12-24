@@ -6,14 +6,17 @@ clean_adapter_engine.py - the new pipeline (data_cleaning/clean_engine.py) for t
 """
 from __future__ import annotations
 
+import datetime as dt
+
 from evaluation.clean_adapt import _pred, build_predictions, failure, said_predictions
 
+DAY = dt.date(2026, 12, 24)      # the upload day of every file, always the same: a score must not change with the calendar
 CAPABILITIES = {"fix", "blank", "quarantine", "ignore", "keep", "ask", "flag"}
 
 
 def cleaned(data: bytes, name: str = "data.csv", answers: dict | None = None):
     from data_cleaning import clean_engine
-    out = clean_engine.clean(data, name, answers)
+    out = clean_engine.clean(data, name, answers, day=DAY)
     if not out.verdict.ok:
         raise RuntimeError(f"the check stopped it: {out.verdict.problems[:2]}")
     return out

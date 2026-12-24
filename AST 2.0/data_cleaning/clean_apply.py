@@ -313,6 +313,13 @@ def _scale(s, op):
     s.put(op, {op.columns[0]: Column(NUMBER, values)})
 
 
+def _blank_cells(s, op):
+    c = s.get(op.columns[0])
+    values = c.values.copy()
+    values[s.where(op.params["where"])] = {TEXT: "", NUMBER: np.nan, DATE: np.datetime64("NaT")}.get(c.kind)
+    s.put(op, {op.columns[0]: Column(c.kind, values)})
+
+
 def _swap(s, op):
     a, b = (s.get(n) for n in op.columns)
     if a.kind != b.kind:
@@ -370,7 +377,7 @@ def _flag(s, op):
 
 _RUN = {"trim": _trim, "set_blank": _set_blank, "keep_text": _keep_text, "parse_number": lambda s, op: _typed(s, op, lambda t: number(t, op.params), NUMBER),
         "parse_date": lambda s, op: _typed(s, op, lambda t: date(t, op.params), DATE), "parse_bool": _yes_no, "split_currency": _split_currency,
-        "convert_unit": lambda s, op: _typed(s, op, lambda t: measure(t, op.params), NUMBER), "pad_left": _pad, "map_values": _map, "scale": _scale, "swap_columns": _swap,
+        "convert_unit": lambda s, op: _typed(s, op, lambda t: measure(t, op.params), NUMBER), "pad_left": _pad, "map_values": _map, "scale": _scale, "swap_columns": _swap, "blank_cells": _blank_cells,
         "set_aside_rows": _set_aside, "drop_copies": _copies, "fill": _fill, "flag": _flag}
 
 

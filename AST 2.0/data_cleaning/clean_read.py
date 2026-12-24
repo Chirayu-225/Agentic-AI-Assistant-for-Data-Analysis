@@ -268,6 +268,12 @@ def _read(data: bytes, res: dict, layout: Layout) -> None:
     _find(recs, raw, res, layout.header)
 
 
+def _numbered(row: list) -> bool:
+    """c1, c2, c3 or Column 1, Column 2: names that a program gave. No row of data counts up like that."""
+    parts = [re.fullmatch(r"([^0-9]+)([0-9]{1,4})", x.strip()) for x in row]
+    return len(parts) >= 3 and all(parts) and len({m[1] for m in parts}) == 1 and [int(m[2]) for m in parts] in (list(range(1, len(parts) + 1)), list(range(len(parts))))
+
+
 def _find(recs: list, raw, res: dict, given: Optional[int]) -> None:
     """The header, the rows and what is no data. `given`: the line of the header, when somebody decided it."""
     st = res["structure"]
@@ -283,6 +289,8 @@ def _find(recs: list, raw, res: dict, given: Optional[int]) -> None:
     for i, (ln, row) in enumerate(sample):
         c = _score(row, [r for _, r in nb[i + 1:i + 1 + BELOW_ROWS]], wmode, dense)
         c.update(index=i, line=ln, key=tuple(x.strip() for x in row))
+        if not dense and _numbered(row):
+            c["labelness"], c["score"] = 1.0, max(c["score"], 1.0)
         dense += c["fill"] >= DENSE_FILL
         cands.append(c)
     plausible = sorted((c for c in cands if c["labelness"] >= PLAUSIBLE_LABELNESS and c["fill"] >= DENSE_FILL),

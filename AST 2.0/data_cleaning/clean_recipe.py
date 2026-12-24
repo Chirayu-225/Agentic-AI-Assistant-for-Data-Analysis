@@ -84,7 +84,7 @@ def learn(space, dataset, private: Iterable[str] = ()) -> bool:
     if not current or dataset.version is None or dataset.version.kind != clean_versions.KIND:
         return True
     answers = cleaning_decisions.decided(space, dataset.id)
-    cleaned = clean_engine.clean(local_store.load(dataset.url, space), dataset.name, answers, Known(columns=(context(space, dataset) or Known()).columns))
+    cleaned = clean_engine.clean(local_store.load(dataset.url, space), dataset.name, answers, Known(columns=(context(space, dataset) or Known()).columns), dataset.created_at)
     if not cleaned.verdict.ok:
         return False
     return all([recipes.add(space, f, clean_engine.ENGINE, *make(cleaned, answers, private)) for f in current])
@@ -107,14 +107,14 @@ class Ran(NamedTuple):
     orders: tuple = ()          # columns of dates whose order nothing in this file proves
 
 
-def _read(data: bytes, filename: str, answers: dict, known: Known):
+def _read(data: bytes, filename: str, answers: dict, known: Known, day):
     """With the sheet and the line of the names that were chosen for a file before, when that gives more of the expected columns."""
     of = {clean_plan.SHEET: "sheet", clean_plan.HEADER: "structure"}
     told = {q: a["choice"] for q, rule in of.items() for a in known.answers if a["rule"] == rule and q not in answers and (rule == "sheet" or a["detail"] == ["header"])}
-    plain = clean_engine.read(data, filename, answers)
+    plain = clean_engine.read(data, filename, answers, day)
     if not told:
         return plain, known
-    as_before = clean_engine.read(data, filename, {**told, **answers})
+    as_before = clean_engine.read(data, filename, {**told, **answers}, day)
     names = {c["name"] for c in known.columns}
     if len(names & set(clean_plan.names_of(as_before))) >= len(names & set(clean_plan.names_of(plain))):
         return as_before, known
@@ -137,7 +137,7 @@ def run(space, dataset, recipe: recipes.Recipe, used: Iterable[str] = ()) -> Opt
     known = Known([a for a in recipe.answers if a["rule"] != "step"], recipe.expected.get("columns", []))
     steps = {a["detail"][0]: OFF for a in recipe.answers if a["rule"] == "step" and a["detail"][0] not in own}
     try:
-        table, known = _read(data, dataset.name, own, known)
+        table, known = _read(data, dataset.name, own, known, dataset.created_at)
     except text_table.Unreadable:
         return None
     found = clean_plan.plan(table, {**own, **steps}, known=known)

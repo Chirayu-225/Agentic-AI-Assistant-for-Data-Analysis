@@ -202,6 +202,16 @@ Use a file with a column of dates such as 03/04/2026, one text among the amounts
 | Open the versions and use version 1 | The table from before is back. The later version is still listed |
 | In a team, open the file as another editor | The same cards, locked, with the name of who decides |
 
+## Values that look wrong
+
+Use a file with quantity, price and amount in at least 100 rows. Make one amount 100 times too large, and write one weight in g among weights in kg.
+
+| Do | Expect |
+|---|---|
+| Open **Look at the cleaning** | A card says that `amount` is `quantity` × `price` everywhere else, and one that `weight` holds 2 units |
+| Look at "Divide by 100" | The right row, before and after, and what happens to the sum |
+| Add a real order of 500 pieces with the right amount, in a new file | No question about it |
+
 ## Newer data with a recipe
 
 | Do | Expect |

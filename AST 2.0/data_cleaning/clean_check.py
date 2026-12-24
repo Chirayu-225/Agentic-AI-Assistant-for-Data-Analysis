@@ -304,6 +304,9 @@ def _again(s: _Again, op: Op) -> None:
     elif op.name == "scale":
         by = D(p["factor"])
         s.set(op, {name: [float(D(repr(v)) * by) if v is not None and s.is_true(p["where"], i) else v for i, v in enumerate(values)]}, {name: "number"})
+    elif op.name == "blank_cells":
+        nothing = "" if s.kinds[name] == "text" else None
+        s.set(op, {name: [nothing if s.is_true(p["where"], i) else v for i, v in enumerate(values)]}, {name: s.kinds[name]})
     elif op.name == "swap_columns":
         a, b = op.columns
         hit = [s.is_true(p["where"], i) for i in range(n)]

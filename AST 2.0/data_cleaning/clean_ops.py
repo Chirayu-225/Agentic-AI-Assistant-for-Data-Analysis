@@ -30,10 +30,10 @@ MAX_TEXT = 1000
 # {name: (version, phase)}. The phases run in this order: layout, blanks, types, values, rows, fills, marks
 LAYOUT, BLANKS, TYPES, VALUES, ROWS, FILLS, MARKS = range(7)
 OPERATIONS = {"use_layout": (1, LAYOUT), "name_columns": (1, LAYOUT), "trim": (1, BLANKS), "set_blank": (1, BLANKS), "keep_text": (1, TYPES), "parse_number": (1, TYPES), "parse_date": (1, TYPES),
-              "parse_bool": (1, TYPES), "split_currency": (1, TYPES), "convert_unit": (1, TYPES), "pad_left": (1, VALUES), "map_values": (1, VALUES), "scale": (1, VALUES), "swap_columns": (1, VALUES),
+              "parse_bool": (1, TYPES), "split_currency": (1, TYPES), "convert_unit": (1, TYPES), "pad_left": (1, VALUES), "map_values": (1, VALUES), "scale": (1, VALUES), "swap_columns": (1, VALUES), "blank_cells": (1, VALUES),
               "set_aside_rows": (1, ROWS), "drop_copies": (1, ROWS), "fill": (1, FILLS), "flag": (1, MARKS)}
 ONE_TYPE = {"keep_text", "parse_number", "parse_date", "parse_bool", "split_currency", "convert_unit"}      # a column gets one of them
-NEVER_ALONE = {"scale", "drop_copies", "swap_columns", "fill", "pad_left", "convert_unit"}                  # these always need a person
+NEVER_ALONE = {"scale", "drop_copies", "swap_columns", "fill", "pad_left", "convert_unit", "blank_cells"}                  # these always need a person
 FACTORS = ("0.001", "0.01", "0.1", "10", "100", "1000")
 COMPARISONS = ("=", "!=", "<", "<=", ">", ">=", "in", "blank", "filled")
 REASONS = ("total_row", "footer_note", "repeated_header", "extra_field", "possible_shift", "not_data", "copy", "impossible_value")
@@ -177,6 +177,8 @@ def _params(name: str, columns: tuple, given: Any) -> dict:
         if not isinstance(m, dict) or not 1 <= len(m) <= MAX_LIST or set(m) & set(m.values()):
             raise Invalid("map_values needs a mapping from old values to new ones, and no new one may be an old one too")
         out["mapping"] = {_text(k, "an old value"): _text(m[k], "a new value") for k in sorted(m)}
+    elif name == "blank_cells":
+        out["where"] = condition(p.pop("where", None))
     elif name == "swap_columns":
         out["where"] = condition(p.pop("where", None))
         if len(columns) != 2 or columns[0] == columns[1]:
@@ -366,6 +368,8 @@ def sentence(op: Op) -> str:
     if op.name == "map_values":
         pairs = [f"“{a}” → “{b}”" for a, b in list(p["mapping"].items())[:3]]
         return f"Write {on} the same way: {', '.join(pairs)}" + (f" and {len(p['mapping']) - 3} more." if len(p["mapping"]) > 3 else ".")
+    if op.name == "blank_cells":
+        return f"Leave {on} blank where {where()}."
     if op.name == "swap_columns":
         return f"Exchange {on} where {where()}."
     if op.name == "set_aside_rows":

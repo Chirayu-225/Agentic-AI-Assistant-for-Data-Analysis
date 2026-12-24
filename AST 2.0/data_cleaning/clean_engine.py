@@ -19,7 +19,7 @@ import pandas as pd
 from data_cleaning import clean_apply, clean_check, clean_ops, clean_plan, findings, text_table
 from data_cleaning.row_trace import SourceRows
 
-ENGINE = 2
+ENGINE = 3
 
 
 class Cleaned(NamedTuple):
@@ -50,7 +50,7 @@ class Cleaned(NamedTuple):
         return out
 
 
-def read(data: bytes, filename: str, answers: dict | None = None) -> text_table.TextTable:
+def read(data: bytes, filename: str, answers: dict | None = None, day=None) -> text_table.TextTable:
     """The text table, with the answers about the sheet and the line of the names. The questions stay on it, as answered ones."""
     told = lambda q, kind: v[len(kind) + 1:] if (v := (answers or {}).get(q, "")).startswith(kind + ":") else ""
     table = text_table.read(data, filename, sheet=told(clean_plan.SHEET, "sheet"))
@@ -58,12 +58,12 @@ def read(data: bytes, filename: str, answers: dict | None = None) -> text_table.
     if header.isdigit() and any(str(c.get("line")) == header or header == "0" for a in table.asks if a["kind"] in clean_plan.HEADER_ASKS for c in a["candidates"]):
         layout = clean_ops.Op("use_layout", (), {**table.layout.params, "header": int(header)})
         table = replace(text_table.read(data, filename, layout), asks=table.asks)
-    return table
+    return replace(table, day=day)
 
 
-def clean(data: bytes, filename: str, answers: dict | None = None, known: clean_plan.Known = clean_plan.Known()) -> Cleaned:
+def clean(data: bytes, filename: str, answers: dict | None = None, known: clean_plan.Known = clean_plan.Known(), day=None) -> Cleaned:
     sha = hashlib.sha256(data).hexdigest()
-    table = read(data, filename, answers)
+    table = read(data, filename, answers, day)
     return with_plan(data, sha, table, clean_plan.plan(table, answers, known=known))
 
 
