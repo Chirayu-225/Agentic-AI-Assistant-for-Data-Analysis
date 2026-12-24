@@ -93,6 +93,26 @@ def _pred(line, ci, name, action, value=None, reason=""):
     return {"line": line, "col_index": ci, "column": name, "action": action, "value": value, "reason": reason}
 
 
+COLUMN_QUESTIONS = {"date_order", "decimal_sign", "currencies", "percent_or_number"}      # the whole column waits for one answer
+
+
+def said_predictions(findings, header) -> list:
+    """What the cleaner said and left alone, as predictions: a question about a column is "ask", a doubtful cell or row is "flag".
+    `findings` carry the SOURCE line of each row, because the table was indexed by lines."""
+    where, preds = {}, []
+    for i, name in enumerate(header):
+        where.setdefault(norm_col(name), i)
+    for f in findings:
+        if not f.waits:
+            continue
+        ci = where.get(norm_col(f.column)) if f.rule not in ("same_key", "exact_copies", "total_label") else None
+        if f.rule in COLUMN_QUESTIONS and ci is not None:
+            preds.append(_pred(None, ci + 1, header[ci], "ask", reason=f.words))
+        else:
+            preds += [_pred(line, None if ci is None else ci + 1, None if ci is None else header[ci], "flag", reason=f.words) for line in f.rows]
+    return preds
+
+
 def failure(case_id: str, error: str, capabilities) -> dict:
     return {"case_id": case_id, "status": "error", "error": str(error)[:300], "capabilities": sorted(capabilities),
             "structure": {}, "predictions": []}

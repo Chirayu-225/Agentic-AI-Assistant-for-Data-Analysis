@@ -289,6 +289,13 @@ A test makes every allowed calculation on twelve made-up tables and shows that n
 **What the attack found.** The first version compared the files with each other and refused small differences. In the first round the agent found many ways around it, for example with three files, or with a column that had another name. Remembering what was asked is simpler. Two more rounds found gaps in the new rule, mostly files that the state "about people" did not reach, and these are fixed too. The last fixes were tested, but not attacked again.
 **Limits.** Newer data about people cannot be calculated by an outside program once an earlier file was. Two files that were uploaded separately, or two versions of a file outside of a regular table, are not recognised as belonging together, unless they have the same content. When a regular table and all its files are deleted, nothing about them is remembered.
 
+## Cleaning that does not change a meaning in silence
+
+**What it does.** Reading and cleaning a file no longer turn a value into another one without saying so. Codes keep their zeros, a comma is not dropped from a number, and dates with two readings are not guessed.
+**How it works.** Numbers are read by a small strict reader that knows every reading of a text. If there are two, the column stays text and the log says why. Every rule gives one of four results: found, found nothing, did not apply, or failed.
+**How it was tested.** `test_silent_changes.py` holds the 30 proven cases of the design. On the cleaning benchmark, the correct cells that cleaning made wrong went from 8,722 to 0, and the precision of all changes from 33% to 100%.
+**Limits.** More columns stay text. A row called *Total* that is not a sum stays in the data and has to be looked at.
+
 ## Clean-up of old data
 
 **What it does.** A command lists data left from before accounts and removes it only when asked.

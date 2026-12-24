@@ -28,7 +28,9 @@ df["order_date"] = [f"2025-04-{1 + i % 28:02d}" for i in range(n)]
 df["ship_date"] = [f"2025-04-{2 + i % 28:02d}" if i % 28 < 27 else f"2025-04-{1 + i % 28:02d}" for i in range(n)]
 dirty = df.copy().astype(object)
 dirty.loc[[4, 8], "country"] = ["  usa", "CANADA"]
-dirty.loc[10, "amount"] = -999
+dirty.loc[10, "amount"] = "--"
+dirty["weight"] = [f"{2 + i % 7}.5 kg" for i in range(n)]
+dirty.loc[[17, 18], "weight"] = ["2500 g", "4500 g"]                               # one unit written in another: an exact factor
 dirty.loc[[15, 16], "discount_pct"] = [0.05, 0.1]
 dirty.loc[20, "state"] = ""
 dirty = pd.concat([dirty, dirty.iloc[[3, 7]]], ignore_index=True)                  # two accidental copies (same order id)
@@ -39,8 +41,9 @@ cache_layer.clear_all(); session_cache.clear()
 
 L, summ = svc.build_audit(content, "orders.csv", S, U, "clean")
 page = L.page(limit=500)["entries"]
-check("scope clean: the two copies are listed as removed, with the row they copy",
-      sorted(e["row"] for e in page if e["action"] == "removed") == [n + 2, n + 3] and all(e["rule"] in ("Repeated record (same ID) removed", "Exact duplicate removed") and "row" in e["after"] for e in page if e["action"] == "removed"), str([e for e in page if e["action"] == "removed"]))
+# Accepted design, answer 14: no copy is removed alone, not even one with the same ID. It is listed for the user, who can remove it (below).
+check("scope clean: the two copies are not removed, and are listed with the row they copy", not [e for e in page if e["action"] == "removed"]
+      and sorted(g["rows"] for g in summ["duplicates"]["sample"]) == [[5, n + 2], [9, n + 3]], str(summ["duplicates"]))
 check("scope clean: nothing unexplained", summ["unexplained"]["checked"] and summ["unexplained"]["count"] == 0, str(summ["unexplained"]))
 check("scope clean: the whitespace/case rows are listed", {e["row"] for e in page if e["column"] == "country"} >= {6, 10})
 check("the summary lists the rule, column and count for each kind of change", all({"rule", "column", "count", "stage", "action"} <= set(r) for r in summ["byRule"]) and sum(r["count"] for r in summ["byRule"]) == len(page))
@@ -51,11 +54,25 @@ check("a second call for the same file is served from the store", L2 is L)
 La, sa = svc.build_audit(content, "orders.csv", S, U, "agent")
 pa = La.page(limit=500)["entries"]
 check("scope agent: the fill and the repairs add their own stages", set(sa["stages"]) >= {"Rule cleaning", "Fill from evidence", "Value repairs"}, str(sa["stages"]))
-check("scope agent: the discount fractions are listed with their rows", {(e["row"], e["before"], e["after"]) for e in pa if e["column"] == "discount_pct" and e["stage"] == "Value repairs"} == {(17, "0.05", "5.0"), (18, "0.1", "10.0")}, str([e for e in pa if e["column"] == "discount_pct"]))
+# Accepted design, section 6: a percent scale is a question, so the fractions stay. That the ledger lists such a repair is tested in test_audit_ledger.
+check("scope agent: the discount fractions are not changed without asking", not [e for e in pa if e["column"] == "discount_pct"], str([e for e in pa if e["column"] == "discount_pct"]))
+check("scope agent: the two weights in another unit are part of a listed conversion", any(c["column"] == "weight" and c["stage"] == "Value repairs" for c in sa["conversions"]), str(sa["conversions"]))
 check("scope agent: the amount placeholder is blanked then computed exactly, both listed",
       any(e["column"] == "amount" and e["row"] == 12 and e["stage"] == "Rule cleaning" for e in pa) and any(e["column"] == "amount" and e["row"] == 12 and e["stage"] == "Exact arithmetic" for e in pa), str([e for e in pa if e["row"] == 12]))
 check("scope agent: nothing unexplained", sa["unexplained"]["count"] == 0, str(sa["unexplained"]))
-check("scope agent: the evidence for a repair is attached to its rule", any(r["evidence"] for r in sa["byRule"] if r["stage"] == "Value repairs"))
+# With the approval switched off for this test, the trail still lists each repaired cell with its evidence, as it will for an approved fix.
+import functools
+from data_cleaning import value_validators
+_real = value_validators.validate_values
+value_validators.validate_values = functools.partial(_real, needs_approval=frozenset())
+try:
+    Lr, sr = svc.build_audit(content, "orders.csv", "sess1r", U, "agent")
+finally:
+    value_validators.validate_values = _real
+pr = Lr.page(limit=500)["entries"]
+check("a repair of the discount fractions is listed with its rows", {(e["row"], e["before"], e["after"]) for e in pr if e["column"] == "discount_pct" and e["stage"] == "Value repairs"} == {(17, "0.05", "5.0"), (18, "0.1", "10.0")}, str([e for e in pr if e["column"] == "discount_pct"]))
+check("the evidence for a repair is attached to its rule", any(r["evidence"] for r in sr["byRule"] if r["stage"] == "Value repairs"))
+check("... and nothing is unexplained there", sr["unexplained"]["count"] == 0, str(sr["unexplained"]))
 
 csv_text = svc.audit_csv(content, "orders.csv", S, U, "agent")
 check("the CSV is the whole change list", csv_text.count("\n") == len(La.entries) + 1)

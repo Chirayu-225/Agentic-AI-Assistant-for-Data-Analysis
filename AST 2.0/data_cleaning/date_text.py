@@ -38,7 +38,7 @@ _NAME_NN = re.compile(rf"^({MONTH_WORD})\.?[-\s/]+(\d{{2}})$", re.I)          # 
 LOOKS_LIKE_MONTH_YEAR = (rf"{MONTH_WORD}\.?(?:\s*[-/,]\s*|\s+)\d{{4}}|\d{{4}}[-/]\d{{1,2}}|\d{{1,2}}[-/]\d{{4}}"
                          rf"|{MONTH_WORD}\.?[-\s/]+\d{{2}}")
 
-FULL, MONTH, TWO_DIGIT, UNREADABLE = "full", "month", "two_digit", "unreadable"
+FULL, MONTH, TWO_DIGIT, CENTURY, UNREADABLE = "full", "month", "two_digit", "century", "unreadable"
 MIN_MONTHS_FOR_PATTERN = 3
 MAX_YEAR_SPREAD = 10
 
@@ -70,11 +70,29 @@ def _clock(parts):
     return (hh, mi, ss) if hh < 24 and mi < 60 and ss < 60 else None
 
 
-def _two_digit_year(yy: str) -> int:
-    return 2000 + int(yy)
+clock_of = _clock
 
 
-def classify(value: str):
+def two_digit_year(yy: int, years=()) -> int | None:
+    """The year that a number of two digits stands for. With the four-digit years of the file known, the one century that comes
+    within ten years of them. Without that, 00 to 29 is this century, and anything higher is not guessed: 47 can be a person's
+    year of birth or a year in the future. No clock is used, so the same file always reads the same."""
+    if years:                                    # a file that has only years such as 26 and 32 is a run around 2026
+        fits = [c + yy for c in (1900, 2000) if min(years) - MAX_YEAR_SPREAD <= c + yy <= max(years) + MAX_YEAR_SPREAD]
+        if len(fits) == 1:
+            return fits[0]
+    return 2000 + yy if yy < 30 else None
+
+
+_LAST_TWO = re.compile(r"[-\s/.'\u2019](\d{2})$")
+
+
+def low_years(numbers) -> frozenset:
+    """The years that the numbers 00 to 29 stand for, as evidence for the higher ones beside them (Jan-28, Jan-32)."""
+    return frozenset(2000 + n for n in numbers if n < 30)
+
+
+def classify(value: str, years=()):
     """-> (kind, Timestamp or None, month number or None, two-digit number or None)."""
     t = " ".join(str(value).split())
     if (m := _ISO.match(t)):
@@ -91,14 +109,19 @@ def classify(value: str):
         ts = _stamp(m.group(2), _MONTHS[m.group(1)[:3].lower()])
         return (MONTH, ts, None, None) if ts is not None else (UNREADABLE, None, None, None)
     if (m := _NAME_APOSTROPHE.match(t)):
-        ts = _stamp(_two_digit_year(m.group(2)), _MONTHS[m.group(1)[:3].lower()])
+        year = two_digit_year(int(m.group(2)), years)
+        if year is None:
+            return CENTURY, None, None, None
+        ts = _stamp(year, _MONTHS[m.group(1)[:3].lower()])
         return (MONTH, ts, None, None) if ts is not None else (UNREADABLE, None, None, None)
     if (m := _NAME_DAY_YEAR.match(t)):
         clock = _clock(m.groups()[3:])
         ts = _stamp(m.group(3), _MONTHS[m.group(1)[:3].lower()], m.group(2), *clock) if clock else None
         return (FULL, ts, None, None) if ts is not None else (UNREADABLE, None, None, None)
     if (m := _DAY_NAME_YEAR.match(t)):
-        year = _two_digit_year(m.group(3)) if len(m.group(3)) == 2 else int(m.group(3))
+        year = two_digit_year(int(m.group(3)), years) if len(m.group(3)) == 2 else int(m.group(3))
+        if year is None:
+            return CENTURY, None, None, None
         clock = _clock(m.groups()[3:])
         ts = _stamp(year, _MONTHS[m.group(2)[:3].lower()], m.group(1), *clock) if clock else None
         return (FULL, ts, None, None) if ts is not None else (UNREADABLE, None, None, None)
@@ -115,7 +138,7 @@ def _other_way(value: str):
     try:
         ts = pd.Timestamp(value)
         if ts.tzinfo is not None:
-            ts = ts.tz_convert("UTC").tz_localize(None)
+            ts = ts.tz_localize(None)           # the local day as written: in UTC a sale near midnight would move to another day
         return ts.as_unit("ns") if 1678 < ts.year < 2262 else None
     except (ValueError, TypeError, OverflowError, OutOfBounds):
         return None
@@ -137,7 +160,7 @@ def _month_year_pattern(kinds: dict) -> str:
     return ""
 
 
-def read_dates(text: pd.Series) -> Reading:
+def read_dates(text: pd.Series, years=()) -> Reading:
     """Reads every value of `text` (already stripped strings; blanks are ignored) with the rules above. Never raises: a value
     it cannot read is NaT and counted as unreadable."""
     index = text.index
@@ -147,18 +170,22 @@ def read_dates(text: pd.Series) -> Reading:
     if not len(text):
         return Reading(values, ambiguous, unreadable, "")
     uniq = pd.unique(text.astype(str))
-    kinds = {v: classify(v) for v in uniq}
+    years = years or low_years(int(m.group(1)) for v in uniq if (m := _LAST_TWO.search(v)))
+    kinds = {v: classify(v, years) for v in uniq}
     reason = _month_year_pattern(kinds)
-    found, amb_examples = {}, []
+    found, amb_examples, old_examples = {}, [], []
     for v, (kind, ts, month, nn) in kinds.items():
         if kind in (FULL, MONTH):
             found[v] = ts
         elif kind == TWO_DIGIT:
-            ts = _stamp(_two_digit_year(f"{nn:02d}"), month) if reason else None
+            year = two_digit_year(nn, years) if reason else None
+            ts = _stamp(year, month) if year else None
             if ts is not None:
                 found[v] = ts
             else:
                 amb_examples.append(v)
+        elif kind == CENTURY:
+            old_examples.append(v)
         else:
             ts = _other_way(v)
             if ts is not None:
@@ -167,15 +194,19 @@ def read_dates(text: pd.Series) -> Reading:
     hit = as_text.isin(found.keys())
     if hit.any():
         values.loc[hit] = pd.Series(as_text[hit].map(found), index=as_text[hit].index).astype("datetime64[ns]")
-    ambiguous.loc[as_text.isin(amb_examples)] = True
+    ambiguous.loc[as_text.isin(amb_examples + old_examples)] = True
     unreadable.loc[~hit & ~ambiguous] = True
 
     notes = []
     if reason and any(k == TWO_DIGIT for k, _, _, _ in kinds.values()):
         eg = next(v for v, k in kinds.items() if k[0] == TWO_DIGIT)
         notes.append(f"values like '{eg}' were read as month and year because {reason}")
-    if ambiguous.any():
+    if old_examples:
+        eg = ", ".join(repr(v) for v in old_examples[:3])
+        notes.append(f"{int(as_text.isin(old_examples).sum()):,} value(s) such as {eg} have a year of two digits that fits two centuries, "
+                     f"so they were not guessed")
+    if amb_examples:
         eg = ", ".join(repr(v) for v in amb_examples[:3])
-        notes.append(f"{int(ambiguous.sum()):,} value(s) such as {eg} could be a month and year or a day of the month, "
+        notes.append(f"{int(as_text.isin(amb_examples).sum()):,} value(s) such as {eg} could be a month and year or a day of the month, "
                      f"and nothing else in the column says which, so they were not guessed")
     return Reading(values, ambiguous, unreadable, "; ".join(notes))

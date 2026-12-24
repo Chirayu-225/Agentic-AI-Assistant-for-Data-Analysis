@@ -180,7 +180,8 @@ def main():
           and asha.get("/history?kind=documents", headers=H).json()["total"] == 0)
 
     print("\n== the same file, uploaded by both ==")
-    his, hers = upload(ben, ORDERS, "orders.csv"), upload(asha, ORDERS, "orders.csv")
+    both = ORDERS + b"22,2,220,\n"                     # a file that neither has cleaned: a cleaned one is read from its version
+    his, hers = upload(ben, both, "orders.csv"), upload(asha, both, "orders.csv")
     paths = [os.path.join(local_store.upload_dir(u.user_id), his[8:] + ".bin") for u in (asha, ben)]
     check("the same address, two copies", his == hers and paths[0] != paths[1] and all(map(os.path.isfile, paths)), paths)
     for c in (cache_layer, session_cache):

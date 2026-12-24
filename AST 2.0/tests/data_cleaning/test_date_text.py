@@ -58,7 +58,6 @@ def main():
             ("with 'Jul 2025' beside it", ["May-25", "Jul 2025", "Jun 2025"], ["2025-05-01", "2025-07-01", "2025-06-01"], "written as month and year"),
             ("with '2025-07' beside it", ["May-25", "2025-07", "2025-08"], ["2025-05-01", "2025-07-01", "2025-08-01"], "written as month and year"),
             ("a run of months with the same number", ["Jan-25", "Feb-25", "Mar-25", "Apr-25"], ["2025-01-01", "2025-02-01", "2025-03-01", "2025-04-01"], "share the same"),
-            ("a number above 31 can only be a year", ["May-45", "Jun-45"], ["2045-05-01", "2045-06-01"], "above 31"),
             ("months over two years", ["Nov-25", "Dec-25", "Jan-26", "Feb-26", "Mar-26"], ["2025-11-01", "2025-12-01", "2026-01-01", "2026-02-01", "2026-03-01"], "share the same")]:
         r = read_dates(pd.Series(col))
         check(f"read as month and year: {label}", days(r.values) == want and not r.ambiguous.any(), (days(r.values), r.note))
@@ -70,6 +69,14 @@ def main():
         check(f"NOT guessed: {label}", pd.isna(first) and bool(r.ambiguous.iloc[0]), (days(r.values), r.note))
         check(f"... reported in plain words: {label}", "could be a month and year or a day of the month" in r.note and "not guessed" in r.note and col[0] in r.note, r.note)
         check(f"... never counted as unreadable: {label}", not r.unreadable.iloc[0])
+    # A number above 31 is a year, but of which century? The accepted design (section 11) reads it only when the file shows it.
+    r = read_dates(pd.Series(["May-45", "Jun-45"]), {2041})
+    check("read as month and year: a number above 31 can only be a year", days(r.values) == ["2045-05-01", "2045-06-01"] and not r.ambiguous.any(), (days(r.values), r.note))
+    check("... and the report says why: a number above 31 can only be a year", "above 31" in r.note and "month and year" in r.note, r.note)
+    r = read_dates(pd.Series(["May-45", "Jun-45"]), {1951, 1938})
+    check("... in a file from the last century it is 1945", days(r.values) == ["1945-05-01", "1945-06-01"], days(r.values))
+    r = read_dates(pd.Series(["May-45", "Jun-45"]))
+    check("... and with nothing to show the century it is not guessed", r.values.isna().all() and r.ambiguous.all() and not r.unreadable.any(), r.note)
     check("the dates beside an ambiguous value are still read", days(read_dates(pd.Series(["May-25", "2025-07-15"])).values)[1] == "2025-07-15")
 
     print("\n== mixed formats in one column ==")

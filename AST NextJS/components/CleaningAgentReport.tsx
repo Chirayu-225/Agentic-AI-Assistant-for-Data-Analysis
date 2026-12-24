@@ -254,6 +254,21 @@ function AgentSummaryView({ summary, children }: { summary: AgentSummary; childr
       <p className="font-mono text-base text-text mb-3" data-testid="agent-summary-line">
         {summaryLine(summary)}
       </p>
+      {(summary.failedChecks ?? []).length > 0 && (
+        <p className="font-mono text-sm text-danger mb-3" data-testid="agent-failed-checks">
+          {plural(summary.failedChecks!.length, "check", "checks")} could not run: {summary.failedChecks!.join(", ")}
+        </p>
+      )}
+      {(summary.reported ?? []).length > 0 && (
+        <div className="border border-action/40 rounded-lg bg-action/5 p-3 mb-3" data-testid="agent-reported">
+          <p className="font-mono text-[13px] text-muted tracking-widest mb-1">FOUND, NOT CHANGED</p>
+          {summary.reported!.map((r, i) => (
+            <p key={`${r.column}-${i}`} className="text-text text-sm">
+              {r.text}
+            </p>
+          ))}
+        </div>
+      )}
       {summary.columns.length > 0 && (
         <table className="w-full font-mono text-sm mb-3 border-collapse">
           <thead>

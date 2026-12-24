@@ -79,9 +79,17 @@ def main():
     # 4. a row with one extra trailing field is kept only when its shape fits
     new, notes, info = sb.repair(table(extra=(10, 20)))
     df = pd.read_csv(io.BytesIO(new)) if new else None
-    check("extra trailing field: the two rows are kept (extra value dropped)", df is not None and len(df) == 60 and info["restored"] == 2,
+    check("extra trailing field: the two rows are kept", df is not None and len(df) == 60 and info["restored"] == 2,
           f"{None if df is None else len(df)} {info}")
+    # Accepted design, proof 15: no value of the file is dropped. It used to be; now it has a column of its own.
+    check("extra trailing field: the extra values are kept beside them", df is not None and list(df["extra_value"].dropna()) == ["extra", "extra"], str(None if df is None else df.columns.tolist()))
     check("extra trailing field: reported", any("extra trailing value" in n for n in notes), str(notes))
+    split = table().decode().splitlines()
+    split[11] = "11,Name4,1,200"                   # 1,200 without quotes, or 1 and 200? Only the user can tell
+    new, notes, info = sb.repair(("\n".join(split) + "\n").encode())
+    df = pd.read_csv(io.BytesIO(new)) if new else None
+    check("a comma that may belong to a number: the row is set aside as a whole, never read as 1", df is not None and len(df) == 59 and 1.0 not in set(df["amount"]), str(info))
+    check("... and it waits for the user", any("Left out 1 row" in n and "⚠" in n for n in notes) and any(f.waits for f in info["findings"]), str(notes))
     shifted = table().decode().splitlines()
     shifted[11] = "11,Smith, John,31.5"            # an unquoted comma inside a text value: the row is SHIFTED, not just long
     new, notes, info = sb.repair(("\n".join(shifted) + "\n").encode())
@@ -93,6 +101,8 @@ def main():
     # 5. guards: size, switch, crash, unsure reader
     os.environ["STAGE0_BRIDGE_MAX_BYTES"] = "10"
     check("larger than the limit: left alone", sb.repair(junk)[0] is None and "larger" in sb.repair(junk)[2]["reason"])
+    check("... and the user is told that it was not checked (proof 30)", any("not looked for" in n for n in sb.repair(junk)[1])
+          and [f.result for f in sb.repair(junk)[2]["findings"]] == ["skipped"], str(sb.repair(junk)[1:]))
     del os.environ["STAGE0_BRIDGE_MAX_BYTES"]
     os.environ["AST_STAGE0_BRIDGE"] = "0"
     check("switched off: left alone", sb.repair(junk)[0] is None and sb.repair(junk)[2]["reason"] == "switched off")

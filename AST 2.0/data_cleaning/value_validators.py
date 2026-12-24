@@ -12,7 +12,11 @@ No model is involved. Every rule
     table itself pins down (a unit in the cell, a swapped pair, a value that is exactly 100x its column);
   * reports every change: column, rule, count, evidence and before/after examples, so nothing is silent.
 
-validate_values(df) -> (repaired copy, report). The input is never modified. Running it again changes nothing.
+A pattern is not a proof that a value is wrong: a refund is negative, a booking lies in the future, two people can have nearly
+the same name. So the rules in NEEDS_APPROVAL only report what they find (report["reported"]) and change nothing.
+
+validate_values(df) -> (repaired copy, report). The input is never modified. Running it again changes nothing. A rule that
+crashes is named in report["failed"]; it never looks like "nothing found".
 This is NOT the cleaner: cleaning.py (legacy and safe) is untouched. It runs in the data-quality agent's deterministic
 phase, after the fill step, so its blanks are never filled back in.
 """
@@ -26,7 +30,10 @@ import re
 import numpy as np
 import pandas as pd
 
+from data_cleaning import findings
+
 MAX_SHARE = 0.25            # a rule that would change more than this share of a column abstains
+NEEDS_APPROVAL = frozenset({"future_date", "percent_scale", "magnitude_outlier", "impossible_negative", "end_before_start", "swapped_values", "near_duplicate_rows"})
 MIN_VALUES = 20             # columns with fewer filled cells are too small for evidence
 EXAMPLES = 3
 
@@ -64,6 +71,9 @@ _FAMILIES = {
 }
 
 
+_NOT_A_UNIT = frozenset({"M", "MM", "G", "MG"})
+
+
 def _fix_units(df, out, report):
     for col in df.columns:
         s = out[col]
@@ -74,6 +84,8 @@ def _fix_units(df, out, report):
             continue
         m = vals.map(lambda t: _UNIT_CELL.match(t))
         if m.isna().any():                                  # every filled cell must be "number unit"
+            continue
+        if m.map(lambda x: x.group(2) in _NOT_A_UNIT).any():     # 20 M and 3 MM are millions, not metres and millimetres
             continue
         units = m.map(lambda x: x.group(2).lower())
         fam = [f for f, table in _FAMILIES.items() if set(units) <= set(table)]
@@ -416,27 +428,48 @@ def _fix_near_duplicate_rows(df, out, report):
 
 
 # ── the whole thing ─────────────────────────────────────────────────────────────────────────────────────────────
-def validate_values(df: pd.DataFrame, today=None):
-    """-> (repaired copy, report). report = {"entries": [...], "changed": cells changed, "rowsDropped": n}."""
+_REPORTED = {
+    "future_date": "{n} date(s) in '{c}' are after today",
+    "percent_scale": "{n} value(s) in '{c}' are about 100 times larger or smaller than the others, like percentages written in two ways",
+    "magnitude_outlier": "{n} value(s) in '{c}' are exactly 100 or 1000 times a usual value. They may be real",
+    "impossible_negative": "{n} value(s) in '{c}' are negative, all others are not. They may be refunds or corrections",
+    "end_before_start": "{n} row(s) have a date in '{c}' that is before the start date",
+    "swapped_values": "{n} row(s) may have the values of {c} the wrong way round",
+    "near_duplicate_rows": "{n} row(s) differ from another row only in a similar spelling of {c}. They may be different people or things",
+}
+_RULES = (("future_dates", "future_date", _fix_future_dates),      # first, so an impossible future date is not also read as "the other date is earlier"
+          ("units", "unit_in_text", _fix_units), ("mixed_dates", "mixed_date_formats", _fix_mixed_dates),
+          ("percent_scale", "percent_scale", _fix_percent_scale), ("magnitude", "magnitude_outlier", _fix_magnitude),
+          ("negative", "impossible_negative", _fix_impossible), ("end_before_start", "end_before_start", _fix_end_before_start),
+          ("swapped", "swapped_values", _fix_swapped), ("near_copies", "near_duplicate_rows", _fix_near_duplicate_rows))
+
+
+def validate_values(df: pd.DataFrame, today=None, needs_approval=NEEDS_APPROVAL):
+    """-> (repaired copy, report). report = {"entries": [...], "changed": cells changed, "rowsDropped": n, "reported": [...],
+    "failed": [names of rules that crashed], "findings": one or more for every rule}. A rule in `needs_approval` leaves the
+    table as it is and goes into "reported"."""
     today = today or _dt.date.today()
-    out = df.copy()
-    entries: list = []
-    try:                                  # first, so an impossible future date is not also read as "the other date is earlier"
-        _fix_future_dates(df, out, entries, today)
-    except Exception:  # noqa: BLE001
-        pass
-    for rule in (_fix_units, _fix_mixed_dates, _fix_percent_scale, _fix_magnitude, _fix_impossible, _fix_end_before_start, _fix_swapped):
-        try:
-            rule(df, out, entries)
-        except Exception:  # noqa: BLE001  one rule failing must never break the rest, or the table
-            continue
-    rows_dropped = 0
-    try:
-        drop = _fix_near_duplicate_rows(df, out, entries)
-        if drop:
-            out = out.drop(index=drop)
-            rows_dropped = len(drop)
-    except Exception:  # noqa: BLE001
-        pass
+    state = {"out": df.copy(), "dropped": 0}
+    entries, reported, results = [], [], []
+
+    for check, rule, fix in _RULES:
+        def look():
+            trial, new = state["out"].copy(), []
+            drop = fix(df, trial, new, today) if fix is _fix_future_dates else fix(df, trial, new)
+            if rule in needs_approval:
+                for e in new:
+                    e = {**e, "action": "reported", "evidence": _REPORTED[rule].format(n=f"{e['count']:,}", c=e["column"]) + ". Nothing was changed.",
+                         "examples": [{"row": x["row"], "before": x["before"]} for x in e["examples"]]}
+                    reported.append(e)
+                    yield findings.Finding(check, findings.FOUND, e["column"], e["count"], e["evidence"], True)
+                return
+            state["out"] = trial.drop(index=drop) if drop else trial
+            state["dropped"] += len(drop or ())
+            entries.extend(new)
+            for e in new:
+                yield findings.Finding(check, findings.FOUND, e["column"], e["count"], e["evidence"])
+        results += findings.run(check, look)
+
     changed = sum(e["count"] for e in entries if e["action"] != "dropped")
-    return out, {"entries": entries, "changed": int(changed), "rowsDropped": int(rows_dropped)}
+    return state["out"], {"entries": entries, "changed": int(changed), "rowsDropped": int(state["dropped"]), "reported": reported,
+                          "failed": [f.rule for f in results if f.result == findings.FAILED], "findings": findings.Findings(results)}

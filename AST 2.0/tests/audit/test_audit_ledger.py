@@ -26,20 +26,20 @@ raw["Ordered"] = [f"2025-03-{1 + i % 27:02d}" for i in range(n)]
 raw["Shipped"] = [f"2025-03-{2 + i % 27:02d}" if i % 27 < 26 else f"2025-03-{1 + i % 27:02d}" for i in range(n)]
 raw = raw.astype(object)
 raw.loc[[3, 9], "Country"] = ["  USA ", "GERMANY"]                         # whitespace / case variants
-raw.loc[[5], "Amount"] = -999                                              # sentinel
+raw.loc[[5], "Amount"] = "N/A"                                             # placeholder (a number such as -999 is no longer blanked alone)
 raw.loc[[11, 12], "Discount Pct"] = [0.05, 0.1]                            # fractions among whole percents
 raw.loc[[20], "Qty"] = -4                                                  # impossible negative
 raw = pd.concat([raw, raw.iloc[[30]]], ignore_index=True)                  # an exact copy of row index 30 (file row 32)
 raw.loc[len(raw) - 1, "Order ID"] = "ORD-0030"
 
-clean, log = cleaning.rule_based_clean(raw)
+clean, log = cleaning.rule_based_clean(raw, drop_exact_duplicates=True)      # as when the user asked for it: no rule removes a row alone
 check("the cleaner records where each row came from", len(clean.attrs.get("source_rows", [])) == len(clean))
 
 L = al.Ledger.for_clean(raw, clean)
 L.start(clean)
 f, fr = fill_missing(clean)
 L.advance("Fill from evidence", f, rules={e["column"]: "Filled from other rows" for e in fr["filled"]})
-v, vr = validate_values(f)
+v, vr = validate_values(f, needs_approval=frozenset())        # every repair runs: this tests that the ledger sees them
 L.advance("Value repairs", v, rules={e["column"]: e["rule"] for e in vr["entries"]})
 d, de = fill_derived(v)
 L.advance("Exact arithmetic", d, default_rule="Computed from other columns")
@@ -52,7 +52,7 @@ check("the duplicate row is listed, at its file row, as a copy of the first",
       any(e["action"] == "removed" and e["row"] == n + 2 and "row 32" in e["after"].lower() for e in page), str([e for e in page if e["action"] == "removed"]))
 check("whitespace/case standardisation lists the exact rows", {e["row"] for e in page if e["column"] == "country" and e["rule"].startswith(("Spacing", "Spelling"))} >= {5, 11})
 sent = find(column="amount", row=7)
-check("the -999 placeholder shows its row, before and after", len(sent) >= 1 and sent[0]["before"] in ("-999", "-999.0") and sent[0]["action"] in ("blanked", "filled"), str(sent))
+check("the N/A placeholder shows its row, before and after", len(sent) >= 1 and sent[0]["before"] == "N/A" and sent[0]["action"] in ("blanked", "filled"), str(sent))
 check("the discount fractions are listed with before and after",
       {(e["row"], e["before"], e["after"]) for e in page if e["column"] == "discount_pct" and e["rule"] == "percent_scale"} == {(13, "0.05", "5.0"), (14, "0.1", "10.0")},
       str([e for e in page if e["column"] == "discount_pct"]))
@@ -90,6 +90,13 @@ hp.columns = ["Unnamed: 0", "Unnamed: 1"]
 c2, _ = cleaning.rule_based_clean(hp)
 L2 = al.Ledger.for_clean(hp, c2); L2.start(c2)
 check("a promoted header row does not break the audit", L2.summary(c2)["unexplained"]["count"] == 0, str(L2.summary(c2)["unexplained"]))
+
+# two columns whose names differ only in case (they used to stop the cleaning)
+twins = pd.DataFrame([[1, 10], [2, 20], [3, 30]] * 10, columns=["Amount", "amount"])
+ctw, _ = cleaning.rule_based_clean(twins)
+LT = al.Ledger.for_clean(twins, ctw); LT.start(ctw)
+check("two names that differ in case: both are kept, and nothing is unexplained", list(ctw.columns) == ["amount", "amount_2"] and LT.summary(ctw)["unexplained"]["count"] == 0
+      and not LT.columns_added, str((list(ctw.columns), LT.summary(ctw)["unexplained"], LT.columns_added)))
 
 # a clean table has an empty trail
 tidy = pd.DataFrame({"id": [f"A{i}" for i in range(30)], "v": range(30)})

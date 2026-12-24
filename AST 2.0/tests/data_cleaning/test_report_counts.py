@@ -53,6 +53,8 @@ def messy_orders() -> bytes:
     df.loc[range(3, n, 10), "amount"] = None                            # 20 blanks quantity x unit_price proves
     df.loc[range(0, 60, 2), "discount_pct"] = rng.choice([5, 10, 15], 30)
     df.loc[[7, 33, 71, 102, 150, 188], "order_date"] = "2099-05-01"     # 6 future dates
+    df["weight"] = [f"{2 + i % 7}.5 kg" for i in range(n)]
+    df.loc[range(0, 24, 4), "weight"] = "2500 g"                        # 6 weights in another unit
     buf = io.BytesIO()
     df.to_csv(buf, index=False)
     return buf.getvalue()
@@ -110,13 +112,17 @@ def main():
     for col, n in missing.items():
         check(f"both reports agree on '{col}': {n} blank after cleaning - {filled.get(col, 0)} filled = {after.get(col)} left",
               n - filled.get(col, 0) == after.get(col), f"{n} - {filled.get(col, 0)} != {after.get(col)}")
-    check("agent: the counts line adds up", s.get("filled") == agent["fill"]["totalFilled"] and s.get("repaired") == 36,
+    check("agent: the counts line adds up", s.get("filled") == agent["fill"]["totalFilled"] and s.get("repaired") == 6,
           str({k: s.get(k) for k in ("filled", "repaired")}))
     rows = {r["column"]: r for r in s.get("columns", [])}
-    check("agent: order_date row says 6 future dates blanked",
-          rows.get("order_date", {}).get("rows") == 6 and "future dates blanked" in rows["order_date"]["change"], str(rows.get("order_date")))
-    check("agent: discount_pct row says whole numbers rescaled to %",
-          rows.get("discount_pct", {}).get("rows") == 30 and "rescaled to %" in rows["discount_pct"]["change"], str(rows.get("discount_pct")))
+    check("agent: weight row says 6 values read in one unit",
+          rows.get("weight", {}).get("rows") == 6 and "in one unit" in rows["weight"]["change"], str(rows.get("weight")))
+    # Accepted design, section 6: these two are questions now. The counts have to be as right as before, in "reported".
+    said = {r["column"]: r for r in s.get("reported", [])}
+    check("agent: order_date is reported with 6 future dates, and is not in the table of changes",
+          said.get("order_date", {}).get("rows") == 6 and "after today" in said["order_date"]["text"] and "order_date" not in rows, str(said.get("order_date")))
+    check("agent: discount_pct is reported with 30 values of another scale, and is not in the table of changes",
+          said.get("discount_pct", {}).get("rows") == 30 and "100 times" in said["discount_pct"]["text"] and "discount_pct" not in rows, str(said.get("discount_pct")))
     check("agent: the flag column is listed with a meaning",
           [f["column"] for f in s.get("flags", [])] == ["amount_was_blank"] and all(f["meaning"] for f in s["flags"]),
           str(s.get("flags")))

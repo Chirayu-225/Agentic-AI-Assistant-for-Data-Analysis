@@ -281,6 +281,8 @@ export interface AgentSummary {
   saved: boolean; // the result is a new version of the dataset
   missingLeft: number;
   columns: { column: string; change: string; rows: number }[];
+  reported?: { column: string; text: string; rows: number }[]; // found and left alone: the user has to decide
+  failedChecks?: string[]; // checks that crashed: not the same as "nothing found"
   flags: { column: string; meaning: string }[];
   details: { column: string; text: string }[];
 }

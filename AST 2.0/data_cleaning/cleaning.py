@@ -6,25 +6,21 @@ data quality issues without any LLM involvement.
 """
 
 import re
-import warnings
+import unicodedata
+from collections import Counter
 
 import pandas as pd
 import numpy as np
 
-from data_cleaning.date_text import LOOKS_LIKE_MONTH_YEAR, read_dates
+from data_cleaning import findings, number_text, total_rows
+from data_cleaning.date_text import LOOKS_LIKE_MONTH_YEAR, clock_of, low_years, read_dates, two_digit_year
+from data_cleaning.findings import FOUND, Finding
 from data_cleaning.missing_tokens import AMBIGUOUS_TOKENS, ambiguous_is_marker, check_policy, kept_note
 
 
 _SENTINELS = {"nan", "none", "null", "n/a", "na", "--", "-", "", "nat"}
 # What stays "always missing" when the NA policy is "safe" and a column's "na" / "none" are real values.
 _UNAMBIGUOUS_SENTINELS = _SENTINELS - AMBIGUOUS_TOKENS
-
-# Currency symbols and codes, as prefix or suffix ("₹1,200", "Rs. 900",
-# "INR 450", "1200 USD").
-_CURRENCY = re.compile(
-    r"(?i)(?:[\$£€₹¥₩₺₽]|\brs\.?|\binr\b|\busd\b|\beur\b|\bgbp\b|\baud\b|\bcad\b|\bsgd\b|\baed\b)"
-)
-_NUMBER = re.compile(r"^-?\d+(?:\.\d+)?$")
 
 _DATE_LIKE = (
     r"(?i)^\s*(?:\d{4}[-/.]\d{1,2}[-/.]\d{1,2}"          # 2026-03-05, 2026/03/05
@@ -33,99 +29,100 @@ _DATE_LIKE = (
     r"|[A-Za-z]{3,9}\.?\s+\d{1,2},?\s+\d{2,4}"        # Mar 5, 2026
     r"|\d{4}[-/]\d{1,2}|\d{1,2}[-/]\d{4}"              # 2026-03, 03/2026 (a month)
     rf"|{LOOKS_LIKE_MONTH_YEAR})"                          # Mar 2026, Mar-26
-    r"(?:[ T]\d{1,2}:\d{2}(?::\d{2})?)?\s*$"          # optional time
+    r"(?:[ T]+\d{1,2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:\s*[AaPp]\.?[Mm]\.?)?)?\s*$"   # optional time
 )
 
-_TOTAL_LABEL = r"^(grand\s+)?(total|subtotal|sum)s?\s*:?$"
 
-
-def _parse_money(series: pd.Series) -> tuple[pd.Series, bool]:
-    """'₹1,20,000.50' -> 120000.5, 'Rs. 900' -> 900, '(1,200)' -> -1200.
-    Returns (parsed values, NaN where unparseable; whether any value
-    carried a currency marker)."""
-    s = series.astype(str).str.strip()
-    had_currency = bool(s.str.contains(_CURRENCY, na=False).any())
-    negative = s.str.match(r"^\(.*\)$", na=False) | s.str.match(r"^-", na=False)
-    core = (
-        s.str.replace(_CURRENCY, "", regex=True)
-        .str.replace(r"[()\s,]", "", regex=True)
-        .str.lstrip("-")
-    )
-    ok = core.str.match(_NUMBER, na=False)
-    values = pd.to_numeric(core.where(ok), errors="coerce")
-    values = values.where(~negative, -values)
-    return values, had_currency
+def clean_names(columns) -> list[str]:
+    """Lower case with underscores, and no name twice: "Amount" beside "amount" is "amount_2"."""
+    plain = [str(c).strip().lower().replace(" ", "_") for c in columns]
+    taken, out = set(plain), []
+    seen = set()
+    for name in plain:
+        new, k = name, 2
+        while new in seen:
+            new, k = (f"{name}_{k}" if f"{name}_{k}" not in taken else new), k + 1
+        seen.add(new)
+        out.append(new)
+    return out
 
 
 _BLANK_TEXT = {"", "nan", "none", "null", "nat"}
-_NUMERIC_DATE = re.compile(r"^\s*(\d{1,2})[-/.](\d{1,2})[-/.](\d{2}|\d{4})(?:[ T].*)?\s*$")
+_NUMERIC_DATE = re.compile(r"^\s*(\d{1,2})[-/.](\d{1,2})[-/.](\d{4}|\d{2})(?:[ T]+(\d{1,2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?(?:\s*([AaPp])\.?[Mm]\.?)?)?\s*$")
+BOTH_ORDERS = "day and month can be read both ways (both are 12 or less, and no value shows the order)"
+_YEAR = re.compile(r"(?<!\d)(1[6-9]\d\d|2[01]\d\d)(?!\d)")
 
 
-def _parse_dates_ex(series: pd.Series):
+def _parse_dates_ex(series: pd.Series, years: frozenset = frozenset()):
     """Parses a date column with ONE convention for the whole column.
 
-    Numeric dates like 05/03/2026 are ambiguous: 5 March (day-first, the
-    Indian/UK convention) or 3 May (month-first, US). Earlier versions let
-    pandas guess value by value, so one column mixed conventions —
-    "05/03/2026" became 3 May while "25/03/2026" became 25 March — and
-    every monthly figure on day-first data was wrong (found in review).
+    Numeric dates like 05/03/2026 are ambiguous: 5 March (day-first, the Indian/UK convention) or 3 May (month-first, US).
+    The column's convention is decided once, from all its values: any first part > 12 means day-first; any second part > 12
+    means month-first; both at once means the column itself is inconsistent and it is NOT parsed. If nothing decides it, the
+    order is not guessed: those values are ambiguous (except 05/05/2026, which is one day either way). ISO (2026-03-05) and
+    named-month dates are unambiguous and parsed as-is. A time after the date is kept.
 
-    Now the column's convention is decided once, from all its values: any
-    first part > 12 means day-first; any second part > 12 means
-    month-first; both at once means the column itself is inconsistent and
-    it is NOT parsed. If nothing decides it, day-first is assumed (the
-    target users' convention) and the returned note says so. ISO
-    (2026-03-05) and named-month dates are unambiguous and parsed as-is.
+    `years` are the four-digit years of the rest of the file. A year of two digits is read only when one century fits them,
+    or when it is so low that the last century is unlikely (see date_text.two_digit_year).
 
-    Values with no day or no year are read one at a time by data_cleaning.date_text: "Mar 2026" is the first of March, and
-    "May-25" is May 2025 only when the rest of the column is written as month and year — otherwise it is left blank and
-    reported as ambiguous. A value that is not a date never stops the step.
+    Values with no day or no year are read one at a time by data_cleaning.date_text. A value that is not a date never stops
+    the step.
 
-    Returns (parsed dates, note for the cleaning log — '' if nothing to say, ambiguous mask, unreadable mask)."""
+    Returns (parsed dates, note for the cleaning log - '' if nothing to say, ambiguous mask, unreadable mask)."""
     text = series.astype(str).str.strip()
     ambiguous = pd.Series(False, index=series.index)
     unreadable = pd.Series(False, index=series.index)
     parts = text.str.extract(_NUMERIC_DATE)
     numeric = parts[0].notna()
-    note = ""
-    dayfirst = True
-    if numeric.any():
-        first = pd.to_numeric(parts.loc[numeric, 0])
-        second = pd.to_numeric(parts.loc[numeric, 1])
-        day_first_evidence = bool((first > 12).any())
-        month_first_evidence = bool((second > 12).any())
-        if day_first_evidence and month_first_evidence:
-            return pd.Series(pd.NaT, index=series.index), (
-                "mixes day-first and month-first dates (e.g. both 25/03 and 03/25) — "
-                "left as text; fix the source so one convention is used"), ambiguous, unreadable
-        if month_first_evidence:
-            dayfirst = False
-            note = "read as month-first (MM/DD/YYYY): some values have a day part above 12"
-        elif day_first_evidence:
-            note = "read as day-first (DD/MM/YYYY): some values have a day above 12"
-        else:
-            note = ("every date is ambiguous (day and month both ≤ 12) — ASSUMED day-first "
-                    "(DD/MM/YYYY); if the file uses MM/DD/YYYY, these dates are wrong")
-
+    notes = []
+    years = frozenset(years) | {int(y) for t in text[~series.isna()].unique() for y in _YEAR.findall(t)}
     out = pd.Series(pd.NaT, index=series.index, dtype="datetime64[ns]")
     if numeric.any():
         num = parts.loc[numeric]
-        a = pd.to_numeric(num[0]); b = pd.to_numeric(num[1]); y = pd.to_numeric(num[2])
-        y = y.where(y >= 100, y + 2000)
-        day, month = (a, b) if dayfirst else (b, a)
-        out.loc[numeric] = pd.to_datetime(
-            pd.DataFrame({"year": y, "month": month, "day": day}), errors="coerce")
-    unreadable.loc[numeric] = out[numeric].isna()
+        first, second = pd.to_numeric(num[0]), pd.to_numeric(num[1])
+        day_first_evidence = bool((first > 12).any())
+        month_first_evidence = bool((second > 12).any())
+        if day_first_evidence and month_first_evidence:
+            return out, ("mixes day-first and month-first dates (e.g. both 25/03 and 03/25) — "
+                         "left as text; fix the source so one convention is used"), ambiguous, unreadable
+        undecided = pd.Series(False, index=num.index)
+        if month_first_evidence:
+            notes.append("read as month-first (MM/DD/YYYY): some values have a day part above 12")
+        elif day_first_evidence:
+            notes.append("read as day-first (DD/MM/YYYY): some values have a day above 12")
+        else:
+            undecided = first != second
+            if undecided.any():
+                notes.append(f"{int(undecided.sum()):,} value(s) were not guessed: {BOTH_ORDERS}")
+        day, month = (second, first) if month_first_evidence else (first, second)
+        short = num[2].str.len() == 2
+        year = pd.to_numeric(num[2]).astype(float)
+        if short.any():
+            years = years or low_years(int(y) for y in num.loc[short, 2].unique())
+            century = {y: two_digit_year(int(y), years) for y in num.loc[short, 2].unique()}
+            year[short] = num.loc[short, 2].map(century).astype(float)
+            unsure = int((year.isna() & short).sum())
+            if unsure:
+                notes.append(f"{unsure:,} value(s) have a year of two digits that fits two centuries, so they were not guessed")
+        clocks = {k: clock_of(k) for k in set(map(tuple, num[[3, 4, 5, 6]].astype(object).where(num[[3, 4, 5, 6]].notna(), None).values.tolist()))}
+        times = [clocks[tuple(k)] for k in num[[3, 4, 5, 6]].astype(object).where(num[[3, 4, 5, 6]].notna(), None).values.tolist()]
+        bad_clock = pd.Series([c is None for c in times], index=num.index)
+        seconds = pd.Series([0 if c is None else c[0] * 3600 + c[1] * 60 + c[2] for c in times], index=num.index)
+        stamps = pd.to_datetime(pd.DataFrame({"year": year, "month": month, "day": day}), errors="coerce")
+        stamps = (stamps + pd.to_timedelta(seconds, unit="s")).where(~undecided & ~bad_clock)
+        out.loc[numeric] = stamps.astype("datetime64[ns]")
+        ambiguous.loc[numeric] = undecided | year.isna()
+        unreadable.loc[numeric] = out[numeric].isna() & ~ambiguous[numeric]
     blank = series.isna() | text.str.lower().isin(_BLANK_TEXT)
     rest = ~numeric & ~blank
     if rest.any():
-        read = read_dates(text[rest])
+        read = read_dates(text[rest], years)
         out.loc[rest] = read.values
         ambiguous.loc[rest] = read.ambiguous
         unreadable.loc[rest] = read.unreadable
         if read.note:
-            note = "; ".join(x for x in (note, read.note) if x)
-    return out, note, ambiguous, unreadable
+            notes.append(read.note)
+    return out, "; ".join(notes), ambiguous, unreadable
 
 
 def _parse_dates(series: pd.Series) -> tuple[pd.Series, str]:
@@ -134,25 +131,15 @@ def _parse_dates(series: pd.Series) -> tuple[pd.Series, str]:
     return out, note
 
 
-def _currency_labels(series: pd.Series) -> list[str]:
-    """Distinct currencies written in a column, e.g. ['$ (USD)', '₹ (INR)']."""
-    text = series.dropna().astype(str)
-    found = []
-    for pattern, label in _CURRENCY_NAMES:
-        if text.str.contains(pattern, na=False).any():
-            found.append(label)
-    return found
-
-
 def _keep_unparsed(df_c: pd.DataFrame, col: str, original: pd.Series, parsed: pd.Series,
-                   present: pd.Series, what: str, log: list, ambiguous: pd.Series | None = None) -> None:
+                   present: pd.Series, what: str, log: list, ambiguous: pd.Series | None = None) -> str:
     """A non-blank cell that couldn't be converted ('pending', 'TBD') is not
     the same as an empty cell. Keep its original text in a side column and
-    name it in the log, instead of silently turning it into a blank."""
+    name it in the log, instead of silently turning it into a blank. Returns the name of the side column, or ""."""
     lost = present & parsed.isna()
     n = int(lost.sum())
     if not n:
-        return
+        return ""
     unsure = (lost & ambiguous) if ambiguous is not None else lost & False
     n_unsure = int(unsure.sum())
     n = n - n_unsure
@@ -170,19 +157,27 @@ def _keep_unparsed(df_c: pd.DataFrame, col: str, original: pd.Series, parsed: pd
         examples = ", ".join(repr(v) for v in original[unsure].astype(str).unique()[:4])
         log.append(f"⚠ {n_unsure} ambiguous value(s) in '{col}' ({examples}) were not guessed — blank in '{col}', "
                    f"original text kept in '{side}'")
+    return side
+
+
+_JOIN = re.compile(r"(?<=[A-Za-z])[-_](?=[A-Za-z])")
+_LAST_STOP = re.compile(r"(?<=[A-Za-z]{4})\.$")
 
 
 def _category_key(value: str) -> str:
-    """'Mid Market', 'mid-market', ' MID-MARKET ' -> 'midmarket'."""
-    return re.sub(r"[^0-9a-z]", "", str(value).lower())
+    """'Mid Market', 'mid-market', ' MID-MARKET ' -> 'mid market'. Only case, spaces, a hyphen between two letters and a full
+    stop after a whole word are left out. Every other sign is part of the value: A+ and A-, C, C++ and C#, Plan 1.5 and
+    Plan 15 are different things. Text in any other alphabet, or with an accent, is equal only to itself."""
+    text = unicodedata.normalize("NFC", str(value)).strip()
+    if not text.isascii():
+        return text
+    return " ".join(_JOIN.sub(" ", _LAST_STOP.sub("", text)).lower().split())
 
 
 def _merge_category_variants(col: pd.Series):
-    """Merges values of a low-cardinality text column that differ only in
-    case, spacing or punctuation ("North" / "north " / "NORTH"), plus dotted
-    abbreviations that unambiguously match one other value ("N." -> "North"
-    only if no other value starts with "n"). Each group takes its most
-    common spelling. Returns (new column, short description) or None."""
+    """Merges values of a low-cardinality text column that differ only in case, spaces, a hyphen between two letters or a full
+    stop after a word ("North" / "north " / "NORTH."). Each group takes its most common spelling. An abbreviation is never
+    joined with a longer word: "S." may be Support as well as Sales. Returns (new column, short description) or None."""
     present = col.dropna().astype(str)
     present = present[~present.str.lower().isin(_SENTINELS)]
     n_unique = present.nunique()
@@ -201,7 +196,7 @@ def _merge_category_variants(col: pd.Series):
     # rewrite one currency or number as another. Never treat those as
     # spelling variants (found in review: a mixed ₹/$ column had '$1,000'
     # rewritten as '₹1,000').
-    if (keys.str.fullmatch(r"\d+", na=False)).mean() >= 0.5:
+    if (keys.map(lambda k: number_text.read_cell(k) is not None)).mean() >= 0.5:
         return None
 
     counts = present.value_counts()
@@ -210,16 +205,6 @@ def _merge_category_variants(col: pd.Series):
         key = _category_key(value)
         if key:
             groups.setdefault(key, []).append(value)
-
-    # Dotted abbreviations: "N." joins the single full key starting with "n".
-    for key in list(groups):
-        if key not in groups:
-            continue
-        spellings = groups[key]
-        if len(key) <= 3 and all(re.fullmatch(r"\s*[A-Za-z]{1,3}\.\s*", v) for v in spellings):
-            targets = [k for k in groups if k != key and k.startswith(key) and len(k) > len(key)]
-            if len(targets) == 1:
-                groups[targets[0]].extend(groups.pop(key))
 
     mapping, merged_examples = {}, []
     for key, spellings in groups.items():
@@ -235,24 +220,7 @@ def _merge_category_variants(col: pd.Series):
     return new_col, "; ".join(merged_examples[:4]) + (" …" if len(merged_examples) > 4 else "")
 
 
-def _rows_agree(group: pd.DataFrame) -> bool:
-    """True when every column has at most one distinct non-blank value."""
-    for c in group.columns:
-        vals = group[c].dropna()
-        vals = vals[~vals.astype(str).str.lower().isin(_SENTINELS)]
-        if vals.astype(str).nunique() > 1:
-            return False
-    return True
-
-
-
-_CURRENCY_NAMES = [
-    (re.compile(r"₹|\brs\.?|\binr\b", re.I), "₹ (INR)"),
-    (re.compile(r"\$|\busd\b", re.I), "$ (USD)"),
-    (re.compile(r"€|\beur\b", re.I), "€ (EUR)"),
-    (re.compile(r"£|\bgbp\b", re.I), "£ (GBP)"),
-    (re.compile(r"¥", re.I), "¥"),
-]
+_CURRENCY_LABELS = {"INR": "₹ (INR)", "USD": "$ (USD)", "$": "$ (USD)", "EUR": "€ (EUR)", "GBP": "£ (GBP)", "¥": "¥"}
 
 
 def detect_currencies(raw_df: pd.DataFrame) -> dict:
@@ -266,25 +234,30 @@ def detect_currencies(raw_df: pd.DataFrame) -> dict:
     name_tokens = {"inr": "₹ (INR)", "rupee": "₹ (INR)", "rupees": "₹ (INR)", "rs": "₹ (INR)",
                    "usd": "$ (USD)", "dollar": "$ (USD)", "dollars": "$ (USD)",
                    "eur": "€ (EUR)", "euro": "€ (EUR)", "euros": "€ (EUR)", "gbp": "£ (GBP)"}
-    for col in raw_df.columns:
+    names = clean_names(raw_df.columns)
+    for col, name in zip(raw_df.columns, names):
         toks = re.split(r"[^a-z0-9]+", str(col).lower())
         for t in toks:
             if t in name_tokens:
-                found[str(col).strip().lower().replace(" ", "_")] = name_tokens[t]
+                found[name] = name_tokens[t]
                 break
-    for col in raw_df.columns:
-        if str(col).strip().lower().replace(" ", "_") in found:
+    for j, name in enumerate(names):
+        if name in found:
             continue
-        series = raw_df[col]
+        series = raw_df.iloc[:, j]
         if not (pd.api.types.is_object_dtype(series) or pd.api.types.is_string_dtype(series)):
             continue
         text = series.dropna().astype(str).head(2000)
         if text.empty:
             continue
-        for pattern, label in _CURRENCY_NAMES:
-            if text.str.contains(pattern, na=False).mean() >= 0.2:
-                found[str(col).strip().lower().replace(" ", "_")] = label
-                break
+        seen = Counter()
+        for t, n in text.value_counts().items():
+            cell = number_text.read_cell(t)
+            if cell is not None and cell.currency:
+                seen[cell.currency] += int(n)
+        if seen and seen.most_common(1)[0][1] >= 0.2 * len(text):
+            code = seen.most_common(1)[0][0]
+            found[name] = _CURRENCY_LABELS.get(code, code)
     return found
 
 
@@ -296,6 +269,149 @@ def _dup_more_warning(n: int) -> str:
 def _dup_warning(n: int) -> str:
     return (f"⚠ {n} row(s) are exact copies of another row — KEPT, because identical rows are often genuine repeat "
             f"transactions. The audit trail lists which rows, and lets you remove them if they are accidental copies.")
+
+
+def _shows_decimal_comma(df: pd.DataFrame, columns) -> bool:
+    """Whether some column is written with a comma as decimal sign (12,50), which speaks for it in the other columns too."""
+    for col in columns:
+        texts = df[col].dropna().astype(str).str.strip().value_counts().head(200)
+        read = [c for t in texts.index if (c := number_text.read_cell(t)) is not None]
+        if len(read) >= 0.8 * len(texts) and read and number_text.read_column(texts.index).decimal == ",":
+            return True
+    return False
+
+
+def _years_of(df: pd.DataFrame) -> frozenset:
+    """The four-digit years written in date-like cells of the file (from at most 2,000 rows of each column)."""
+    years = set()
+    for col in df.columns:
+        s = df[col].dropna()
+        if pd.api.types.is_datetime64_any_dtype(s):
+            years.update(int(y) for y in s.dt.year.unique())
+        elif pd.api.types.is_object_dtype(s) or pd.api.types.is_string_dtype(s):
+            head = s.head(2000).astype(str)
+            head = head[head.str.contains(_DATE_LIKE, regex=True, na=False)]
+            years.update(int(y) for t in head.unique() for y in _YEAR.findall(t))
+    return frozenset(years)
+
+
+_NUMBER_SAMPLE = 2000
+
+
+def _convert_numbers(df_c, col, series, present, comma_elsewhere, log, find) -> bool:
+    """Turns one text column into numbers, or says why it stays text. True when the column is settled either way."""
+    n_present = int(present.sum())
+    counts = series[present].value_counts()
+    if len(counts) > 2 * _NUMBER_SAMPLE:            # free text is ruled out on a part; the decision itself always reads every value
+        part = counts.index[:: max(1, len(counts) // _NUMBER_SAMPLE)]
+        if sum(number_text.read_cell(t) is not None for t in part) < 0.5 * len(part):
+            return False
+    read = number_text.read_column(Counter({t: int(n) for t, n in counts.items()}), comma_elsewhere)
+    cells = read.cells
+    n_numbers = sum(int(counts[t]) for t in cells)
+    percents = {t for t, c in cells.items() if c.percent}
+    n_percent = sum(int(counts[t]) for t in percents)
+    in_percent = n_percent > n_present * 0.4 and n_numbers >= n_percent * 0.8
+    if not in_percent and n_numbers < n_present * 0.8:
+        return False
+
+    if reason := number_text.looks_like_codes(counts.index):
+        find("codes", col, n_present, f"'{col}' stays text: it holds codes, not quantities ({reason})")
+        log.append(f"✓ Kept '{col}' as text: its values are codes, not quantities ({reason})")
+        return True
+    decimal, unclear = read.decimal, set()
+    if read.question == "mixed":                    # a few cells written the other way do not decide for all the others
+        only = {d: {t for t, c in cells.items() if c.value(d) is None} for d in ".,"}
+        weight = {d: sum(int(counts[t]) for t in only[d]) for d in ".,"}
+        best = min(weight, key=weight.get)
+        if weight[best] <= 0.05 * n_numbers and best == ".":
+            decimal, unclear = best, only[best]
+    if decimal is None or decimal == ",":
+        words, more = {"list": ("may be lists of numbers (1,2) or decimals", "a list or a decimal comma"),
+                       "mixed": ("use both 12.50 and 12,50", "two decimal signs"),
+                       "decimal": ("can be thousands (1,200) or decimals (1.2)", "thousands or decimals")
+                       }.get(read.question, ("are written with a comma as decimal sign (12,50)", "a decimal comma"))
+        find("decimal_sign", col, n_present, f"'{col}' stays text: its numbers {words}", True)
+        log.append(f"⚠ '{col}' was left as text: its numbers {words} — not converted, because a wrong reading changes them ({more})")
+        return True
+    named = sorted(c for c in read.currencies if c)
+    if len(named) > 1:
+        # ₹1,000 + $1,000 is not 2,000 of anything. Leave the column
+        # as text so nothing can sum it, and say why.
+        shown = ", ".join(_CURRENCY_LABELS.get(c, c) if c != "$" or "USD" not in named else "$" for c in named)
+        log.append(f"⚠ '{col}' mixes currencies ({shown}) — left as text so "
+                   f"different currencies are never added together; split or convert it first")
+        find("currencies", col, n_present, f"'{col}' holds several currencies, so it stays text and is not added up", True)
+        return True
+
+    if percents and in_percent:                     # 0.15 beside 5% and 10% may be 15%
+        unclear |= {t for t, c in cells.items() if not c.percent and 0 < abs(c.value(decimal) or 1) < 1}
+    elif percents:                                  # a few percentages among plain numbers
+        unclear |= percents
+    values = {t: float(c.value(decimal)) for t, c in cells.items() if t not in unclear}
+    n_read = sum(int(counts[t]) for t in values)
+    if n_read < n_present * (0.8 if not in_percent else 0.5):
+        find("percent_or_number", col, n_present, f"'{col}' mixes percentages and plain numbers, so it stays text", True)
+        log.append(f"⚠ '{col}' mixes percentages and plain numbers — left as text")
+        return True
+    parsed = pd.to_numeric(series.map(values), errors="coerce").where(present)
+    original = df_c[col].copy()
+    dash = series.isin(["-", "\u2013", "\u2014"]) & original.notna()
+    df_c[col] = parsed
+    if in_percent:
+        log.append(f"✓ Converted percentages in '{col}' to numbers in percent points (5% → 5)")
+    else:
+        log.append(f"✓ Parsed {'currency' if named else 'numeric'} values in '{col}'"
+                   + (": 1,200 was read as twelve hundred" if read.note == "thousands" else ""))
+    if named and read.currencies[""]:
+        find("no_currency", col, read.currencies[""], f"{read.currencies['']:,} number(s) in '{col}' have no currency beside them, the others have {named[0]}")
+    unsure = series.isin(unclear) & present
+    side = _keep_unparsed(df_c, col, original, parsed, present | dash, "numbers", log, unsure | dash)
+    if unsure.any():
+        find("number_reading", col, unsure.sum(), f"{int(unsure.sum()):,} number(s) in '{col}' can be read in two ways: blank, with the text in '{side}'", True, unsure)
+    if dash.any():
+        find("dash", col, dash.sum(), f"{int(dash.sum()):,} cell(s) in '{col}' hold only a dash, which can mean zero or missing: blank, with the text in '{side}'", True, dash)
+    left = present & parsed.isna() & ~unsure
+    if left.any():
+        find("unread_text", col, left.sum(), f"{int(left.sum()):,} text(s) in '{col}' are not numbers: blank, with the text in '{side}'", False, left)
+    return True
+
+
+def _total_rows(df: pd.DataFrame):
+    """-> (rows that are a total, rows that only have the label, how many of the first do not add up)."""
+    totals, unsure = pd.Series(False, index=df.index), pd.Series(False, index=df.index)
+    heads = [df.iloc[:, j] for j in range(min(2, df.shape[1]))]
+    has_label = np.zeros(len(df), dtype=bool)
+    for h in heads:
+        if not pd.api.types.is_numeric_dtype(h) and not pd.api.types.is_datetime64_any_dtype(h):
+            has_label |= h.astype(str).str.strip().str.fullmatch(total_rows.LABEL, na=False).to_numpy(dtype=bool)
+    if not has_label.any():
+        return totals, unsure, 0
+    side = [bool(re.fullmatch(r".+_original(_\d+)?", str(c))) for c in df.columns]
+    number = [j for j in range(df.shape[1]) if pd.api.types.is_numeric_dtype(df.iloc[:, j]) and not pd.api.types.is_bool_dtype(df.iloc[:, j])]
+    grid = np.column_stack([df.iloc[:, j].to_numpy(dtype=float, na_value=np.nan) for j in number]) if number else np.zeros((len(df), 0))
+    running = np.vstack([np.zeros(grid.shape[1]), np.cumsum(np.nan_to_num(grid), axis=0)])
+    share = [0.0 if side[j] else float(df.iloc[:, j].notna().to_numpy()[~has_label].mean()) if (~has_label).any() else 0.0 for j in range(df.shape[1])]
+    taken, start, gone, not_adding = np.zeros(grid.shape[1]), 0, 0, 0
+    for i in np.flatnonzero(has_label):
+        cells = [None if pd.isna(v) else v for v in df.iloc[i]]
+        label = total_rows.label_column(cells)
+        if label is None:
+            continue
+        rows = total_rows.Rows(df.shape[1], share)
+        rows.rows, rows.part_rows = int(i) - gone, int(i) - start
+        for k, j in enumerate(number):
+            rows.all[j], rows.part[j] = running[i, k] - taken[k], running[i, k] - running[start, k]
+        numbers = {j: float(grid[i, k]) for k, j in enumerate(number) if not np.isnan(grid[i, k])}
+        filled = {j for j, v in enumerate(cells) if v is not None and not side[j]}
+        verdict = rows.judge(numbers, filled, label, last=i == len(df) - 1)
+        if verdict.is_total:
+            totals.iloc[i] = True
+            taken, start, gone = taken + np.nan_to_num(grid[i]), int(i) + 1, gone + 1
+            not_adding += not verdict.adds_up
+        else:
+            unsure.iloc[i] = True
+    return totals, unsure, not_adding
 
 
 def rule_based_clean(raw_df: pd.DataFrame, drop_exact_duplicates: bool = False,
@@ -315,13 +431,14 @@ def rule_based_clean(raw_df: pd.DataFrame, drop_exact_duplicates: bool = False,
     sales (same product, quantity and price on the same day); deleting
     them silently removed ~30% of a hotel-bookings file and cut revenue in
     review tests. Pass True only when the user has confirmed the copies are
-    accidental. Rows that repeat a unique record ID (same invoice_id twice)
-    are still merged either way — those are the same record by definition.
+    accidental. Rows that repeat a unique record ID with other content are
+    reported too, never joined: a paid and an unpaid line of one invoice are not one row.
     """
     check_policy(na_policy)
     safe_na = na_policy == "safe"
     df_c = raw_df.copy()
     log  = []
+    found: list[Finding] = list(findings.of(raw_df))
 
     # Guard against a header-only or otherwise empty upload — every step
     # below assumes at least one row exists (starting with df_c.iloc[0]),
@@ -362,16 +479,25 @@ def rule_based_clean(raw_df: pd.DataFrame, drop_exact_duplicates: bool = False,
     )
     row_offset = 0                       # raw row labels -> the cleaned table's rows (audit_ledger.py reads attrs["source_rows"])
     if (cols_are_integers or cols_are_unnamed) and row0_looks_like_header:
-        df_c.columns = [str(v).strip() for v in df_c.iloc[0]]
+        df_c.columns = clean_names(df_c.iloc[0])
         df_c = df_c.iloc[1:].reset_index(drop=True)
         row_offset = 1
         log.append("✓ Promoted row 0 to column headers")
 
     # ── 2. Normalise column names ──────────────────────────────────────────────
     original_cols = df_c.columns.tolist()
-    df_c.columns = [str(c).strip().lower().replace(" ", "_") for c in df_c.columns]
+    df_c.columns = clean_names(df_c.columns)
     if df_c.columns.tolist() != original_cols:
         log.append("✓ Normalised column names (lowercase + underscores)")
+    renamed = [n for n, o in zip(df_c.columns, original_cols) if n != str(o).strip().lower().replace(" ", "_")]
+    if renamed:
+        log.append(f"⚠ Several columns had the same name, so a number was added: {', '.join(repr(c) for c in renamed)}")
+
+    def _rows(mask) -> tuple:
+        return tuple(int(i) + row_offset for i in df_c.index[mask.to_numpy(dtype=bool)]) if pd.api.types.is_integer_dtype(df_c.index) else ()
+
+    def _find(rule, col, count, words, waits=False, mask=None):
+        found.append(Finding(rule, FOUND, str(col), int(count), words, waits, _rows(mask) if mask is not None else ()))
 
     # ── 2b. Force identifier-like columns to string, before anything below
     #        gets a chance to treat them as a continuous quantity ────────────
@@ -407,14 +533,11 @@ def rule_based_clean(raw_df: pd.DataFrame, drop_exact_duplicates: bool = False,
         log.append(f"✓ Dropped {before_rows - df_c.shape[0]} fully-empty row(s)")
 
     # ── 4. Exact duplicate rows: reported, removed only on request ────────────
-    _dup_log_at = None
-    _dup_more_at = None
     n_dupes = int(df_c.duplicated().sum())
     if n_dupes and drop_exact_duplicates:
         df_c.drop_duplicates(inplace=True)
         log.append(f"✓ Removed {n_dupes} exact duplicate row(s), as requested")
     elif n_dupes:
-        _dup_log_at = len(log)
         log.append(_dup_warning(n_dupes))
 
     # ── 5. Per-column type cleaning ───────────────────────────────────────────
@@ -424,7 +547,11 @@ def rule_based_clean(raw_df: pd.DataFrame, drop_exact_duplicates: bool = False,
             or pd.api.types.is_string_dtype(series)
         )
 
-    for col in df_c.columns:
+    text_cols = [c for c in df_c.columns if _is_string_col(df_c[c]) and c not in id_like_cols]
+    comma_elsewhere = bool(raw_df.attrs.get("semicolons")) or _shows_decimal_comma(df_c, text_cols)
+    years = _years_of(df_c)
+    columns_read = list(df_c.columns)
+    for col in columns_read:
         if not _is_string_col(df_c[col]):
             continue
         if col in id_like_cols:
@@ -444,36 +571,10 @@ def rule_based_clean(raw_df: pd.DataFrame, drop_exact_duplicates: bool = False,
         if n_present == 0:
             continue
 
-        # 5a. Percentages — kept in the unit the file used (5% -> 5), so an
-        #     answer about "average discount percentage" reads 3.5, not
-        #     0.035. The column name and log make the unit explicit.
-        pct_mask = series.str.endswith("%", na=False)
-        if pct_mask.sum() > n_present * 0.4:
-            parsed = pd.to_numeric(series.str.replace("%", "", regex=False).str.strip(), errors="coerce")
-            if parsed.notna().sum() >= pct_mask.sum() * 0.8:
-                df_c[col] = parsed
-                log.append(f"✓ Converted percentages in '{col}' to numbers in percent points (5% → 5)")
-                continue
-
-        # 5b. Money and formatted numbers in one pass: currency symbols and
-        #     codes (₹, Rs., INR, $, USD...), thousands/lakh separators,
-        #     and accounting negatives "(1,200.00)". A column converts when
-        #     at least 80% of its non-blank values parse, so a column that
-        #     MIXES "₹1,200", "Rs. 900" and "450" (common in Indian exports)
-        #     is still recognised as money.
-        parsed, had_currency = _parse_money(series)
-        if parsed[present].notna().sum() >= n_present * 0.8:
-            currencies = _currency_labels(series[present]) if had_currency else []
-            if len(currencies) > 1:
-                # ₹1,000 + $1,000 is not 2,000 of anything. Leave the column
-                # as text so nothing can sum it, and say why.
-                log.append(f"⚠ '{col}' mixes currencies ({', '.join(currencies)}) — left as text so "
-                           f"different currencies are never added together; split or convert it first")
-                continue
-            original = df_c[col].copy()
-            df_c[col] = parsed.where(present)
-            log.append(f"✓ Parsed {'currency' if had_currency else 'numeric'} values in '{col}'")
-            _keep_unparsed(df_c, col, original, parsed, present, "numbers", log)
+        # 5a. Numbers, money and percentages in one pass (number_text.py): signs and codes (₹, Rs., INR, $, USD...), groups of
+        #     thousands or lakh, "(1,200.00)", 5%, 1.2 lakh. A column converts when at least 80% of its non-blank values are
+        #     numbers and there is one way to read them. With two ways, or with several currencies, it stays text.
+        if _convert_numbers(df_c, col, series, present, comma_elsewhere, log, _find):
             continue
 
         # 5c. Dates — mixed formats in one column ("2026-03-05",
@@ -482,18 +583,26 @@ def rule_based_clean(raw_df: pd.DataFrame, drop_exact_duplicates: bool = False,
         #     and codes are never coerced.
         looks_like_date = series[present].str.contains(_DATE_LIKE, regex=True, na=False)
         if looks_like_date.sum() >= n_present * 0.6:
-            parsed_date, date_note, ambiguous_dates, _ = _parse_dates_ex(series)
+            parsed_date, date_note, ambiguous_dates, _ = _parse_dates_ex(series, years)
+            unsure = present & ambiguous_dates
             if parsed_date[present].notna().sum() >= n_present * 0.8:
                 original = df_c[col].copy()
                 df_c[col] = parsed_date.where(present)
                 log.append(f"✓ Parsed dates in '{col}'" + (f": {date_note}" if date_note else ""))
-                _keep_unparsed(df_c, col, original, parsed_date, present, "valid dates", log, ambiguous_dates)
+                side = _keep_unparsed(df_c, col, original, parsed_date, present, "valid dates", log, ambiguous_dates)
+                if unsure.any():
+                    _find("date_reading", col, unsure.sum(), f"{int(unsure.sum()):,} date(s) in '{col}' can be read in two ways: blank, with the text in '{side}'", True, unsure)
+                left = present & parsed_date.isna() & ~unsure
+                if left.any():
+                    _find("unread_text", col, left.sum(), f"{int(left.sum()):,} text(s) in '{col}' are not dates: blank, with the text in '{side}'", False, left)
                 continue
             if date_note.startswith("mixes"):
                 log.append(f"⚠ '{col}' {date_note}")
+                _find("date_order", col, n_present, f"'{col}' mixes dates with the day first and with the month first, so it stays text", True)
                 continue
-            if (present & ambiguous_dates).any():
+            if unsure.any():
                 log.append(f"⚠ '{col}' looks like dates but was left as text: {date_note}")
+                _find("date_order", col, unsure.sum(), f"'{col}' can be read in two ways as dates, so it stays text", True, unsure)
                 continue
 
     # ── 6. Strip whitespace from remaining strings (preserve real NaN) ─────────
@@ -507,6 +616,8 @@ def rule_based_clean(raw_df: pd.DataFrame, drop_exact_duplicates: bool = False,
     sentinel_numbers = [-999, -9999, 999999, 9999999]
 
     for col in df_c.columns:
+        if col not in columns_read:                      # a side column holds the text as it was
+            continue
         if _is_string_col(df_c[col]):
             lower = df_c[col].str.lower().str.strip()
             if _tokens_are_markers(col):
@@ -516,26 +627,36 @@ def rule_based_clean(raw_df: pd.DataFrame, drop_exact_duplicates: bool = False,
                 tokens = df_c[col][lower.isin(AMBIGUOUS_TOKENS)].str.strip().value_counts()
                 for token in sorted(tokens.index):
                     log.append(kept_note(col, token, int(tokens[token])))
+            exact_nan = df_c[col].str.strip() == "Nan"        # a province of Thailand. A missing number is written "NaN" or "nan"
+            if exact_nan.any() and lower[~lower.isin(sentinel_strings) & df_c[col].notna()].size:
+                mask = mask & ~exact_nan
+                log.append(kept_note(col, "Nan", int(exact_nan.sum())))
             if mask.any():
+                _find("placeholder", col, mask.sum(), f"{int(mask.sum()):,} placeholder(s) such as N/A or - in '{col}' were read as blank", False, mask)
                 df_c.loc[mask, col] = np.nan
                 log.append(f"✓ Replaced {mask.sum()} sentinel string null(s) in '{col}'")
         elif pd.api.types.is_numeric_dtype(df_c[col]):
             mask = df_c[col].isin(sentinel_numbers)
             if mask.any():
-                df_c.loc[mask, col] = np.nan
-                log.append(f"✓ Replaced {mask.sum()} sentinel numeric null(s) in '{col}'")
+                seen = ", ".join(f"{int(v)}" for v in sorted(df_c.loc[mask, col].unique()))
+                _find("placeholder_number", col, mask.sum(), f"{int(mask.sum()):,} value(s) in '{col}' may stand for “missing” ({seen}): kept as numbers", True, mask)
+                log.append(f"⚠ '{col}' has {int(mask.sum())} value(s) that may stand for \"missing\" ({seen}) — KEPT, because they can be real numbers")
 
     # ── 8. Total / summary rows ───────────────────────────────────────────────
-    # A "TOTAL" or "Grand Total" line at the bottom of an export is not a
-    # record: left in, it doubles every sum and adds one to every count.
-    # Detected by an exact label match in the first two columns.
-    total_mask = pd.Series(False, index=df_c.index)
-    for label_col in list(df_c.columns[:2]):
-        labels = df_c[label_col].astype(str).str.strip().str.lower()
-        total_mask |= labels.str.match(_TOTAL_LABEL, na=False)
-    if total_mask.any():
-        df_c = df_c[~total_mask]
-        log.append(f"✓ Excluded {int(total_mask.sum())} total/summary row(s) so they aren't counted as data")
+    # A "TOTAL" or "Grand Total" line is not a record: left in, it doubles every sum and adds one to every count. But a
+    # supplier can have that name, so the label alone is not enough: the numbers must be the sums of the rows above it
+    # (total_rows.py says exactly when). A row that only has the label stays, and the user is told.
+    totals, unsure_totals, not_adding = _total_rows(df_c)
+    if unsure_totals.any():
+        n = int(unsure_totals.sum())
+        _find("total_label", df_c.columns[0], n, f"{n:,} row(s) are called “Total” but are not the sum of the rows above: kept as data", True, unsure_totals)
+        log.append(f"⚠ {n} row(s) are called \"Total\" but are not the sum of the rows above — KEPT as data; check them")
+    if totals.any():
+        n = int(totals.sum())
+        _find("total_row", df_c.columns[0], n, f"{n:,} total row(s) set aside, so they are not counted as data", False, totals)
+        df_c = df_c[~totals]
+        log.append(f"✓ Excluded {n} total/summary row(s) so they aren't counted as data"
+                   + (f" (⚠ {not_adding} of them is not the exact sum of the rows above)" if not_adding else ""))
 
     # ── 9. Merge spelling variants of the same category ───────────────────────
     for col in df_c.columns:
@@ -543,7 +664,10 @@ def rule_based_clean(raw_df: pd.DataFrame, drop_exact_duplicates: bool = False,
             continue
         merged = _merge_category_variants(df_c[col])
         if merged is not None:
+            before_merge = df_c[col]
             df_c[col], examples = merged
+            moved = before_merge.notna() & (before_merge != df_c[col])
+            _find("spelling", col, moved.sum(), f"{int(moved.sum()):,} value(s) in '{col}' got the usual spelling", False, moved)
             log.append(f"✓ Merged spelling variants in '{col}': {examples}")
 
     # ── 10. Duplicates, again, now that values are normalised ─────────────────
@@ -556,31 +680,26 @@ def rule_based_clean(raw_df: pd.DataFrame, drop_exact_duplicates: bool = False,
     else:
         n_after = int(df_c.duplicated().sum())
         if n_after > n_dupes:
-            _dup_more_at = len(log)
             log.append(_dup_more_warning(n_after - n_dupes))
 
-    # Rows that repeat a unique record ID and agree on every value both of
-    # them have (one copy may have a blank cell) are the same record
-    # submitted twice — keep the most complete copy.
+    if n_same := int(df_c.duplicated().sum()):
+        _find("exact_copies", "", n_same, f"{n_same:,} row(s) are exact copies of another row: kept", True, df_c.duplicated())
+
+    # Rows that repeat a unique record ID with other content are reported, never joined: one line of an invoice can be paid
+    # and the other not. Must look like a per-record ID (mostly distinct); a shared key such as employee_id repeats by design.
     for col in id_like_cols:
         if col not in df_c.columns:
             continue
         ids = df_c[col]
-        # Must look like a per-record ID (mostly distinct). A shared key
-        # such as employee_id repeats by design and is skipped; even if it
-        # weren't, rows are only merged when they agree on every value.
-        if ids.nunique(dropna=True) < 0.75 * ids.notna().sum():
+        n_ids, n_different = int(ids.notna().sum()), int(ids.nunique(dropna=True))
+        if n_different < 2 or (n_different < 0.75 * n_ids and n_ids - n_different > 1):
             continue
-        dup_ids = ids[ids.duplicated(keep=False) & ids.notna()].unique()
-        drop_idx = []
-        for rid in dup_ids:
-            group = df_c[ids == rid]
-            if _rows_agree(group):
-                keep = group.notna().sum(axis=1).idxmax()
-                drop_idx.extend(i for i in group.index if i != keep)
-        if drop_idx:
-            df_c = df_c.drop(index=drop_idx)
-            log.append(f"✓ Removed {len(drop_idx)} repeated record(s) with the same '{col}' (kept the most complete copy)")
+        again = ids.notna() & ids.duplicated(keep=False)
+        again &= ~df_c.duplicated(keep=False)
+        if again.any():
+            n = int(ids[again].nunique())
+            _find("same_key", col, n, f"{n:,} value(s) of '{col}' stand on more than one row with other content: all rows kept", True, again)
+            log.append(f"⚠ {n} value(s) of '{col}' stand on more than one row, and the rows differ — all KEPT; check whether they are one record")
 
     # ── 11. Missing values are reported, never invented ───────────────────────
     # Earlier versions filled blank numbers with the column median and blank
@@ -599,18 +718,6 @@ def rule_based_clean(raw_df: pd.DataFrame, drop_exact_duplicates: bool = False,
         if null_count:
             log.append(f"⚠ '{col}' has {null_count} missing value(s) — left blank (calculations skip them; nothing was filled in)")
 
-    # Both duplicate warnings were written before the same-ID rule above ran, which can
-    # remove the very rows they say were KEPT. Rewrite them to say only what is still
-    # there, so the log never claims a row was kept when it was removed.
-    if _dup_log_at is not None or _dup_more_at is not None:
-        n_left = int(df_c.duplicated().sum())
-        if _dup_log_at is not None:
-            log[_dup_log_at] = _dup_warning(n_left) if n_left else None
-            if _dup_more_at is not None:
-                log[_dup_more_at] = None  # already counted in the line above
-        else:
-            log[_dup_more_at] = _dup_more_warning(n_left) if n_left else None
-        log = [l for l in log if l is not None]
     try:                                 # which raw row each remaining row came from (the audit trail needs it; nothing else does)
         _src = (pd.Index(df_c.index).to_numpy() + row_offset) if pd.api.types.is_integer_dtype(df_c.index) else None
     except Exception:  # noqa: BLE001
@@ -621,6 +728,7 @@ def rule_based_clean(raw_df: pd.DataFrame, drop_exact_duplicates: bool = False,
         df_c.attrs["source_rows"] = SourceRows(_src)
         if row_offset:
             df_c.attrs["header_promoted"] = True
+    df_c.attrs["findings"] = findings.Findings(found)
     if not log:
         log.append("✓ No issues detected — dataset looks clean")
     return df_c, log

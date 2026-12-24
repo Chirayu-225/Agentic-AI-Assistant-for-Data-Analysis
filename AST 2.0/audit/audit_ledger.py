@@ -120,7 +120,16 @@ class Ledger:
     def _raw_view(raw: pd.DataFrame, promoted: bool) -> pd.DataFrame:
         """The raw table as the cleaner saw it: when it promoted row 0 to the header, so do we (row labels are kept)."""
         if not promoted or len(raw) == 0:
-            return raw
+            keys = [colkey(c) for c in raw.columns]
+            if len(set(keys)) == len(keys):
+                return raw
+            view, seen = raw.copy(), {}                    # "Amount" beside "amount": the cleaner calls the second one amount_2
+            names = []
+            for k in keys:
+                seen[k] = seen.get(k, 0) + 1
+                names.append(k if seen[k] == 1 else f"{k}_{seen[k]}")
+            view.columns = names
+            return view
         view = raw.iloc[1:].copy()
         view.columns = [str(v).strip() for v in raw.iloc[0]]
         return view

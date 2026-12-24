@@ -2,7 +2,8 @@
 test_dup_log_truthful.py - the cleaning log never says a row was KEPT when it was removed.
 
 The duplicate warnings are written early in rule_based_clean; a later rule removes rows
-that repeat a unique record ID. Before this fix the log could say "8 row(s) ... KEPT"
+that repeated a unique record ID. Since then no rule removes a row alone: the accepted design (proof 14, answer 14) keeps
+rows with the same ID and reports them, so here "KEPT" has to be true. Before the first fix the log could say "8 row(s) ... KEPT"
 about rows that were in fact removed (seen on eval_data/heldout/expenses_dirty.csv:
 312 rows in, 300 out, 0 copies left, log still said 8 + 4 were kept).
 Run: python -m tests.data_cleaning.test_dup_log_truthful
@@ -38,18 +39,20 @@ def main():
     base = pd.DataFrame({"expense_id": ids, "dept": ["Sales", "Ops"] * 10,
                          "amount": [float(i * 10) for i in range(20)]})
 
-    # 1. Exact copies that share a unique record ID: removed by the same-ID rule.
+    # 1. Exact copies that share a unique record ID: kept, and the log says exactly how many.
     df = pd.concat([base, base.iloc[[0, 1, 2]]], ignore_index=True)
     out, log = clean(df)
-    check("copies with the same record ID are removed", len(out) == 20 and int(out.duplicated().sum()) == 0, f"{len(out)} rows")
-    check("... and the log does not claim they were KEPT", not kept_lines(log), str(kept_lines(log)))
-    check("... it says they were removed", any("Removed 3 repeated record" in l for l in log), str(log))
+    check("copies with the same record ID are kept", len(out) == 23 and int(out.duplicated().sum()) == 3, f"{len(out)} rows")
+    check("... and the log says how many, once", len(kept_lines(log)) == 1 and kept_lines(log)[0].startswith("⚠ 3 row(s) are exact copies"), str(kept_lines(log)))
+    check("... it does not say that anything was removed", not any("Removed" in l for l in log), str(log))
+    out, log = cleaning.rule_based_clean(df, drop_exact_duplicates=True)
+    check("on request they are removed, and no line claims they were KEPT", len(out) == 20 and not kept_lines(log), str(log))
 
-    # 2. Rows that only become identical after formatting, same ID: also removed, no KEPT line.
+    # 2. Rows that only become identical after formatting, same ID: kept too, and reported once.
     df = pd.concat([base, base.iloc[[3, 4]].assign(dept=lambda d: d["dept"].str.upper())], ignore_index=True)
     out, log = clean(df)
-    check("formatting-only copies with the same ID are removed, and not reported as KEPT",
-          int(out.duplicated().sum()) == 0 and not kept_lines(log), str(kept_lines(log)))
+    check("formatting-only copies with the same ID are kept, and reported once with the right number",
+          int(out.duplicated().sum()) == 2 and len(kept_lines(log)) == 1 and "2 more row(s) became identical" in kept_lines(log)[0], str(kept_lines(log)))
 
     # 3. Genuine repeats with no ID column: really kept, and the count is right.
     noid = base.drop(columns="expense_id")

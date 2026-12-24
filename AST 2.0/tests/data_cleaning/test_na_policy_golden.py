@@ -28,9 +28,13 @@ GOLDEN_PANDAS = "3.0.5"
 # relative path -> (raw frame hash, cleaned frame + log hash); "ERR:<type>" if reading/cleaning raised
 GOLDEN = {
     # Log hash refreshed 2026-11-17: cleaned frame unchanged; two duplicate warnings that said 8 + 4 rows were KEPT were false (the same-ID rule removes those rows) and are gone. See tests/data_cleaning/test_dup_log_truthful.py.
-    "heldout/expenses_dirty.csv": ('a96519a9ee81521eade3b866', '84798bc5b9a57190ee98f965'),
+    # Refreshed again 2026-12-24 for the accepted cleaning design (docs/design/cleaning-engine.md, proof 14 and answer 14): the 12 rows that repeat an
+    # expense_id are no longer removed but kept and reported (300 rows -> 312). The two KEPT lines are back, and are true now. No cell differs.
+    "heldout/expenses_dirty.csv": ('a96519a9ee81521eade3b866', '011e48fafa75fd312b30a031'),
     "heldout/expenses_questions.csv": ('b0d65b3fab040f5d3b67b1f0', '971c6b84d4ae78834b2aa26c'),
-    "heldout/invoices_messy.csv": ('b8bff5702799933912893954', 'ffa230ed5c005ecaa1977d25'),
+    # Refreshed 2026-12-24 for the same design (proof 20): "N." and "W." in region (12 cells) and "S.M.B." in segment (13 cells) are not joined with
+    # North, West and SMB without asking. No other cell differs.
+    "heldout/invoices_messy.csv": ('b8bff5702799933912893954', '88f6897128b8dbbd07e8a25e'),
     "heldout/invoices_questions.csv": ('75cdfa144ab15e483b6da174', '819a22ac945e0968c8c5e2f0'),
     "heldout/store_units_questions.csv": ('ea51bb45912ffeb97bd888b7', 'd061b68063a4eb21c1da37a1'),
     "joins_heldout/customers.csv": ('ed634a15eb073ae5e763ee72', 'f0fa9903d758baa480b0f792'),

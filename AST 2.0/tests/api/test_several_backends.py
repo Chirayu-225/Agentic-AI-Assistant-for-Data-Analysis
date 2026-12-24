@@ -38,7 +38,7 @@ from tests.support import fake_ai  # noqa: E402
 FAIL = one.FAIL
 check = one.check
 URL = f"http://127.0.0.1:{test_start.PORT}"
-ORDERS = b"order_id,customer_id,region,amount\n" + b"".join(b"%d,%d,%s,%d\n" % (i, i % 4, (b"North", b"South", b"Nrth", b"East")[i % 4], i * 10) for i in range(1, 41)) + b"41,1,South,210\n41,1,South,210\n"
+ORDERS = b"order_id,customer_id,region,amount\n" + b"".join(b"%d,%d,%s,%d\n" % (i, i % 4, (b"North", b"South", b"Nrth", b"East")[i % 4], i * 10) for i in range(1, 41)) + b"41,1,South,210\n42,1,--,210\n"                 # the -- is what the list of changes has
 PEOPLE = b"customer_id,country\n0,Peru\n1,Kenya\n2,Japan\n3,Chile\n"
 CONTRACT = b"Ben's contract. The notice period is 30 days and the fee is 900 euros."
 NOBODY = "00000000-0000-4000-8000-000000000000"

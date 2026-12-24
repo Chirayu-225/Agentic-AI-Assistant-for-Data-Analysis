@@ -47,8 +47,9 @@ df = pd.DataFrame({
     "units": range(10),
 })
 c, log = rule_based_clean(df)
-check("case/space variants merged", set(c["city"]) == {"Pune", "Mumbai", "Delhi"}, str(sorted(set(c["city"]))))
-check("dotted abbreviation with one match merged ('Pu.' → 'Pune')", (c["city"] == "Pune").sum() == 4)
+check("case/space variants merged", set(c["city"]) == {"Pune", "Mumbai", "Delhi", "Pu."}, str(sorted(set(c["city"]))))
+# Accepted design, proof 20: "S." may be Support as well as Sales, so an abbreviation is never joined with a longer word.
+check("a dotted abbreviation stays what it is ('Pu.' is not taken for 'Pune')", (c["city"] == "Pune").sum() == 3 and c["city"].iloc[6] == "Pu.")
 check("tier variants merged", set(c["tier"]) == {"Gold", "Silver", "Bronze"}, str(set(c["tier"])))
 df = pd.DataFrame({"city": ["M.", "Mumbai", "Mysuru", "Mumbai", "Mysuru", "Delhi"]})
 c, _ = rule_based_clean(df)
@@ -86,8 +87,10 @@ df = pd.DataFrame({
     "amount": ["100", "250", "40", "250", "60"],
 })
 c, log = rule_based_clean(df)
-check("same claim submitted twice (case + blank cell differ) kept once", len(c) == 4 and (c["claim_id"] == "C2").sum() == 1, str(c.to_dict("list")))
-check("the more complete copy was kept", c.loc[c["claim_id"] == "C2", "kind"].iloc[0] == "Hotel")
+# Accepted design, proof 14 and answer 14: rows with one key are never joined alone. They are kept and said.
+check("same claim submitted twice (a blank cell differs) stays as two rows", len(c) == 5 and (c["claim_id"] == "C2").sum() == 2, str(c.to_dict("list")))
+check("... and the log says so", any("'claim_id'" in l and "KEPT" in l for l in log), str(log))
+check("both copies are unchanged", c.loc[c["claim_id"] == "C2", "kind"].iloc[0] == "Hotel" and pd.isna(c.loc[c["claim_id"] == "C2", "kind"].iloc[1]))
 df = pd.DataFrame({"employee_id": [7, 7, 8], "amount": [10, 20, 30]})
 c, _ = rule_based_clean(df)
 check("a non-unique ID (one employee, many claims) never triggers removal", len(c) == 3)
@@ -106,8 +109,9 @@ check("MM/DD column is read month-first for EVERY value",
       [str(x)[:10] for x in c["billed"]] == ["2025-02-04", "2025-02-28", "2025-03-03"], str(c["billed"].tolist()))
 d = pd.DataFrame({"inv": list("AB"), "billed": ["04/02/2025", "11/02/2025"]})
 c, log = rule_based_clean(d)
-check("fully ambiguous column is assumed day-first AND flagged", str(c["billed"].iloc[0])[:10] == "2025-02-04"
-      and any("ASSUMED day-first" in l for l in log), str(log))
+# Accepted design, answer 2: when both orders are possible the column stays text until somebody says which one it is.
+check("a fully ambiguous column is not guessed: it stays text AND is flagged", c["billed"].tolist() == ["04/02/2025", "11/02/2025"]
+      and any("'billed'" in l and "not guessed" in l for l in log), str((c["billed"].tolist(), log)))
 d = pd.DataFrame({"inv": list("ABC"), "billed": ["28/02/2025", "02/28/2025", "01/01/2025"]})
 c, log = rule_based_clean(d)
 check("a column mixing both conventions is left as text and flagged",

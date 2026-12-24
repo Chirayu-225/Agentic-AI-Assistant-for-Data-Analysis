@@ -69,6 +69,7 @@ const summary = {
     { column: "order_date", change: "6 future dates blanked", rows: 6 },
     { column: "discount_pct", change: "30 whole numbers rescaled to %", rows: 30 },
   ],
+  reported: [{ column: "quantity", text: "2 value(s) in 'quantity' are negative. Nothing was changed.", rows: 2 }], failedChecks: ["units"],
   flags: [{ column: "amount_was_blank", meaning: "Added by the agent (amount was blank). Marks 20 of 200 rows." }],
   details: [{ column: "order_date", text: "LONG-EVIDENCE 6 dates are after today. Examples: 2099-05-01 → blank." }],
 };
@@ -163,6 +164,8 @@ def main():
           all(x in html for x in ("COLUMN", "WHAT CHANGED", "ROWS AFFECTED", "6 future dates blanked", ">30<")))
     check("agent: the flag column is a chip with its meaning as a tooltip",
           'title="Added by the agent (amount was blank). Marks 20 of 200 rows."' in html and ">amount_was_blank<" in html)
+    check("agent: what was found and left alone is shown, and so is a check that crashed",
+          "FOUND, NOT CHANGED" in html and "are negative. Nothing was changed." in html and "could not run: " in html and "units" in html)
     details = html[html.find("<details"):]
     check("agent: evidence, defects and method are inside a closed Details section",
           "<details" in html and "<details open" not in html

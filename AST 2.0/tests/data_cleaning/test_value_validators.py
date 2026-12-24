@@ -21,13 +21,17 @@ def check(label, cond, detail=""):
         FAIL.append(label)
 
 
+NOTHING = frozenset()
+
+
 def rules(rep):
     return [(e["column"], e["rule"]) for e in rep["entries"]]
 
 
 def run(df):
     before = df.copy(deep=True)
-    out, rep = vv.validate_values(df, today=TODAY)
+    # The repairs themselves are tested here. In the app most of them only report (section 6 of the accepted design); see the end.
+    out, rep = vv.validate_values(df, today=TODAY, needs_approval=NOTHING)
     check("  (input not modified)", df.equals(before))
     return out, rep
 
@@ -185,11 +189,11 @@ def main():
     check("report: every entry has column, rule, action, count, evidence and at most 3 examples",
           all({"column", "rule", "action", "count", "evidence", "examples"} <= set(e) and len(e["examples"]) <= 3 for e in rep["entries"]) and len(rep["entries"]) == 2)
     check("report: 'changed' totals the changed cells", rep["changed"] == 3, str(rep["changed"]))
-    out2, rep2 = vv.validate_values(out, today=TODAY)
+    out2, rep2 = vv.validate_values(out, today=TODAY, needs_approval=NOTHING)
     check("idempotent: running it again changes nothing", rep2["entries"] == [] and out2.equals(out))
     broken = orders()
     broken["junk"] = [object()] * 60
-    out, rep = vv.validate_values(broken, today=TODAY)
+    out, rep = vv.validate_values(broken, today=TODAY, needs_approval=NOTHING)
     check("a column that breaks a rule never breaks the table", len(out) == 60)
 
     print()

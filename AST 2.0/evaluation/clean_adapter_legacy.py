@@ -5,8 +5,8 @@ on a benchmark file and reports what it did as predictions (see clean_adapt.py).
 Thin pandas glue only; the translation rules live in clean_adapt.py and are tested there.
 
 What it can say: fix, blank, quarantine (a drop the cleaner's own log accounts for),
-ignore (a blank line the reader skipped), keep. It CANNOT ask or flag at a location (its
-warnings carry no coordinates), so it declares those unsupported.
+ignore (a blank line the reader skipped), keep, and since the cleaner reports findings
+with their rows, also ask (a column with two readings) and flag (a doubtful cell or row).
 
 Row provenance: rule_based_clean ends with reset_index(drop=True), which erases which
 source line each surviving row came from. The input index is set to the physical line
@@ -15,9 +15,9 @@ numbers, and reset_index is wrapped for the duration of the call to read them ba
 
 from __future__ import annotations
 
-from evaluation.clean_adapt import build_predictions, failure, norm_col, parse_raw
+from evaluation.clean_adapt import build_predictions, failure, norm_col, parse_raw, said_predictions
 
-CAPABILITIES = {"fix", "blank", "quarantine", "ignore", "keep"}
+CAPABILITIES = {"fix", "blank", "quarantine", "ignore", "keep", "ask", "flag"}
 
 
 def cell_text(v) -> str:
@@ -66,6 +66,7 @@ def clean_with_provenance(df, lines):
 
 
 def run(case_id: str, data: bytes, companions: dict) -> dict:
+    from data_cleaning import findings
     from ingestion import file_reader
 
     raw = parse_raw(data)
@@ -81,4 +82,6 @@ def run(case_id: str, data: bytes, companions: dict) -> dict:
     except Exception as e:  # noqa: BLE001
         return failure(case_id, f"cleaner failed: {type(e).__name__}: {e}", CAPABILITIES)
     rows = [[cell_text(v) for v in r] for r in out.itertuples(index=False, name=None)]
-    return build_predictions(case_id, raw, in_cols, [str(c) for c in out.columns], rows, lines, log, CAPABILITIES)
+    doc = build_predictions(case_id, raw, in_cols, [str(c) for c in out.columns], rows, lines, log, CAPABILITIES)
+    doc["predictions"] += said_predictions(findings.of(out), raw["header"])
+    return doc

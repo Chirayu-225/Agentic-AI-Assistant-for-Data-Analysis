@@ -1,8 +1,10 @@
 {
   "suites": [
     {"name": "sample_sales", "dataset": "../sample_sales.csv", "questions": "../sample_questions.csv"},
-    {"name": "expenses", "dataset": "../heldout/expenses_dirty.csv", "questions": "../heldout/expenses_questions.csv"},
-    {"name": "invoices", "dataset": "../heldout/invoices_messy.csv", "questions": "../heldout/invoices_questions.csv"},
+    {"name": "expenses", "dataset": "../heldout/expenses_dirty.csv", "questions": "../heldout/expenses_questions.csv",
+     "decided": {"sameKey": "expense_id"}},
+    {"name": "invoices", "dataset": "../heldout/invoices_messy.csv", "questions": "../heldout/invoices_questions.csv",
+     "decided": {"values": {"region": {"N.": "North", "W.": "West"}, "segment": {"S.M.B.": "SMB"}}}},
     {"name": "store_units", "dataset": "../heldout/store_units_wide.xlsx", "questions": "../heldout/store_units_questions.csv"}
   ]
 }

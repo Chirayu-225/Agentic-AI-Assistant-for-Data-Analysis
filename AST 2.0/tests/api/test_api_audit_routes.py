@@ -46,8 +46,9 @@ r = c.post("/clean/audit", json=body, headers=H)
 j = r.json()
 check("audit ok", r.status_code == 200 and j.get("success") is True, str(j)[:200])
 check("audit has summary + entries", "summary" in j and isinstance(j.get("entries"), list))
-check("the cleaner's removal of the ID-proven copy is in the trail",
-      j.get("summary", {}).get("totals", {}).get("rowsRemoved") == 1, str(j.get("summary", {}).get("totals")))
+# Answer 14 of docs/design/cleaning-engine.md: a copy is never removed alone, also when its order_id repeats.
+check("the cleaner keeps the copy, and the trail names both rows",
+      j.get("summary", {}).get("totals", {}).get("rowsRemoved") == 0 and (j.get("summary", {}).get("duplicates") or {}).get("extra") == 1, str(j.get("summary", {}).get("totals")))
 check("nothing unexplained", j.get("summary", {}).get("unexplained", {}).get("count") == 0)
 check("no traceback or path in response", "Traceback" not in r.text and "C:\\" not in r.text)
 
@@ -57,8 +58,9 @@ check("csv ok", r.status_code == 200 and "text/csv" in r.headers.get("content-ty
 r = c.post("/clean/duplicates", json=body, headers=H)
 j = r.json()
 check("duplicates endpoint ok", r.status_code == 200 and j.get("success") is True, str(j)[:200])
-# The copy repeats its order_id, so the cleaner already removed it (an ID proves it is a copy): nothing is left to choose.
-check("no repeats left for the keep/remove choice", j.get("removed") == 0 and j.get("rows") == 60, str(j))
+check("the person can remove it: one row goes, the other 60 stay", j.get("removed") == 1 and j.get("rows") == 60, str(j))
+j = c.post("/clean/duplicates", json=body, headers=H).json()
+check("... and then there is nothing left to choose", j.get("removed") == 0 and j.get("rows") == 60, str(j))
 
 
 r = c.post("/clean/scale", json=body)

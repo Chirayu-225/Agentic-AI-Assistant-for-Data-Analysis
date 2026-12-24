@@ -44,13 +44,14 @@ def same(a, b) -> bool:
 def answers_of_the_page():
     """(the file, its content, the plan, the figures) of every evaluation question that the page answers with a plan. The recorded replies stand in for the AI."""
     from analysis import analysis_service
+    from evaluation import eval_gate
     from evaluation.llm_cassette import Cassette
     from execution.sandbox_limits import SandboxResult
     sandbox, analysis_service.run_sandboxed = analysis_service.run_sandboxed, lambda *x, **k: SandboxResult(False, error="timed out")       # code is not what is compared here
     base = os.path.join(HERE, "eval_data", "gate")
     for suite in json.load(open(os.path.join(base, "gate.json"), encoding="utf-8"))["suites"]:
         path = os.path.normpath(os.path.join(base, suite["dataset"]))
-        content = open(path, "rb").read()
+        content = eval_gate.decide(open(path, "rb").read(), suite.get("decided"))        # the recorded replies are about the decided file
         with open(os.path.normpath(os.path.join(base, suite["questions"])), encoding="utf-8-sig", newline="") as f:
             questions = [r["question"] for r in csv.DictReader(f)]
         with Cassette(os.path.join(base, "cassettes", suite["name"] + ".json")).installed():

@@ -14,6 +14,7 @@ Uses a STUB model throughout (no network, no quota). Pins four properties:
 """
 from __future__ import annotations
 
+import io
 import json
 import os
 import tempfile
@@ -221,6 +222,32 @@ def main():
     json.dump(bl, open(os.path.join(root, "baseline.json"), "w"))
     code = gate.main(["--config", cfg], live=unreachable_model)
     check("replay fails (exit 1) when results are below the baseline", code == 1, str(code))
+
+    print("\n" + "=" * 70)
+    print("PART 7 - decisions of a person that the expected answers depend on")
+    print("=" * 70)
+    from data_cleaning import cleaning
+    real = json.load(open(gate.DEFAULT_CONFIG, encoding="utf-8"))["suites"]
+    place = os.path.dirname(gate.DEFAULT_CONFIG)
+    raw = {s["name"]: open(os.path.normpath(os.path.join(place, s["dataset"])), "rb").read() for s in real}
+    named = {s["name"]: s.get("decided") for s in real}
+    check("only two suites need one", [n for n, d in named.items() if d] == ["expenses", "invoices"], str(named))
+    check("a suite without a decision is asked about the file as it came", gate.decide(raw["sample_sales"], None) == raw["sample_sales"])
+
+    def cleaned(data):
+        return cleaning.rule_based_clean(pd.read_csv(io.BytesIO(data)))[0]
+    before, after = cleaned(raw["expenses"]), cleaned(gate.decide(raw["expenses"], named["expenses"]))
+    check("undecided, the app keeps every row with a repeated ID", len(before) == 312 and before["expense_id"].nunique() == 300, str(len(before)))
+    check("decided, one of each is left, with nothing else changed", len(after) == 300 and after["expense_id"].is_unique
+          and after.merge(before, how="left", indicator=True)["_merge"].eq("both").all(), str(len(after)))
+    small = b"k,a,b\n1,,x\n1,5,x\n2,7,y\n2,7,z\n"
+    check("the fullest row of a key is kept, then the first", gate.decide(small, {"sameKey": "k"}).split() == [b"k,a,b", b"1,5,x", b"2,7,y"], str(gate.decide(small, {"sameKey": "k"})))
+    for label, wrong in (("a value that is not there", {"values": {"b": {"q": "x"}}}), ("a key that does not repeat", {"sameKey": "b"}), ("an unknown decision", {"drop": 1})):
+        try:
+            gate.decide(small if "key" not in label else b"b\n1\n2\n", wrong)
+            check(f"{label} is refused", False)
+        except ValueError:
+            check(f"{label} is refused", True)
 
     print("\n" + "=" * 70)
     if FAIL:

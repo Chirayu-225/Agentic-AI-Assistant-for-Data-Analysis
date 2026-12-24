@@ -33,9 +33,12 @@ FORMAT SUPPORT
 from __future__ import annotations
 
 import io
+import re
 import warnings
 
 import pandas as pd
+
+from data_cleaning import findings
 
 SUPPORTED_EXTENSIONS = (".csv", ".txt", ".xlsx", ".xls")
 
@@ -72,7 +75,7 @@ def should_use_large_csv_path(file_bytes: bytes, filename: str) -> bool:
 MAX_RESULT_ROWS = 5000
 
 
-def _pick_best_excel_sheet(file_bytes: bytes, xls: pd.ExcelFile) -> tuple[str, pd.DataFrame]:
+def _pick_best_excel_sheet(file_bytes: bytes, xls: pd.ExcelFile) -> tuple[str, pd.DataFrame, list]:
     """A workbook built as a dashboard — pivot/summary tabs alongside the
     real source tables — is common in the wild, not an edge case: a
     coffee-sales workbook that prompted this function existing had
@@ -118,6 +121,7 @@ def _pick_best_excel_sheet(file_bytes: bytes, xls: pd.ExcelFile) -> tuple[str, p
     import openpyxl
 
     best_name, best_row_count = None, -1
+    with_rows = []                       # the sheets that hold a table: more than one is said, not only chosen
     try:
         wb = openpyxl.load_workbook(io.BytesIO(file_bytes), read_only=True, data_only=True)
         try:
@@ -131,6 +135,8 @@ def _pick_best_excel_sheet(file_bytes: bytes, xls: pd.ExcelFile) -> tuple[str, p
                     row_count = (ws.max_row or 0) - 1
                 except Exception:
                     continue
+                if row_count >= 1 and (ws.max_column or 0) >= 2:
+                    with_rows.append(name)
                 if row_count > best_row_count:
                     best_name, best_row_count = name, row_count
         finally:
@@ -146,9 +152,30 @@ def _pick_best_excel_sheet(file_bytes: bytes, xls: pd.ExcelFile) -> tuple[str, p
         # Every sheet looked empty (or the scan above failed entirely) —
         # fall back to sheet 0 as-is so the caller gets a clear pandas-
         # level error rather than this function silently guessing.
-        return xls.sheet_names[0], pd.read_excel(xls, sheet_name=0)
+        return xls.sheet_names[0], _read_sheet(xls, 0), []
 
-    return best_name, pd.read_excel(xls, sheet_name=best_name)
+    return best_name, _read_sheet(xls, best_name), with_rows
+
+
+def _read_sheet(xls: pd.ExcelFile, sheet) -> pd.DataFrame:
+    """One sheet with every cell as Excel stores it. A cell of TEXT that looks like a number is turned into one only when nothing
+    is lost: pandas would read the text 00123 as 123."""
+    from data_cleaning.number_text import looks_like_codes
+    df = pd.read_excel(xls, sheet_name=sheet, dtype=object)
+    for j in range(df.shape[1]):
+        s = df.iloc[:, j]
+        if not pd.api.types.is_object_dtype(s):
+            continue
+        typed = s.infer_objects()
+        if pd.api.types.is_object_dtype(typed) or pd.api.types.is_string_dtype(typed):
+            texts = [v for v in s if isinstance(v, str)]
+            if not looks_like_codes(texts) and not any(isinstance(v, bool) for v in s):
+                try:
+                    typed = pd.to_numeric(s)
+                except (ValueError, TypeError):
+                    pass
+        df.isetitem(j, typed)
+    return df
 
 
 def _fast_excel_engine():
@@ -163,16 +190,28 @@ def _fast_excel_engine():
     return None
 
 
+def _say(df: pd.DataFrame, notes: list, found: list) -> None:
+    """Adds lines for the cleaning report and findings to a table that was just read."""
+    if notes:
+        df.attrs["reader_notes"] = [*df.attrs.get("reader_notes", []), *notes]
+    if found:
+        findings.add(df, found)
+
+
 def _read_excel_with_engine(file_bytes: bytes, filename: str, engine, na_policy: str = "legacy"):
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", UserWarning)
         xls = pd.ExcelFile(io.BytesIO(file_bytes), engine=engine) if engine else pd.ExcelFile(io.BytesIO(file_bytes))
         if len(xls.sheet_names) == 1:
-            df = pd.read_excel(xls, sheet_name=0)
+            df = _read_sheet(xls, 0)
             return _restore_excel_na(df, file_bytes, xls.sheet_names[0], engine, na_policy)
 
-        sheet_name, df = _pick_best_excel_sheet(file_bytes, xls)
+        sheet_name, df, with_rows = _pick_best_excel_sheet(file_bytes, xls)
         df = _restore_excel_na(df, file_bytes, sheet_name, engine, na_policy)
+        if len(with_rows) > 1:
+            others = ", ".join(f"“{n}”" for n in with_rows if n != sheet_name)
+            words = f"The workbook has {len(with_rows)} sheets with a table. “{sheet_name}” is used, because it has the most rows"
+            _say(df, [f"⚠ {words}. Not used: {others}"], [findings.Finding("sheet", findings.FOUND, "", 1, words, True)])
         print(
             f"[file_reader] '{filename}' has {len(xls.sheet_names)} sheets "
             f"{xls.sheet_names} — auto-selected '{sheet_name}' ({len(df)} rows) "
@@ -288,6 +327,62 @@ def _restore_real_na_tokens(df: pd.DataFrame, file_bytes: bytes, read_kwargs: di
     return out
 
 
+# Bytes that can be a code: a zero in front of another digit, 16 digits or more, or 1E5. Only a file that has one is looked at again.
+_MAYBE_CODES = re.compile(rb"(?<![\d.\-/:])0\d|\d{16}|\d[eE][+-]?\d")
+
+
+def _keep_codes(df: pd.DataFrame, file_bytes: bytes, read_kwargs: dict) -> pd.DataFrame:
+    """Puts back the text of number columns that hold codes. pandas reads 00123 as 123 and 1E5 as 100000, and with one blank in
+    the column 1234567890123456789 loses its last digits. By then the value is gone, so the file is read again as text."""
+    from data_cleaning.number_text import looks_like_codes
+    number = [j for j in range(df.shape[1]) if pd.api.types.is_numeric_dtype(df.iloc[:, j]) and not pd.api.types.is_bool_dtype(df.iloc[:, j])]
+    if not number or not _MAYBE_CODES.search(file_bytes):
+        return df
+    text = pd.read_csv(io.BytesIO(file_bytes), usecols=number, dtype=str, **{k: v for k, v in read_kwargs.items() if k != "usecols"})
+    if len(text) != len(df):
+        raise ValueError("the file could not be read twice in the same way")
+    for k, j in enumerate(number):
+        if looks_like_codes(text.iloc[:, k].dropna().unique()):
+            df.isetitem(j, text.iloc[:, k].set_axis(df.index))
+    return df
+
+
+def _fields_without_a_name(file_bytes: bytes, read_kwargs: dict) -> int:
+    """How many fields the first data line has more than the header: so many columns does pandas take as row names. The index of
+    its table cannot be asked: row names 1, 3, 5 look like a plain one."""
+    import csv
+    with io.TextIOWrapper(io.BytesIO(file_bytes), encoding=read_kwargs.get("encoding", "utf-8-sig"), errors="replace", newline="") as f:
+        lines = (row for row in csv.reader(f, delimiter=read_kwargs.get("sep", ",")) if row and not (len(row) == 1 and not row[0].strip()))
+        try:
+            header, first = next(lines, []), next(lines, [])
+        except csv.Error:
+            return 0
+    return max(0, len(first) - len(header)) if header else 0
+
+
+def _read_csv(file_bytes: bytes, read_kwargs: dict) -> tuple[pd.DataFrame, dict, list]:
+    """-> (table, the arguments that worked, notes). When every line has one field more than the header, pandas takes the first
+    column as row names and every value moves under the wrong name; here the last column gets a name of its own."""
+    notes = []
+    try:
+        df = pd.read_csv(io.BytesIO(file_bytes), **read_kwargs)
+    except UnicodeDecodeError:
+        read_kwargs = {**read_kwargs, "encoding": "latin1"}
+        df = pd.read_csv(io.BytesIO(file_bytes), **read_kwargs)
+        notes.append("⚠ The file is not UTF-8. It was read as Latin-1: check letters with accents")
+    if (extra := _fields_without_a_name(file_bytes, read_kwargs)) and df.shape[1] + extra <= 5000:
+        names = [str(c) for c in df.columns] + [f"column_{len(df.columns) + k + 1}" for k in range(extra)]
+        read_kwargs = {**read_kwargs, "header": 0, "names": names}
+        df = pd.read_csv(io.BytesIO(file_bytes), **read_kwargs)
+        blank = [c for c in names[-extra:] if df[c].isna().all()]
+        if len(blank) == extra:
+            read_kwargs = {**read_kwargs, "usecols": names[:-extra]}
+            df = df[names[:-extra]]
+        else:
+            notes.append("⚠ The lines have more fields than the header. The last column got a name of its own; check that every name stands over the right column")
+    return df, read_kwargs, notes
+
+
 def _read_tabular_file_uncached(file_bytes: bytes, filename: str, na_policy: str = "legacy") -> pd.DataFrame:
     """Raises ValueError for an unrecognised extension, or whatever
     pandas/openpyxl raises for a file that doesn't parse — callers
@@ -327,29 +422,33 @@ def _read_tabular_file_uncached(file_bytes: bytes, filename: str, na_policy: str
 
     if ext in ("csv", "txt"):
         reader_notes: list = []
+        found: list = []
+        semicolons = False
         if na_policy == "safe":
             # STRUCTURE first (stage0_bridge.py): junk lines above the header, footer notes, a "Total" row, rows with an
             # extra field. It returns None when the file has no structural defect, so a clean file reads exactly as before,
             # and it never raises. The legacy policy does not call it.
             from data_cleaning import stage0_bridge
-            repaired, reader_notes, _info = stage0_bridge.repair(file_bytes)
+            repaired, reader_notes, info = stage0_bridge.repair(file_bytes)
+            found = info.get("findings", [])
+            semicolons = info.get("delimiter") == ";"
             if repaired is not None:
                 file_bytes = repaired
         read_kwargs: dict = {}
         delim = detect_delimiter(file_bytes)
         if delim != ",":
             read_kwargs["sep"] = delim
+            semicolons = semicolons or delim == ";"
             name = {";": "semicolon", "\t": "tab", "|": "pipe"}.get(delim, delim)
             reader_notes = list(reader_notes) + [f"✓ Read the file as {name}-separated"]
-        try:
-            df = pd.read_csv(io.BytesIO(file_bytes), **read_kwargs)
-        except UnicodeDecodeError:
-            read_kwargs = {**read_kwargs, "encoding": "latin1"}
-            df = pd.read_csv(io.BytesIO(file_bytes), **read_kwargs)
+        df, read_kwargs, more = _read_csv(file_bytes, read_kwargs)
+        reader_notes = [*reader_notes, *more]
+        df = _keep_codes(df, file_bytes, read_kwargs)
         if na_policy == "safe":
             df = _restore_real_na_tokens(df, file_bytes, read_kwargs)
-            if reader_notes:
-                df.attrs["reader_notes"] = list(reader_notes)   # shown in the cleaning report (cleaning.py)
+            _say(df, reader_notes, found)                       # shown in the cleaning report (cleaning.py)
+        if semicolons:
+            df.attrs["semicolons"] = True                       # such a file often writes 12,50 for twelve and a half
         return df
 
     raise ValueError(

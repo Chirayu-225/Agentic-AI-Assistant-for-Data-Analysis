@@ -30,7 +30,8 @@ MAX_ROWS_FOR_INFERENCE = 300_000
 MIN_AGREEING_ROWS = 3            # a group fills its blanks only when at least this many KNOWN rows agree
 MAX_BLANK_SHARE = 0.25           # ...and only when at most this share of the group is blank
 MIN_DERIVED_ROWS = 20            # a formula between columns must be shown by at least this many rows
-MIN_DERIVED_PURITY = 0.97        # ...and hold on at least this share of them
+MIN_DERIVED_PURITY = 1.0         # ...and hold on every one of them: one row with a discount shows that a blank may have one too
+NEARLY = 0.97                    # a formula that holds on this share is named, but nothing is filled from it
 DERIVED_REL_TOL = 0.005          # relative tolerance when checking a formula (rounding)
 
 
@@ -130,10 +131,11 @@ def _close(a: pd.Series, b: pd.Series) -> pd.Series:
     return (a - b).abs() <= DERIVED_REL_TOL * b.abs().clip(lower=1e-9) + 1e-9
 
 
-def fill_derived(df: pd.DataFrame):
+def fill_derived(df: pd.DataFrame, nearly: list | None = None):
     """Fill numeric blanks that another pair of columns determines EXACTLY: target = A * B or target = A / B. The formula
-    must hold (within rounding) on at least 97% of at least 20 rows that have all three values, and a blank is filled only
-    where both other values are present. Computed from `df` only. -> (new_df, entries)."""
+    must hold (within rounding) on all of at least 20 rows that have all three values, and a blank is filled only where both other
+    values are present. Computed from `df` only. -> (new_df, entries). A formula that some rows break fills nothing; it is added
+    to `nearly`, when a list is given."""
     out = df.copy()
     entries = []
     num = _numeric_cols(df)
@@ -158,7 +160,7 @@ def fill_derived(df: pd.DataFrame):
                         continue
                     pred = A * B if op == "mul" else A / B.where(B != 0)
                     purity = float(_close(pred[have], T[have]).mean())
-                    if purity < MIN_DERIVED_PURITY:
+                    if purity < NEARLY:
                         continue
                     can = miss & A.notna() & B.notna() & (B != 0 if op == "div" else True)
                     cnt = int(can.sum())
@@ -167,6 +169,11 @@ def fill_derived(df: pd.DataFrame):
         if best is None:
             continue
         purity, cnt, a, b, op, pred, can = best
+        if purity < MIN_DERIVED_PURITY:
+            if nearly is not None:
+                nearly.append({"column": str(df.columns[t]), "count": cnt, "from": f"{df.columns[a]}, {df.columns[b]}",
+                               "reason": f"{df.columns[a]} {'x' if op == 'mul' else '/'} {df.columns[b]} gives it on {purity:.1%} of the other rows, not on all"})
+            continue
         new = out.iloc[:, t].astype(float).where(~can, pred.round(6))
         if pdt.is_integer_dtype(df.iloc[:, t]) or str(df.iloc[:, t].dtype) in ("Int64", "Int32"):
             r = new[can]

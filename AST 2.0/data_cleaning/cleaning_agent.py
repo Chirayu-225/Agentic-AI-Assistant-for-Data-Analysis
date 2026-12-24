@@ -277,6 +277,19 @@ def _validators_message(v: dict, suffix: str = "") -> str:
     return f"Repaired {n:,} value{'s' if n != 1 else ''} ({'; '.join(bits)}){suffix}"
 
 
+def _said_message(v: dict) -> str:
+    """What was found and left alone, and which checks could not run. Never silent, and never taken for a repair."""
+    bits = []
+    n = sum(e["count"] for e in v.get("reported") or [])
+    if n:
+        bits.append(f"{n:,} value{'s' if n != 1 else ''} may be wrong and need your decision: nothing was changed there")
+    failed = v.get("failed") or []
+    if failed:
+        from data_cleaning.findings import words
+        bits.append(f"{len(failed)} check{'s' if len(failed) != 1 else ''} could not run: {', '.join(words(f) for f in failed)}")
+    return ". ".join(bits)
+
+
 def _after_facts(df: pd.DataFrame, n_original: int) -> dict:
     """Counts on the table the user ends up with: blanks left per original column, and how many rows each added flag
     column marks. The report shows these instead of counts from an earlier step."""
@@ -339,6 +352,8 @@ def build_summary(out: dict, report: dict, v, kept) -> dict:
         ex = "; ".join(f"{x.get('before')} → {'blank' if x.get('after') is None else x.get('after')}"
                        for x in (e.get("examples") or [])[:3])
         details.append({"column": e["column"], "text": str(e.get("evidence", "")).rstrip(". ") + "." + (f" Examples: {ex}." if ex else "")})
+    reported = [{"column": e["column"], "text": e["evidence"], "rows": int(e["count"])} for e in (v or {}).get("reported") or []]
+    from data_cleaning.findings import words
     for f in filled:
         table.append({"column": f["column"], "change": _fill_words(f), "rows": int(f["count"])})
         details.append({"column": f["column"], "text": f"How it was filled: {str(f.get('value', '')).rstrip('.')}."})
@@ -355,6 +370,8 @@ def build_summary(out: dict, report: dict, v, kept) -> dict:
         "saved": kept is True or out.get("usedForQuestions") is True,
         "missingLeft": int(sum(missing_after.values())),
         "columns": table,
+        "reported": reported,
+        "failedChecks": [words(f) for f in (v or {}).get("failed") or []],
         "flags": [{"column": c, "meaning": _flag_meaning(c, int(flag_rows.get(c, 0)), n_rows)} for c in flags],
         "details": details,
     }
@@ -377,10 +394,12 @@ def run_cleaning_agent(
     if report["total_filled"] and out.get("success"):
         out["message"] = _fill_message(out.get("message"), report, state.get("kept"))
     v = state.get("validators")
-    if v and v["entries"]:
+    if v and (v["entries"] or v.get("reported") or v.get("failed")):
         out["validators"] = {"entries": v["entries"], "changed": v["changed"], "rowsDropped": v["rowsDropped"],
-                             "kept": state.get("kept")}
-        if out.get("success"):
+                             "reported": v.get("reported") or [], "failed": v.get("failed") or [], "kept": state.get("kept")}
+        if out.get("success") and (said := _said_message(v)):
+            out["message"] = f"{said}. {out.get('message') or ''}".strip()
+        if out.get("success") and v["entries"]:
             kept = state.get("kept")
             suffix = ""
             if not report["total_filled"]:      # the fill sentence already says whether the table is kept
@@ -448,18 +467,24 @@ def _run_cleaning_agent(
         # THEN the deterministic value repairs (value_validators.py): impossible negatives, future dates, mixed date
         # formats, units in text, swapped values, near-duplicate rows... Each one needs evidence in the table, reports
         # what it changed, and its blanks come AFTER the fill, so they are never filled back in. No model is involved.
-        validators_report = {"entries": [], "changed": 0, "rowsDropped": 0}
+        validators_report = {"entries": [], "changed": 0, "rowsDropped": 0, "reported": [], "failed": []}
         try:
             from data_cleaning.value_validators import validate_values
             df_rule_cleaned, validators_report = validate_values(df_rule_cleaned)
         except Exception:
             import traceback
             _log_detail("value validators failed; continuing without them", traceback.format_exc())
+            validators_report = {**validators_report, "failed": ["value_checks"]}      # said to the user: not the same as "nothing found"
         # NUMBERS that other columns determine exactly (amount = quantity x unit_price) are computed AFTER the validators, so
         # a blanked impossible value is recovered and a corrupted factor is never used. Exact arithmetic, nothing guessed.
         try:
             from data_cleaning.fill_missing import fill_derived
-            df_rule_cleaned, derived_entries = fill_derived(df_rule_cleaned)
+            nearly: list = []
+            df_rule_cleaned, derived_entries = fill_derived(df_rule_cleaned, nearly)
+            for near in nearly:                             # a rule with exceptions fills nothing; the user reads why
+                for q in fill_report.get("skipped", []):
+                    if q["column"] == near["column"] and q.get("kind") == "no_evidence":
+                        q["reason"] = near["reason"]
             if derived_entries:
                 fill_report = dict(fill_report)
                 fill_report["filled"] = list(fill_report["filled"]) + derived_entries

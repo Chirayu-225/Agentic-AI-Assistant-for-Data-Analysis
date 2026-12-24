@@ -25,12 +25,20 @@ WHAT IT DECIDES
     Because replay is deterministic, a failure is caused by a code change -
     which is exactly when a release should stop.
 
+DECIDED
+    Some expected answers are true only after a person has decided something the cleaner no longer decides alone: that
+    12 rows with a repeated expense_id are copies, that "N." is North. A suite names these decisions in gate.json
+    ("decided"), and they are applied to the file before it is asked about. The questions, the expected answers, the
+    recorded replies and the baseline stay as they were. What the app says BEFORE anybody decided is not measured here:
+    tests/evaluation/test_eval_gate.py checks that the open rows are kept.
+
 EXIT CODES   0 pass   1 gate failed   2 not recorded yet / bad config   3 recording incomplete
              4 recorded, but the recording contains verified-but-wrong answers
 """
 from __future__ import annotations
 
 import argparse
+import io
 import json
 import os
 import sys
@@ -50,6 +58,29 @@ def run_questions(file_bytes: bytes, filename: str, questions: list) -> list:
     """The real /analyze pipeline for each question (model calls go wherever
     the installed cassette sends them)."""
     return eh.run_eval(file_bytes, filename, questions, solver=eh.llm_solver, session_id="gate")
+
+
+def decide(data: bytes, decided: dict) -> bytes:
+    """The CSV as it is after a person's decisions: {"values": {column: {old: new}}, "sameKey": column}. Of rows with one key the
+    fullest is kept, then the first. A decision that fits nothing is an error: it would be a decision about another file."""
+    if not decided:
+        return data
+    import pandas as pd
+    if set(decided) - {"values", "sameKey"}:
+        raise ValueError(f"unknown decision: {sorted(decided)}")
+    t = pd.read_csv(io.BytesIO(data), dtype=str, keep_default_na=False)
+    for column, pairs in decided.get("values", {}).items():
+        gone = [old for old in pairs if old not in set(t[column])]
+        if gone:
+            raise ValueError(f"nothing to change in {column}: {gone}")
+        t[column] = t[column].replace(pairs)
+    key = decided.get("sameKey")
+    if key:
+        if not t[key].duplicated().any():
+            raise ValueError(f"no repeated {key}")
+        filled = (t != "").sum(axis=1)
+        t = t.loc[sorted(filled.groupby(t[key], sort=False).idxmax())]
+    return t.to_csv(index=False).encode("utf-8")
 
 
 def trust_of(r) -> str:
@@ -153,7 +184,7 @@ def main(argv: Optional[list] = None, live: Optional[Callable] = None) -> int:
         questions = eh.load_questions(os.path.normpath(os.path.join(root, s["questions"])))
         cpath = os.path.join(root, "cassettes", f"{name}.json")
         with open(dataset, "rb") as f:
-            data = f.read()
+            data = decide(f.read(), s.get("decided"))
 
         if args.record:
             cassette = Cassette(cpath, mode="record", live=live)

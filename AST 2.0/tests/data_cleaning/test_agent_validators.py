@@ -38,6 +38,8 @@ def orders(n=60, broken=True):
         df.loc[10, ["customer", "region"]] = ["South", "Priya Menon"]  # swapped
         df.loc[20, "unit_price"] = np.nan                              # an ORIGINAL blank: the fill step may fill this one
         df.loc[[3], "order_date"] = ["2098-06-19"]                     # future
+        df["weight"] = [f"{2 + i % 7}.5 kg" for i in range(n)]
+        df.loc[[7, 9], "weight"] = ["2500 g", "4500 g"]                # one unit written in another: the factor is exact
     return df
 
 
@@ -74,9 +76,15 @@ def main():
     got = []
     r = run(orders(), got.append)
     check("broken table: the agent succeeds", r["success"] is True, str(r.get("error")))
-    rules = sorted(e["rule"] for e in r.get("validators", {}).get("entries", []))
-    check("broken table: impossible negatives, a swap and a future date are all repaired",
-          {"impossible_negative", "swapped_values", "future_date"} <= set(rules), str(rules))
+    # Accepted design, section 6 and proofs 22 and 23: negatives, future dates and swaps are found and said, and never changed without asking.
+    said = sorted(e["rule"] for e in r.get("validators", {}).get("reported", []))
+    check("broken table: impossible negatives, a swap and a future date are all reported",
+          {"impossible_negative", "swapped_values", "future_date"} <= set(said), str(said))
+    rules = sorted(e["rule"] for e in r["validators"]["entries"])
+    check("broken table: the weights in another unit are repaired, and nothing else is", rules == ["unit_in_text"], str(rules))
+    check("broken table: what was reported carries counts and examples, and says that nothing was changed",
+          all(e["count"] >= 1 and e["examples"] and "Nothing was changed" in e["evidence"] for e in r["validators"]["reported"]))
+    check("broken table: the message says that values need a decision", "need your decision" in r["message"], r["message"])
     check("broken table: the block carries counts and examples",
           all(e["count"] >= 1 and e["examples"] for e in r["validators"]["entries"]))
     check("broken table: the banner leads with what was repaired", r["message"].startswith("Repaired "), r["message"][:90])
@@ -84,12 +92,11 @@ def main():
           "saved as a new version and used for your questions" in r["message"], r["message"])
     check("broken table: the working table was stored exactly once", len(got) == 1, str(len(got)))
     t = got[0]
-    check("working table: the two negative quantities are blank (not flipped, not filled)", t["quantity"].isna().sum() == 2 and (t["quantity"].dropna() > 0).all(),
-          str(t["quantity"].isna().sum()))
-    check("working table: the swapped pair is back in place", t["customer"][10] == "Priya Menon" and t["region"][10] == "South")
-    check("working table: the future date is blank", pd.isna(t["order_date"][3]))
-    check("working table: the validators' blanks were NOT filled back in (the fill step ran first)",
-          t["quantity"].isna().sum() == 2 and pd.isna(t["order_date"][3]))
+    check("working table: the two negative quantities are as they were in the file", t["quantity"][4] == -14 and t["quantity"][11] == -3 and t["quantity"].isna().sum() == 0,
+          str(t["quantity"].tolist()[:12]))
+    check("working table: the swapped pair is as it was in the file", t["customer"][10] == "South" and t["region"][10] == "Priya Menon")
+    check("working table: the future date is as it was in the file", str(t["order_date"][3])[:10] == "2098-06-19", str(t["order_date"][3]))
+    check("working table: 2500 g among kilograms is 2.5", t["weight"][7] == 2.5 and t["weight"][9] == 4.5, str(t["weight"].tolist()[:10]))
     check("response: the stats are over the repaired table", r["after"]["rows"] == 60)
 
     # 2. a clean table: nothing to report, nothing stored
@@ -109,7 +116,17 @@ def main():
     finally:
         value_validators.validate_values = real
     check("validator crash: the agent still succeeds", r["success"] is True)
-    check("validator crash: no validators block and nothing leaks", "validators" not in r and "boom" not in str(r) and "secret" not in str(r))
+    # Proof 27: a check that crashed must not look like "nothing found".
+    check("validator crash: it is said, and nothing leaks", r["validators"]["failed"] == ["value_checks"] and not r["validators"]["entries"] and "could not run" in r["message"]
+          and "boom" not in str(r) and "secret" not in str(r), str(r.get("validators")) + r["message"])
+    real_rule = value_validators._RULES
+    value_validators._RULES = tuple((c, rule, (lambda *a: 1 / 0) if c == "units" else fix) for c, rule, fix in real_rule)
+    try:
+        r = run(orders())
+    finally:
+        value_validators._RULES = real_rule
+    check("one rule crashes: the others still report, and the failed one is named", r["validators"]["failed"] == ["units"] and len(r["validators"]["reported"]) >= 3
+          and "1 check could not run: units" in r["message"] and r["summary"]["failedChecks"] == ["units"], r["message"])
 
     # 4. storing fails: the banner says not kept, never used
     def boom(table):

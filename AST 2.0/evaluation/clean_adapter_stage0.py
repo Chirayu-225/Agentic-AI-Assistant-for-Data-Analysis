@@ -15,11 +15,12 @@ Only the reader changed, so any difference from the baseline is the reader's doi
 
 from __future__ import annotations
 
-from evaluation.clean_adapt import _pred, build_predictions, failure, norm_col
+from evaluation.clean_adapt import _pred, build_predictions, failure, norm_col, said_predictions
 from evaluation.clean_adapter_legacy import cell_text, clean_with_provenance
+from data_cleaning import findings
 from data_cleaning.clean_read import read
 
-CAPABILITIES = {"fix", "blank", "quarantine", "ignore", "keep", "flag"}
+CAPABILITIES = {"fix", "blank", "quarantine", "ignore", "keep", "flag", "ask"}
 PANDAS_NA = {"", "#N/A", "#N/A N/A", "#NA", "-1.#IND", "-1.#QNAN", "-NaN", "-nan", "1.#IND", "1.#QNAN", "<NA>",
              "N/A", "NA", "NULL", "NaN", "None", "n/a", "nan", "null"}
 
@@ -78,7 +79,7 @@ def run(case_id: str, data: bytes, companions: dict) -> dict:
     out = t["out"]
     text_rows = [[cell_text(v) for v in r] for r in out.itertuples(index=False, name=None)]
     doc = build_predictions(case_id, raw, names, [str(c) for c in out.columns], text_rows, t["lines"], t["log"], CAPABILITIES)
-    doc["predictions"] += preds
+    doc["predictions"] += preds + said_predictions(findings.of(out), raw["header"])
     doc["structure"] = structure
     doc["gate"] = gate
     return doc
