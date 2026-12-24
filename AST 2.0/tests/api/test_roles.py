@@ -15,30 +15,34 @@ import io
 import json
 import os
 import uuid
+from datetime import date, time
 
 from tests.support.fake_ai import declared
-from tests.support import signed, signing
+from tests.support import checks, signed, signing
 
 FAIL = []
 H = {"x-service-secret": signing.SERVICE_SECRET}
 MARK = "Zanzibar"           # is in every file of the team, and nowhere else
-ORDERS = b"order_id,customer_id,amount,note\n" + b"".join(b"%d,%d,%d,Zanzibar\n" % (i, i % 4, i * 10) for i in range(1, 21)) + b"21,1,210,\n21,1,210,\n"
+ORDERS = b"order_id,customer_id,amount,note,day\n" + b"".join(b"%d,%d,%d,Zanzibar,2026-11-%02d\n" % (i, i % 4, i * 10, i) for i in range(1, 21)) + b"21,1,210,,2026-11-21\n21,1,210,,2026-11-21\n"
 PEOPLE = b"customer_id,country\n0,Zanzibar\n1,Kenya\n2,Japan\n3,Chile\n"
 TEXT = b"The Zanzibar contract. The notice period is 30 days."
 DOC, DATA, ITEM, RESULT = "/documents/{document_id}", "/datasets/{dataset_id}", "/history/{item_id}", "/results/{item_id}"
+FEED, METRIC, KPI, ALERT, SCHEDULE, BOARD, BRIEF = "/feeds/{feed_id}", "/metrics/{metric_id}", "/kpis/{kpi_id}", "/alerts/{alert_id}", "/schedules/{schedule_id}", "/dashboards/{dashboard_id}", "/briefs/{brief_id}"
+ENTRY = "/memory/{entry_id}"
 READS = {("POST", p) for p in ("/profile", "/pii/scan", "/clean", "/data-checks", "/clean/audit", "/jobs/status", "/jobs/latest", "/rag/index/status", "/privacy/preview", DATA + "/open", DOC + "/open")} \
-    | {("GET", p) for p in ("/workspace", "/privacy", "/outside-tokens", "/datasets", "/documents", "/history", "/results", DATA, DOC, ITEM, RESULT)}
+    | {("GET", p) for p in ("/workspace", "/privacy", "/outside-tokens", "/datasets", "/documents", "/history", "/results", "/feeds", "/metrics", "/kpis", "/alerts", "/schedules", "/dashboards", "/briefs", "/memory", DATA, DOC, ITEM, RESULT, FEED, FEED + "/columns", METRIC, METRIC + "/why", METRIC + "/forecast", KPI, ALERT, SCHEDULE, BOARD, BRIEF)}
 DOWNLOADS = {("POST", "/clean/audit/csv"), ("POST", "/multi-table/result")}
 CHANGES = {("POST", p) for p in ("/upload", "/connect/google-drive", "/connect/mysql", "/connect/postgres", "/analyze", "/auto-analyze", "/auto-analyze/start", "/auto-analyze/chart",
                                  "/auto-analyze/follow-up", "/clean/agent", "/clean/agent/start", "/clean/fill", "/clean/scale", "/clean/duplicates", "/jobs/cancel", "/rag/index",
-                                 "/rag/index/start", "/rag/index/cancel", "/rag/query", "/rag/insights", "/multi-table/query", "/privacy/column", "/privacy/allow")} \
-    | {("PATCH", DATA)} | {(m, p + d) for p in (DATA, DOC, ITEM, RESULT) for m, d in (("GET", "/deletion"), ("DELETE", ""))}
+                                 "/rag/index/start", "/rag/index/cancel", "/rag/query", "/rag/insights", "/multi-table/query", "/privacy/column", "/privacy/allow",
+                                 "/feeds", "/feeds/offer", FEED + "/files", FEED + "/leave-out", FEED + "/daily", "/metrics", "/metrics/preview", "/metrics/from-words", "/metrics/suggestions", "/metrics/from-answer", "/kpis", "/dashboards", BOARD + "/pin", BOARD + "/unpin", "/briefs", "/briefs/schedule", BRIEF + "/decide", BRIEF + "/again", BRIEF + "/write", METRIC + "/explain", "/memory", "/memory/preview", "/metrics/investigate")} \
+    | {("PATCH", DATA), ("PATCH", FEED), ("PATCH", METRIC), ("PATCH", KPI), ("PATCH", ALERT), ("PATCH", BOARD), ("PATCH", BRIEF), ("PATCH", ENTRY)} | {(m, p + d) for p in (DATA, DOC, ITEM, RESULT, FEED, METRIC, KPI, BOARD, BRIEF, ENTRY) for m, d in (("GET", "/deletion"), ("DELETE", ""))}
 TEAM = {("POST", "/workspace/" + p) for p in ("rename", "invite", "withdraw", "role", "remove", "delete")} | {("GET", "/workspace/deletion"), ("POST", "/privacy"), ("POST", "/privacy/outside"), ("POST", "/outside-tokens")}          # who may do what there: tests/api/test_teams.py, test_privacy_levels.py, test_outside_tokens.py
 PERSON = {("GET", "/workspaces"), ("POST", "/workspaces"), ("POST", "/invitations/answer"), ("GET", "/me"), ("GET", "/me/deletion"), ("POST", "/me/delete"), ("GET", "/my-activity"), ("POST", "/auth/sign-out"), ("POST", "/outside-tokens/end"), ("GET", "/admin/stats"),
           ("GET", "/admin/service"), ("GET", "/admin/people"), ("GET", "/admin/jobs"), ("POST", "/admin/limit"), ("POST", "/admin/pause")}
 NO_USER = {("GET", "/health"), ("POST", "/auth/sign-in")}
 OUTSIDE = {("POST", "/outside/" + p) for p in ("list-data", "describe-dataset", "calculate", "search-document", "list-answers", "get-answer")}          # by access token: tests/api/test_outside_reading.py
-TEAM_TABLES = ("datasets", "dataset_versions", "documents", "history", "results", "result_sources", "jobs", "job_results", "workspace_members", "workspaces")
+TEAM_TABLES = ("datasets", "dataset_versions", "documents", "history", "results", "result_sources", "jobs", "job_results", "workspace_members", "workspaces", "feeds", "feed_files", "metrics", "metric_versions", "metric_runs", "metric_values", "kpis", "alert_rules", "alerts", "schedules", "dashboards", "dashboard_tiles", "briefs", "brief_sources", "brief_writers", "memory_entries")
 
 
 def check(label, cond, detail=""):
@@ -76,6 +80,7 @@ class Things:
     """One of everything, made by this person in the workspace that is open."""
 
     def __init__(self, who, prefix=""):
+        from storage import brief_rows, feeds, schedules
         up = lambda data, name: send(who, "POST", "/upload", data=data, headers={"x-filename": prefix + name}).json()["url"]
         self.prefix, self.orders, self.people, self.contract = prefix, up(ORDERS + prefix.encode(), "orders.csv"), up(PEOPLE, "people.csv"), up(TEXT + prefix.encode(), "contract.txt")
         self.doc = send(who, "POST", "/rag/index", self.file(self.contract, "contract.txt")).json()["doc_id"]
@@ -84,9 +89,32 @@ class Things:
         joined = send(who, "POST", "/multi-table/query", self.join()).json()
         self.joined, self.result = joined["resultId"], joined["saved"]["id"]
         self.dataset = next(d["id"] for d in send(who, "GET", "/datasets").json()["datasets"] if d["name"] == prefix + "orders.csv")
+        self.feed = send(who, "POST", "/feeds", self.regular(prefix + "Zanzibar sales")).json()["feed"]["id"]
+        self.metric = send(who, "POST", "/metrics", self.measured(prefix + "Zanzibar rows")).json()["metric"]["id"]
+        self.kpi = send(who, "POST", "/kpis", {"metricId": self.metric, **self.watched()}).json()["kpi"]["id"]
+        checks.do()
+        self.alert = next(a["id"] for a in send(who, "GET", "/alerts").json()["alerts"] if a["kpiId"] == self.kpi)
+        self.schedule = str(schedules.put(signed.space(who.workspace, "asha", "owner") if who.workspace else who.user_id, "brief", None, 1, time(8), "UTC", True).id)
+        self.board = send(who, "POST", "/dashboards", {"name": prefix + "Zanzibar page"}).json()["dashboard"]["id"]
+        self.tile = send(who, "POST", f"/dashboards/{self.board}/pin", {"what": "metric", "id": self.metric}).json()["dashboard"]["tiles"][0]["id"]
+        self.entry = send(who, "POST", "/memory", {"kind": "note", "text": prefix + "Zanzibar opened in March", "feedId": self.feed}).json()["entry"]["id"]
+        mine = signed.space(who.workspace, "asha", "owner") if who.workspace else who.user_id
+        table = feeds.get(mine, self.feed)
+        self.brief = str(brief_rows.add(mine, date(2026, 11, 16), {"name": "week of 16 Nov 2026", "figures": [{"name": prefix + "Zanzibar rows"}]}, [{"text": prefix + "Zanzibar text"}], [],
+                                        [brief_rows.Source(table.id, table.current.dataset_id, table.current.version_id, table.current.complete_to)], True))
+        assert brief_rows.decide(mine, self.brief, brief_rows.get(mine, self.brief).sha256, True) == "done"         # so that a viewer may read it
 
     def file(self, url=None, name="orders.csv"):
         return {"fileUrl": url or self.orders, "filename": self.prefix + name}
+
+    def regular(self, name):
+        return {"name": name, "datasetId": self.dataset, "dateColumn": "day", "completeTo": "2026-11-21"}
+
+    def measured(self, name):
+        return {"feedId": self.feed, "name": name, "definition": {"calculation": {"agg": "sum", "column": "amount"}}}
+
+    def watched(self):
+        return {"target": 5, "rules": [{"kind": "limit", "settings": {"above": 1}}]}
 
     def join(self):
         return {"query": "orders with their country", "datasets": [{"alias": "orders", **self.file()}, {"alias": "people", **self.file(self.people, "people.csv")}]}
@@ -98,11 +126,13 @@ class Things:
                    "/rag/index": self.file(self.contract, "contract.txt"), "/rag/index/start": self.file(self.contract, "contract.txt"),
                    "/rag/index/status": {"jobId": self.doc}, "/rag/index/cancel": {"jobId": self.doc}, "/jobs/status": {"jobId": self.long}, "/jobs/cancel": {"jobId": self.long},
                    "/rag/query": {"docId": self.doc, "filename": "contract.txt", "query": "the notice period?"}, "/rag/insights": {"docId": self.doc, "filename": "contract.txt"},
-                   "/connect/google-drive": {"link": "x"}, "/connect/mysql": {}, "/connect/postgres": {}, DATA: {"name": "renamed.csv"}}
+                   "/connect/google-drive": {"link": "x"}, "/connect/mysql": {}, "/connect/postgres": {}, DATA: {"name": "renamed.csv"}, "/feeds": self.regular(str(uuid.uuid4())), FEED: {"name": self.prefix + "Zanzibar sales"},
+                   FEED + "/files": {"datasetId": self.dataset, "completeTo": "2026-11-21"}, FEED + "/leave-out": {"datasetId": self.dataset}, FEED + "/daily": {"link": "x"}, "/metrics": self.measured(str(uuid.uuid4())), "/metrics/preview": self.measured("x"), "/metrics/from-words": {"feedId": self.feed, "text": "number of orders"}, "/metrics/suggestions": {"feedId": self.feed}, "/kpis": {"metricId": self.metric, "period": "month"}, KPI: self.watched(), ALERT: {"state": "seen", "note": "n"}, "/metrics/investigate": {"question": f"Why did {self.prefix}Zanzibar rows change?"}, "/memory": {"kind": "note", "text": str(uuid.uuid4())}, "/memory/preview": {"kind": "note", "text": "x y"}, ENTRY: {"enabled": True}, BRIEF: {"seen": "0" * 64, "lines": ["x"]}, BRIEF + "/decide": {"seen": "0" * 64, "approve": True}, "/metrics/from-answer": {"answerId": self.answer}, "/dashboards": {"name": str(uuid.uuid4())}, BOARD: {"name": self.prefix + "Zanzibar page"}, BOARD + "/pin": {"what": "answer", "id": self.answer}, BOARD + "/unpin": {"tileId": self.tile},
+                   METRIC: {**self.measured(self.prefix + "Zanzibar rows"), "version": 1}}
         return special.get(path, self.file())
 
     def ask(self, who, method, path):
-        ids = {"dataset_id": self.dataset, "document_id": self.doc, "item_id": self.result if path.startswith("/results") else self.answer}
+        ids = {"dataset_id": self.dataset, "document_id": self.doc, "item_id": self.result if path.startswith("/results") else self.answer, "feed_id": self.feed, "metric_id": self.metric, "kpi_id": self.kpi, "alert_id": self.alert, "schedule_id": self.schedule, "dashboard_id": self.board, "brief_id": self.brief, "entry_id": self.entry}
         if path == "/upload":
             return send(who, method, path, data=b"a,b\n1,2\n", headers={"x-filename": "new.csv"})
         return send(who, method, path.format(**ids), None if method in ("GET", "DELETE") else self.body(path))
@@ -212,9 +242,9 @@ def main():
     add = "INSERT INTO datasets (workspace_id, name, file_sha256, bytes, source) VALUES (%s, 'planted', repeat('c', 64), 1, 'upload')"
     check("adding a row: editor yes, viewer, former member and stranger no", [attempt(n, add, sales) for n in ("cleo", "dan", "eve")] == ["InsufficientPrivilege"] * 3, attempt("cleo", add, sales))
     check("... nor into another workspace than the one that is open", attempt("ben", add, other) == attempt("asha", add, str(asha.user_id)) == "InsufficientPrivilege")
-    updates = [f"UPDATE {t} SET {c}" for t, c in (("datasets", "name = 'x'"), ("documents", "name = 'x'"), ("results", "title = 'x'"), ("jobs", "status = 'cancelled'"))]
+    updates = [f"UPDATE {t} SET {c}" for t, c in (("datasets", "name = 'x'"), ("documents", "name = 'x'"), ("results", "title = 'x'"), ("jobs", "status = 'cancelled'"), ("feeds", "name = 'x'"), ("feed_files", "state = 'held'"), ("metrics", "name = 'x'"), ("kpis", "target = 9"), ("alert_rules", "enabled = false"), ("alerts", "state = 'closed'"), ("schedules", "enabled = false"), ("dashboards", "name = 'x'"), ("dashboard_tiles", "position = 9"), ("briefs", "lines = '[]'"))]
     check("changing rows: none for the three", {attempt(n, u) for n in ("cleo", "dan", "eve") for u in updates} == {0}, [attempt(n, u) for n in ("cleo", "dan") for u in updates])
-    functions = {"ast_erase_dataset": things.dataset, "ast_erase_document": things.doc, "ast_erase_history": things.answer, "ast_erase_result": things.result}
+    functions = {"ast_erase_dataset": things.dataset, "ast_erase_document": things.doc, "ast_erase_history": things.answer, "ast_erase_result": things.result, "ast_erase_feed": things.feed, "ast_erase_metric": things.metric, "ast_erase_kpi": things.kpi, "ast_erase_dashboard": things.board, "ast_unpin": things.tile, "ast_erase_brief": things.brief}
     before = state()
 
     def call(name, sql, *p):
@@ -285,9 +315,10 @@ def main():
 
     print("\n== the person and the workspace ==")
     from jobs import ai_calls
-    from llm import llm_provider
+    from llm import llm_provider, resilience
     from storage import owner
     ai_calls.count_in_the_database()
+    resilience.reset_breakers()             # the requests above asked a provider that has no key here
     llm_provider._call_groq = lambda *a, **k: "ok"
     calls = lambda: dict(root.execute("SELECT user_id::text, calls FROM usage_daily").fetchall())
     root.execute("DELETE FROM usage_daily")
@@ -312,13 +343,18 @@ def main():
     print("\n== deleting in a team ==")
     hers = Things(inside["owner"], "asha-")
     refusal = "Only the person who added this"
-    kinds = {DATA: "dataset", DOC: "doc", ITEM: "answer", RESULT: "result"}
+    kinds = {DATA: "dataset", DOC: "doc", ITEM: "answer", RESULT: "result", FEED: "feed", METRIC: "metric", KPI: "kpi", BOARD: "board", BRIEF: "brief", ENTRY: "entry"}
     for path in kinds:
         said = [hers.ask(inside["editor"], m, path + d).json() for m, d in (("GET", "/deletion"), ("DELETE", ""))]
         check(f"DELETE {path}: an editor is told that it is the owner's", all(s["success"] is False and refusal in s["error"] for s in said), said)
-    check("... and all of it is still there", all(hers.ask(inside["owner"], "GET", p).json()["success"] for p in kinds))
-    for path in (RESULT, ITEM, DOC, DATA):
-        check(f"DELETE {path}: an editor deletes what they added", things.ask(inside["editor"], "DELETE", path).json() == {"success": True})
+    check("... and all of it is still there", all(hers.ask(inside["owner"], "GET", p + ("/deletion" if p == ENTRY else "")).json()["success"] for p in kinds))
+    for path in (ENTRY, BRIEF, BOARD, KPI, METRIC, FEED, RESULT, ITEM, DOC, DATA):
+        if path == BRIEF:
+            said = things.ask(inside["editor"], "DELETE", path).json()
+            check("DELETE a brief: only an owner, whoever made it", said["success"] is False and database_call(ben_space, "ast_erase_brief", things.brief) is False
+                  and things.ask(inside["owner"], "DELETE", path).json() == {"success": True}, said)
+        else:
+            check(f"DELETE {path}: an editor deletes what they added", things.ask(inside["editor"], "DELETE", path).json() == {"success": True})
         check(f"... and an owner what an editor added or they did themselves", hers.ask(inside["owner"], "DELETE", path).json() == {"success": True})
     gone = [things.contract, hers.contract, hers.orders]
     check("the uploads that nothing uses any more are gone from the team's folder", not [f for f in state()["files"] if any(u[8:] in f for u in gone)], state()["files"])

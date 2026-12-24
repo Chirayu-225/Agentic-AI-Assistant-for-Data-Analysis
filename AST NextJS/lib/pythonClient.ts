@@ -10,6 +10,7 @@
  *                          could call the service directly
  */
 
+import { MOST_TEXT } from "@/lib/bi";
 import type { ServiceChange, ServicePart } from "@/lib/service";
 import type { NewOutsideToken, OutsidePrograms, OutsideRight, OutsideSwitch } from "@/lib/outside";
 import type { PrivacyAnswer, PrivacyChoices, PrivacyStep } from "@/lib/privacy";
@@ -50,6 +51,7 @@ export interface AnalyzeRequest {
   fileUrl: string; // "local://<id>" from /api/upload (or any http(s) URL) — the Python service loads the file from here
   filename: string;
   query: string;
+  withoutRules?: boolean; // the saved rules of the workspace are switched off for this question
 }
 
 export interface AnalyzeResponse {
@@ -69,6 +71,8 @@ export interface AnalyzeResponse {
   rowsAnalyzed?: number | null;
   resultRows?: number | null;
   llmFallbackUsed?: boolean; // true when the backup model produced this answer
+  // What the workspace remembers and this answer used: words, rules and notes that a person saved.
+  remembered?: { used: { id: string; kind: "word" | "rule" | "note"; text: string }[]; sentence: string; rules: boolean; rulesOff: boolean };
 }
 
 export interface RagIndexRequest {
@@ -1045,7 +1049,7 @@ export interface OpenDatasetResponse {
 }
 
 // Anything that is not an id is asked for as one that does not exist, so it can never name another route.
-const idOrNone = (id: string) => (/^[0-9a-f-]{36}$/i.test(id) ? id : "none");
+export const idOrNone = (id: string) => (/^[0-9a-f-]{36}$/i.test(id) ? id : "none");
 const datasetPath = (id: string) => `/datasets/${idOrNone(id)}`;
 
 export async function listDatasets(who: SignedIn, search: string): Promise<DatasetListResponse> {
@@ -1110,9 +1114,9 @@ export interface SavedItemRow {
   id: string;
   addedBy?: string; // in a team: who asked
   type: "answer" | "result"; // which address opens it: /history or /results
-  kind: "question" | "follow_up" | "auto_analyze" | "join" | "document_question" | "document_insights" | "outside_calculation";
+  kind: "question" | "follow_up" | "auto_analyze" | "join" | "document_question" | "document_insights" | "explanation" | "investigation" | "outside_calculation";
   title: string;
-  status: "cross_checked" | "not_checked" | "not_answered" | "beta" | "findings";
+  status: "cross_checked" | "not_checked" | "not_answered" | "beta" | "findings" | "computed_twice";
   findings?: number; // with status "findings": how many there are, and how many were verified
   verified?: number;
   datasets: string[]; // for an answer about a document: the document's name
@@ -1208,6 +1212,25 @@ export async function getServicePart(who: SignedIn, part: ServicePart, query: st
 
 export async function changePerson(who: SignedIn, { change, ...body }: ServiceChange): Promise<{ success: boolean; error?: string }> {
   return callPythonService(who, `/admin/${change}`, body);
+}
+
+// ── Regular tables and what is built on them (lib/bi.ts, bi_routes.py) ─────────
+/** The JSON object of a request, or null when there is none or it is too long. */
+export async function bodyOf(request: Request): Promise<Record<string, unknown> | null> {
+  const text = await request.text().catch(() => "");
+  if (!text || text.length > MOST_TEXT) return null;
+  try {
+    const body: unknown = JSON.parse(text);
+    return typeof body === "object" && body !== null && !Array.isArray(body) ? (body as Record<string, unknown>) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** `parts` are names from lib/bi.ts and checked ids: the routes below app/api/bi pass nothing else. */
+export async function callBi(who: SignedIn, method: "GET" | "POST" | "PATCH", parts: string[], body: object | null, query?: URLSearchParams): Promise<{ success: boolean; error?: string }> {
+  const asked = query?.toString().slice(0, 1000);
+  return (await send(who, method, `/${parts.join("/")}${asked ? `?${asked}` : ""}`, body, FILE_READ_TIMEOUT_MS)).json();
 }
 
 export async function getAnswer(who: SignedIn, id: string): Promise<SavedItemResponse> {

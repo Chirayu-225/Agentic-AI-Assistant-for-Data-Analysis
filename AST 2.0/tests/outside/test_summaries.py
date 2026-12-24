@@ -182,7 +182,7 @@ def lists():
     check("the sum of one row is the value of a cell, so it is masked like one", isinstance(one.rows[0][1], str), one.rows)
     check("... and so is a small table", not isinstance(ask(["remark"], frame=t.head(20)), str))
     top = ask([], "max", "tel")
-    from outside import clean_text
+    from security import clean_text
     out = clean_text.clean(top.rows[0][0])[0]
     check("a largest value that looks like a phone number leaves as text, so it is masked; a sum is a number", isinstance(top.rows[0][0], str) and "98765" not in out and ask([], "sum", "tel").rows == [[sum(range(120)) + 120 * 9876543210]], top.rows)
     first = ask(["shop no"])

@@ -5,7 +5,7 @@ Quality Agent runs.
     python -m jobs.worker           in a window of its own; Ctrl+C ends it
     python -m start                 the backend and a worker together
 
-Any number of workers may run: a job is taken by one of them. A worker does one short job and two long ones at a time (AT_ONCE), so
+Any number of workers may run: a job is taken by one of them. A worker does one short job, two long ones and one check at a time (AT_ONCE), so
 a long job does not hold up the documents of others. They share one process, and with it the memory for the libraries. Each job is
 done under its user's id, so the row rules, the folders and the AI limits are that user's.
 
@@ -30,14 +30,14 @@ if __name__ == "__main__":
 from audit import audit_log
 from auth import service as auth_service
 from erasure import erase           # noqa: F401 - from now on this process follows the signals of a deletion
-from jobs import ai_calls, dataset_jobs, indexing
+from jobs import ai_calls, brief_job, check_job, clock, dataset_jobs, fetch_job, indexing, investigation_job
 from jobs.lease import Lease, Lost
 from rag.warmup import start_warmup
 from llm import llm_provider, resilience
 from storage import database, documents, in_use, job_queue, pulse, work_locks
 
 LOOK_EVERY_S = 2.0
-AT_ONCE = {job_queue.SHORT: 1, job_queue.LONG: 2}       # a long job mostly waits for the AI
+AT_ONCE = {job_queue.SHORT: 1, job_queue.LONG: 2, job_queue.CHECKS: 1}       # a long job mostly waits for the AI
 SAVE_WAIT_S = 5.0                   # told to end: how long a job that is saving its result may go on
 PUT_BACK_S = 5.0                    # a deletion is waiting for the job's document: it is decided within that time, or a few of them
 WITH_PARENT = "--with-parent"       # end when the program that started this one does: its end of the pipe closes
@@ -167,6 +167,10 @@ WORK: dict[str, Work] = {
     job_queue.INDEX: Work(indexing.run, lambda job, e: documents.fail(job, documents.FAILED)),
     job_queue.REPORT: Work(dataset_jobs.report),
     job_queue.AGENT: Work(dataset_jobs.agent),
+    job_queue.CHECK: Work(check_job.run, check_job.failed),
+    job_queue.BRIEF: Work(brief_job.run, brief_job.failed),
+    job_queue.INVESTIGATE: Work(investigation_job.run, investigation_job.failed),
+    job_queue.FETCH: Work(fetch_job.run, fetch_job.failed),
 }
 
 
@@ -203,6 +207,7 @@ def main(args: list[str]) -> int:
         _end_with_parent(worker)
     start_warmup()
     alive = pulse.Pulse("worker", lambda: resilience.providers(llm_provider.fallback_configured())).start()
+    clock.start(worker.ending)
     print("[worker] ready. It does the waiting jobs until it is stopped", flush=True)
     worker.run()
     alive.stop()

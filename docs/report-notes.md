@@ -232,6 +232,62 @@ A test makes every allowed calculation on twelve made-up tables and shows that n
 **How it was tested.** `test_outside_passages.py` compares the passages with those of the page. It plants a forged end, an instruction and a web address in a document. It tries every position of the switch, both strict privacy levels, a document with much personal data, and a document that is deleted during the search.
 **Limits.** Names of people in a text are not masked. An instruction in a document still reaches the outside program, as marked data.
 
+## Regular tables and metrics
+
+**What it does.** A person says which file is the regular data of something, such as orders, and until which day it is complete. On it they define metrics: named calculations that everybody in the workspace uses in the same way.
+**How it works.** A newer file takes the place of the old one only after code has compared the two. With a missing column, another type or lost weeks it is held. A definition is a closed form: one calculation or a ratio, filters, a unit, columns to split by. Each value is computed with DuckDB and with pandas and is kept only when both agree. A change makes a new version. The AI may write a definition from words, but it is checked like something that a person sent.
+**How it was tested.** `test_calculations.py` has three made-up tables with changes planted on purpose; the expected figures were written down before the code. In 10,000 random cases the parts add up to the whole. Two uploads at once, a damaged file and every role were tried.
+**Limits.** Files up to 50 MB with a date column. Weeks from Monday and calendar months only. A wrong definition gives a wrong figure that both computations agree on.
+
+## Monitoring, alerts and schedules
+
+**What it does.** The app checks watched figures after each newer file and raises an alert when a rule is broken. An owner can have a shared sheet read once a day.
+**How it works.** A check is a job in the queue and asks no AI. The database allows one alert for a rule and a period, so two workers cannot make two. A schedule works with the rights of the owner who switched it on, and stops by itself when that person is no owner any more.
+**How it was tested.** `test_monitoring.py`, `test_clock.py` and `test_daily_sheet.py`: a crash in the middle, two workers, a computer that was off for three weeks, a person who was removed, a sign-in page in place of the sheet. No real Google address was used.
+**Limits.** Alerts appear only in the app. Nothing happens while the worker is off. Limits that are chosen badly give too many or too few alerts.
+
+## Why did it change, and what comes next
+
+**What it does.** Shows in which groups a change is, whether the data itself looks odd, and a forecast with a range.
+**How it works.** The parts are computed by code and must add up to the change, or they are not shown. Five simple forecast methods are tried on the past of the metric, and the best one is used if it is good enough.
+**How it was tested.** `test_outlook.py` changes the future and checks that the forecast stays the same, so no later value is ever read. On made-up series the range holds the real value as often as it says.
+**Limits.** It shows where, never the cause. Many real series are too short or too uneven for a forecast, and the app then gives none.
+
+## Dashboards and the weekly brief
+
+**What it does.** Dashboards show pinned metrics and saved answers. Every week the app makes a draft brief about the watched figures, and a person approves it.
+**How it works.** All facts are computed before a word is written. Approving names a check sum of the exact text and figures that the person saw; if anything changed since, the database refuses. An approved brief cannot be changed, not even by the app.
+**How it was tested.** `test_briefs.py` and `test_dashboards.py`: two approvals at once, data that changed after the page was opened, a viewer who sends the request directly, a deleted source file.
+**Limits.** A person can approve without reading. A PDF that was downloaded cannot be taken back. Whole Auto-Analyze reports cannot be pinned.
+
+## Sentences by the AI, without figures
+
+**What it does.** The AI can add a few sentences to a brief, an explanation or an investigation.
+**How it works.** It never sees a figure. It writes named slots, and code puts the figures in. Beside slots it may use only words from a short fixed list, without directions, sizes, causes or "not". A sentence that breaks a rule is dropped. Without a usable sentence the text made by code stays.
+**How it was tested.** `test_writer.py`: figures in digits and in words, a false direction, two facts mixed, a metric whose name is an instruction, a crash after the call, no calls left, *Strict* and *No AI*.
+**Limits.** The sentences are simple. How often a real model writes usable ones was not measured.
+
+## Memory and investigations
+
+**What it does.** A workspace can remember words, rules and notes. *Investigate* answers why a metric changed with specialists that each do one fixed step.
+**How it works.** People write the memory, never the AI, and entries with personal data are refused. Rules are filters that code applies. An investigation runs as a job with at most 8 steps, 120 seconds and 3 AI calls. The specialists can only read; the list of functions they can reach is checked by a test.
+**How it was tested.** `test_memory.py` and `test_investigation.py`: a planted instruction in a note, a role that is taken away in the middle, each limit, newer data in the middle, and the whole answer without AI.
+**Limits.** Rules count for questions only, not for metric pages. An investigation is about one saved metric. If a colleague saves a false note, answers can be misled by it, but each answer shows what was used.
+
+## Attack on the finished work
+
+**What was done.** A separate agent that had not written the code attacked the separation of workspaces, the roles, the jobs, deletion and the privacy rules, on a copy with throwaway databases.
+**What it found.** No way through the app to read, change, count or notice another workspace's items. It did find weaknesses inside one workspace: the private mark of a column was lost with newer data, a column that was marked later was still shown in explanations, a person's name in the name of a metric could reach the AI, a waiting check was lost when its person left, and an editor's deletion could take a colleague's note with it. All were corrected, together with three gaps that only somebody with direct access to the database could have used.
+**How it was tested.** `test_after_attack.py` repeats each case. `test_bi_isolation.py` finds every address of these pages by itself and tries another person's id in each place.
+**Limits.** A first name in small letters is not recognised as a name. If an owner says that a column is not private, that counts for one file only and must be said again for newer data.
+
+## Outside AI programs and regular tables together
+
+**What it does.** The access for outside AI programs and the metrics pages were built at the same time in two branches. This part makes sure that one does not open a way around the rules of the other.
+**How it works.** Only named kinds of saved answers are given to an outside program, so explanations and investigations are not, and a new kind is not either. An answer that used a metric or something from the memory is listed without its title and figures. If one file of a regular table is about people, the app remembers that for all newer files, also after the first one is deleted. A newer file that differs from an earlier one in one to four rows gives no figure, because the difference would be about single people.
+**How it was tested.** `test_outside_and_metrics.py` plants marker names in metrics, briefs, dashboards and the memory and looks for them in every result. `test_summaries_of_newer_data.py` makes many calculations on changing files and shows that no sum or difference of the results is about fewer than five people. `test_merge_migrations.py` updates a filled database and compares it with a new one.
+**Limits.** Files are compared only inside a regular table. Two files that were uploaded separately, or two versions of one file, are not.
+
 ## Clean-up of old data
 
 **What it does.** A command lists data left from before accounts and removes it only when asked.

@@ -21,7 +21,7 @@ export const NOT_REACHED = [
 ];
 
 /** What can be deleted by itself. The names are also the addresses under /api/deletion. */
-export const KINDS = { datasets: "dataset", documents: "document", history: "saved answer", results: "saved result" } as const;
+export const KINDS = { datasets: "dataset", documents: "document", history: "saved answer", results: "saved result", feeds: "regular table", metrics: "metric", kpis: "watched figure", dashboards: "dashboard", briefs: "brief", memory: "remembered entry" } as const;
 export type DeletionKind = keyof typeof KINDS;
 export const isKind = (kind: string): kind is DeletionKind => Object.prototype.hasOwnProperty.call(KINDS, kind);
 

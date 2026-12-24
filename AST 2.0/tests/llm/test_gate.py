@@ -29,6 +29,9 @@ def main():
 
     class Counter:
         take = staticmethod(lambda day, cap, before: counted.append(1) or (lambda: counted.append(-1)))
+        take_model = staticmethod(lambda day, model, cap, before: True)
+        give_back_model = staticmethod(lambda day, model: None)
+        models = staticmethod(lambda day: {})
         note_backup = staticmethod(lambda day, answered: None)
         read = staticmethod(lambda day: {})
 
@@ -77,7 +80,7 @@ def main():
     check("a text that only looks declared", isinstance(ask(forged), gate.NotSent) and not sent)
 
     print("\n== the levels ==")
-    may = {gate.STANDARD: set(gate.KINDS), gate.STRICT: {gate.QUESTION, gate.COLUMNS}, gate.NO_AI: set()}
+    may = {gate.STANDARD: set(gate.KINDS), gate.STRICT: {gate.QUESTION, gate.COLUMNS, gate.METRICS}, gate.NO_AI: set()}
     for level, kinds in may.items():
         state["policy"] = gate.Policy(level)
         got = {k for k in gate.KINDS if ask(gate.says("x", k)) == "from main"}

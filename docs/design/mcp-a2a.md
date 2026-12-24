@@ -340,6 +340,8 @@ Checked on 23 December 2026 at commit `4295b65`. The design was written before s
 | 1 calculation at a time for each person | Work locks count for all processes (S2) | They are used for this |
 | The Account page | Privacy is on the Workspace page since C2 | The owner's switch is there, the tokens are on the Account page |
 
+**After the merge with the metrics pages.** X7 is not built, so nothing of metrics, briefs, alerts, dashboards, investigations or the memory leaves, also not through saved answers. The rules for private columns and small groups count for all files of a regular table together (`docs/build-report-mcp.md`, "Merge with the metrics pages").
+
 ## Sources
 
 Read on 23 December 2026.

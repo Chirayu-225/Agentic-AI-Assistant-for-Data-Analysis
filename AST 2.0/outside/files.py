@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import contextlib
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import pandas as pd
 
@@ -20,10 +20,11 @@ from audit import audit_log
 from ingestion.file_reader import should_use_large_csv_path
 from jobs import privacy
 from jobs.dataset import Open
-from outside import clean_text, summaries
+from outside import summaries
 from outside.leaving import COUNTS, NAMES, NotGiven, Own, says
-from security import sending
-from storage import datasets, documents, local_store, policy, session_cache, versions, working_table
+from security import clean_text, sending
+from security.private_columns import names_hash
+from storage import datasets, documents, feeds, local_store, policy, session_cache, versions, working_table
 
 NO_DATASET = "There is no such dataset in this workspace."
 MISSING = "The stored file of this dataset is missing, so nothing can be said about it. Upload it again in the app."
@@ -81,6 +82,7 @@ class Table:
     frame: pd.DataFrame
     private: list                   # columns whose values are never given
     guarded: bool                   # the table is about people: small groups are shown together
+    earlier: list = field(default_factory=list)         # of such a file of a regular table: the files before it, as (key, function that reads it)
 
 
 def _original(space, this: Open) -> pd.DataFrame:
@@ -124,6 +126,19 @@ def _was_about_people(space, this: Open, rules) -> bool:
     return False
 
 
+def _known(space, dataset, rules) -> frozenset:
+    """What was private in other files of its regular table, without what an owner said about this file."""
+    return policy.known_private(space, dataset.id) - {names_hash(n) for n in rules.public}
+
+
+def _earlier(space, dataset) -> list:
+    """The key says which version it is on now."""
+    def read(d):
+        return lambda: _frame(space, Open(space, d.url, d.name, d))
+    found = [datasets.get(space, i) for i in feeds.earlier_files(space, dataset.id)]
+    return [((str(space), str(d.id), str(d.version.id) if d.version else "", d.file_sha256), read(d)) for d in found if d is not None]
+
+
 def _is_no_header(columns) -> bool:
     """Whether the names are values: one is a personal value, or a number that is no year and no small count."""
     def value(name: str) -> bool:
@@ -145,9 +160,12 @@ def opened(space, dataset_id: str):
         frame = _frame(space, this)
         if _is_no_header(frame.columns):
             raise NotGiven(NO_HEADER, "no_header")
-        private = summaries.private_columns(frame)
-        yield Table(dataset, frame, private, bool(private) or bool(rules.private) or _was_about_people(space, this, rules))
-        if policy.column_rules(space, [dataset.id]) != marked or held(space, dataset.id, "high" if rules.high else "none"):          # changed while this was made
+        known = _known(space, dataset, rules)
+        found = set(summaries.private_columns(frame))
+        private = [c for c in frame.columns if c in found or names_hash(c) in known]
+        guarded = bool(private) or bool(rules.private) or bool(known) or _was_about_people(space, this, rules)
+        yield Table(dataset, frame, private, guarded, _earlier(space, dataset) if guarded else [])
+        if policy.column_rules(space, [dataset.id]) != marked or _known(space, dataset, rules) != known or held(space, dataset.id, "high" if rules.high else "none"):          # changed while this was made
             raise NotGiven(CHANGED, "changed")
 
 

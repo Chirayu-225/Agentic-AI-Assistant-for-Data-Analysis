@@ -90,7 +90,8 @@ def main():
         check("... and the others are not", all(by.get(p["user"], 0) > 0 for p in site.people[:-1]), by)
         with site.db.connect("ast_owner") as conn:
             jobs = dict(conn.execute("SELECT kind, count(*) FROM jobs WHERE status = 'done' GROUP BY kind").fetchall())
-        check("(jobs were done, and AI calls made)", jobs == {"index_document": 5, "auto_analyze": 5} and len(model.calls(site.folder)) > 10, jobs)
+        begun = [{"index": "index_document", "report": "auto_analyze"}[what] for what in seen["jobs"].values()]            # five of each, and what somebody chose by chance
+        check("(every job that somebody began was done, and AI calls made)", jobs == {k: begun.count(k) for k in ("index_document", "auto_analyze")} and min(jobs.values()) >= 5 and len(model.calls(site.folder)) > 10, (jobs, begun))
 
         print("\n== the checks see what is wrong ==")
         with site.db.connect("ast_owner", autocommit=True) as conn:

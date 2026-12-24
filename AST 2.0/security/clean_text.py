@@ -1,5 +1,5 @@
 """
-clean_text.py - text from files, made fit to leave for an AI program outside of this app.
+clean_text.py - text from files, made fit to leave for an AI program outside of this app (outside/leaving.py).
 
     clean(text)          one line of a file: a name, a cell, a title. Secrets, web addresses and personal data are taken out
     clean(text, LONG)    the same for a longer text, with its line breaks

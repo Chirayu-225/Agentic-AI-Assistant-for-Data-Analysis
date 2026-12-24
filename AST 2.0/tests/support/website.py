@@ -75,11 +75,9 @@ def _next(folder: str) -> str:
 
 class Server:
     def __init__(self, name: str, args: list, cwd: str, env: dict, port: int, ready: str, log: str):
-        with socket.socket() as s:
-            s.settimeout(0.5)
-            if s.connect_ex(("127.0.0.1", port)) == 0:
-                raise RuntimeError(f"port {port} is in use; the {name} cannot be tested while something else runs there")
-        self.log = log
+        if self._answers(port):
+            raise RuntimeError(f"port {port} is in use; the {name} cannot be tested while something else runs there")
+        self.log, self.port = log, port
         self._out = open(log, "w", encoding="utf-8")
         self.process = subprocess.Popen(args, cwd=cwd, env=env, stdin=subprocess.DEVNULL, stdout=self._out, stderr=subprocess.STDOUT)
         end = time.time() + 90
@@ -93,14 +91,23 @@ class Server:
         self.stop()
         raise RuntimeError(f"the {name} did not start:\n{self.text()[-2000:]}")
 
+    @staticmethod
+    def _answers(port: int) -> bool:
+        with socket.socket() as s:
+            s.settimeout(0.5)
+            return s.connect_ex(("127.0.0.1", port)) == 0
+
     def stop(self) -> None:
-        """Ends this process and the ones it started, nothing else."""
+        """Ends this process and the ones it started, nothing else. On a busy computer the last of them lets go of the port a little later."""
         if self.process.poll() is None:
             if os.name == "nt":
                 subprocess.run(["taskkill", "/PID", str(self.process.pid), "/T", "/F"], capture_output=True)
             else:
                 self.process.kill()
             self.process.wait(20)
+            end = time.time() + 20
+            while self._answers(self.port) and time.time() < end:
+                time.sleep(0.2)
         self._out.close()
 
     def text(self) -> str:

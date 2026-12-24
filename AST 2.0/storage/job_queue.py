@@ -34,7 +34,7 @@ from storage.space import Person, Space
 LEASE_S = 45
 RENEW_S = 10
 MAX_WAITING = 5                     # for each user and lane
-SHORT, LONG = "short", "long"
+SHORT, LONG, CHECKS = "short", "long", "checks"      # checks: of regular tables, so that nobody's own work waits for them
 FINISHING = "finishing"             # the stage from which on a job is not cancelled any more: it is saving its result
 WORKER = ("worker", "any")          # the lock each worker shares while it lives
 
@@ -46,11 +46,16 @@ class Kind:
     too_many: str = "jobs waiting"
 
 
-INDEX, REPORT, AGENT = "index_document", "auto_analyze", "clean_agent"
+INDEX, REPORT, AGENT, CHECK, FETCH = "index_document", "auto_analyze", "clean_agent", "check_feed", "fetch_feed"
+BRIEF, INVESTIGATE = "make_brief", "investigate"
 KINDS: dict[str, Kind] = {
     INDEX: Kind(SHORT, 1, "documents waiting to be indexed"),
     REPORT: Kind(LONG, 0),
     AGENT: Kind(LONG, 0),
+    INVESTIGATE: Kind(LONG, 0),
+    CHECK: Kind(CHECKS, 3),
+    BRIEF: Kind(CHECKS, 2),             # added by the clock too
+    FETCH: Kind(CHECKS, 2),             # added by the clock, with the same two numbers (migration 0034)
 }
 
 

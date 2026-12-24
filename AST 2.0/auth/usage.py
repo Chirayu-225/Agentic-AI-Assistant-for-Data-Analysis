@@ -5,6 +5,8 @@ usage.py - how many model calls each user made today, and the limit on them (tab
                                              the calls of all users together have reached the cap
     usage.give_back(user_id, day)            the call was not answered, so it does not count
     usage.today(conn, user_id)               (calls, limit) for the Account page
+    usage.take_model(day, model, cap)        counts one call that is about to go to this model; False when it has none left today
+    usage.give_back_model(day, model)        the model turned it down without answering
 
 Counting and checking the limit are one statement. PostgreSQL locks the user's row for it, so calls that arrive together
 wait for each other and none of them can pass the limit, however many processes the app runs in.
@@ -13,6 +15,9 @@ The limit is users.daily_call_limit (python -m auth.set_limit), or LLM_USER_DAIL
 A day is a UTC day. The calls of all users together are one row for each day (usage_all), changed in the same transaction:
 first the user's row, then that one, always in this order, so two calls never wait for each other for ever. The transaction has
 ended before a model is asked. How high the cap is, and its sentence: llm/llm_provider.py.
+
+The provider counts each model by itself, so usage_models does too: what was sent to a model, whoever asked and whether or not it
+answered. It is counted in a transaction of its own, right before the call.
 """
 from __future__ import annotations
 
@@ -99,6 +104,28 @@ def give_back(person, day) -> None:
     with database.transaction(person) as conn:
         conn.execute("UPDATE usage_daily SET calls = calls - 1 WHERE user_id = %s AND day = %s AND calls > 0", (str(only_person(person)), day))
         conn.execute("UPDATE usage_all SET calls = calls - 1 WHERE day = %s AND calls > 0", (day,))
+
+
+def take_model(day, model: str, cap: int = 0, before: Callable[[], int] = int) -> bool:
+    """`cap` 0: only counted. `before()` is what was counted today outside the database, asked for once a day."""
+    with database.transaction() as conn:
+        def one_more():
+            return conn.execute("UPDATE usage_models SET calls = calls + 1 WHERE day = %s AND model = %s AND (%s = 0 OR calls < %s) RETURNING calls", (day, model, cap, cap)).fetchone()
+        if one_more():
+            return True
+        conn.execute("INSERT INTO usage_models (day, model, calls) SELECT %(day)s, %(model)s, %(start)s WHERE NOT EXISTS (SELECT 1 FROM usage_models WHERE day = %(day)s AND model = %(model)s) "
+                     "ON CONFLICT DO NOTHING", {"day": day, "model": model, "start": before()})
+        return one_more() is not None
+
+
+def give_back_model(day, model: str) -> None:
+    with database.transaction() as conn:
+        conn.execute("UPDATE usage_models SET calls = calls - 1 WHERE day = %s AND model = %s AND calls > 0", (day, model))
+
+
+def models_today(day) -> dict[str, int]:
+    with database.transaction() as conn:
+        return dict(conn.execute("SELECT model, calls FROM usage_models WHERE day = %s ORDER BY model", (day,)).fetchall())
 
 
 def note_backup(day, answered: bool) -> None:

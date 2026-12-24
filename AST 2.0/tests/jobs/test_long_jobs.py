@@ -104,9 +104,10 @@ def main():
     print("\n== told to end ==")
     p = Process(AST_TEST_AI_HOLD="planning an analysis")
     d = file_of(ben, table("MARKD"), "d.csv")
+    before = asked()
     job = start(ben, d)
     running(ben, job)
-    until(lambda: any(c["who"] == ben.user_id and "planning an analysis" in c["prompt"] for c in fake_ai.calls()))        # it runs a moment before it asks
+    until(lambda: any(c["who"] == ben.user_id and "planning an analysis" in c["prompt"] for c in fake_ai.calls()[before:]))        # it runs a moment before it asks
     now, took = asked(), time.monotonic()
     code = p.end()
     took = time.monotonic() - took
@@ -137,8 +138,10 @@ def main():
     p.end()
     p = Process(AST_TEST_AI_HOLD="planning an analysis")
     every, other = file_of(cleo, table("MARKALL"), "all.csv"), file_of(cleo, table("MARKWAIT"), "wait.csv")
+    before = asked()
     job, waits = start(cleo, every), start(cleo, other)
     running(cleo, job)
+    until(lambda: any(c["who"] == cleo.user_id and "planning an analysis" in c["prompt"] for c in fake_ai.calls()[before:]))        # it runs a moment before it asks
     now, seen = asked(), []
 
     def let_go_when_it_is_being_deleted():               # not after a fixed time: before the deletion has begun, another call is right

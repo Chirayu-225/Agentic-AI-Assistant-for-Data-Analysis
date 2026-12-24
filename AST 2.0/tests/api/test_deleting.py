@@ -100,7 +100,7 @@ def belongs_to(db, user_id: str) -> dict:
     from storage import local_store
     out = {}
     with db.connect("ast_owner") as c:
-        for table in ("users", "identities", "sessions", "datasets", "dataset_versions", "documents", "history", "results", "result_sources", "usage_daily"):
+        for table in ("users", "identities", "sessions", "datasets", "dataset_versions", "documents", "history", "results", "result_sources", "usage_daily", "feeds", "feed_files", "metrics", "metric_versions", "metric_runs", "metric_values", "kpis", "alert_rules", "alerts", "schedules", "dashboards", "dashboard_tiles", "briefs", "brief_sources", "brief_writers", "memory_entries"):
             out[table] = sorted(map(repr, c.execute(f"SELECT * FROM {table} WHERE {'id' if table == 'users' else 'user_id' if table in ('identities', 'sessions', 'usage_daily') else 'workspace_id'} = %s", (user_id,)).fetchall()))
         out["audit"] = c.execute("SELECT count(*), count(detail) FROM audit_entries WHERE actor = (SELECT audit_actor FROM users WHERE id = %s)", (user_id,)).fetchone()
     for folder, _, names in os.walk(local_store.user_dir(user_id)):
@@ -286,7 +286,7 @@ def _of(db, table: str, user_id: str, word: str) -> bool:
     shared = name not in ("usage_daily", "identities", "sessions", "request_counts")
     own = {"audit_entries": "actor = (SELECT audit_actor FROM users WHERE id = %s)", "users": "id = %s", "workspaces": "id = %s"}.get(
         name, "workspace_id = %s" if shared else "user_id = %s")
-    if name in ("erasures", "schema_migrations", "usage_all"):
+    if name in ("erasures", "schema_migrations", "usage_all", "usage_models"):
         return True
     with db.connect("ast_owner") as c:
         return any(word.encode() in (_opened(bytes(v)) if isinstance(v, (bytes, memoryview)) else json.dumps(v, default=str, ensure_ascii=False).encode())

@@ -23,6 +23,7 @@ export function StatusLabel({ item }: { item: SavedItemRow }) {
     );
   }
   if (item.status === "cross_checked") return <span className={`${small} text-accent`}>✓ cross-checked</span>;
+  if (item.status === "computed_twice") return <span className={`${small} text-accent`}>✓ computed twice</span>;
   if (item.status === "findings") {
     return (
       <span className={`${small} text-muted`}>
@@ -77,6 +78,8 @@ export function NothingSaved({ tab, search }: { tab: HistoryTab; search: string 
         ? "You have no saved join results yet. Join two datasets on the analysis page and the result will be listed here."
         : tab === "outside"
           ? "There are no calculations by AI programs outside of this app yet. When such a program asks for a figure, the calculation will be listed here."
+        : tab === "metrics"
+          ? "No explanation of a metric is saved yet. Open a metric, choose “Why did it change?” and save it, and it will be listed here."
         : tab === "auto_analyze"
           ? "You have no saved reports yet. Run Auto-Analyze on a dataset and the report will be listed here."
           : "Nothing is saved yet. Ask a question about a dataset and the answer will be listed here.";

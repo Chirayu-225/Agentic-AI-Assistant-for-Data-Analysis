@@ -92,7 +92,7 @@ def main():
         "/analyze": [{**file(u), "query": "total amount"} for u in (orders, nobody)],
         **{p: [file(u) for u in (orders, nobody)] for p in ("/profile", "/clean", "/pii/scan", "/data-checks", "/clean/agent", "/clean/fill", "/clean/audit",
                                                               "/clean/audit/csv", "/clean/duplicates", "/auto-analyze", "/rag/index", "/rag/index/start",
-                                                              "/auto-analyze/start", "/clean/agent/start", "/jobs/latest")},
+                                                              "/auto-analyze/start", "/clean/agent/start", "/jobs/latest", "/feeds/offer")},
         **{p: [{**file(u), **more} for u in (orders, nobody)] for p, more in (("/privacy/preview", {}), ("/privacy/allow", {}), ("/privacy/column", {"column": "amount", "private": True}))},
         "/clean/scale": [{**file(u), "columns": ["amount"]} for u in (orders, nobody)],
         "/auto-analyze/chart": [{**file(u), "title": "t", "spec": "s"} for u in (orders, nobody)],
@@ -150,7 +150,8 @@ def main():
     his_id = {"/history/{item_id}": ids["answer"], "/results/{item_id}": ids["result"], "/documents/{document_id}": made["doc_id"],
               "/documents/{document_id}/open": made["doc_id"]}
     his_id.update({p + "/deletion": i for p, i in his_id.items() if not p.endswith("/open")})
-    in_path = {(m, r.path) for r in api.app.routes if "{" in r.path for m in r.methods - {"HEAD"}}
+    # those of regular tables and metrics are asked in test_bi_isolation.py, which finds them by itself
+    in_path = {(m, r.path) for r in api.app.routes if "{" in r.path and r.endpoint.__module__ != "bi_routes" for m in r.methods - {"HEAD"}}
     check("the list here has every route with an id in its address", in_path == set(named), in_path ^ set(named))
     before = ben.get("/datasets", headers=H).json()
     for (method, path), body in named.items():

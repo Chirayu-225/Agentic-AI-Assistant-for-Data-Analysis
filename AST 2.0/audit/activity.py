@@ -39,7 +39,7 @@ def _imported(b: dict) -> str:
 
 _OUTSIDE = {"list_data": "asked for the list of files", "describe_dataset": "asked for the columns of a file", "list_answers": "asked for the list of saved answers",
             "get_answer": "asked for a saved answer", "calculate": "asked for a calculation", "search_document": "searched in a document"}
-_SENT = {"question": "the question", "columns": "column names", "values": "values from the table", "results": "calculated results", "document": "text of the document"}
+_SENT = {"question": "the question", "columns": "column names", "values": "values from the table", "results": "calculated results", "document": "text of the document", "metrics": "definitions of saved metrics", "note": "notes of the team"}
 
 
 def _sent(b: dict) -> str:
@@ -85,6 +85,33 @@ SENTENCES = {
     "account_resumed": lambda b: "An administrator resumed your account",
     "administered": lambda b: {"limit": "Changed somebody's limit of AI calls, as administrator", "pause": "Paused an account, as administrator",
                                "resume": "Resumed an account, as administrator"}.get(b.get("kind"), "Changed an account, as administrator"),
+    "feed_made": lambda b: "Made a regular table",
+    "feed_data": lambda b: "Gave a regular table a file that is held for now" if b.get("kind") == "held" else "Gave a regular table newer data",
+    "feed_changed": lambda b: "Changed a regular table",
+    "feed_deleted": lambda b: "Deleted a regular table",
+    "metric_made": lambda b: "Defined a metric",
+    "metric_changed": lambda b: "Changed a metric",
+    "kpi_made": lambda b: "Started to watch a figure",
+    "kpi_changed": lambda b: "Changed the target or the rules of a watched figure",
+    "kpi_deleted": lambda b: "Stopped watching a figure",
+    "dashboard_made": lambda b: "Made a dashboard",
+    "dashboard_changed": lambda b: "Changed a dashboard",
+    "dashboard_deleted": lambda b: "Deleted a dashboard",
+    "memory_added": lambda b: "Saved a " + (b.get("kind") if b.get("kind") in ("word", "rule", "note") else "text") + " for the workspace to remember",
+    "memory_changed": lambda b: "Switched a remembered entry on or off",
+    "memory_deleted": lambda b: "Deleted a remembered entry",
+    "brief_made": lambda b: "Made a draft of the weekly brief",
+    "brief_written": lambda b: "Let the AI write the summary of a weekly brief",
+    "investigated": lambda b: "Asked why or how a metric changed",
+    "explanation_saved": lambda b: "Saved why a metric changed",
+    "brief_changed": lambda b: "Changed the text of a weekly brief",
+    "brief_decided": lambda b: "Approved a weekly brief" if b.get("kind") == "approved" else "Rejected a weekly brief",
+    "brief_deleted": lambda b: "Deleted a weekly brief",
+    "brief_schedule": lambda b: "Switched on the weekly brief" if b.get("kind") == "on" else "Switched off the weekly brief",
+    "daily_sheet_set": lambda b: "Switched on the daily sheet of a regular table" if b.get("kind") == "on" else "Switched off the daily sheet of a regular table",
+    "daily_sheet": lambda b: {"new": "The daily sheet brought newer data", "held": "The daily sheet is held for now", "same": "The daily sheet had not changed"}.get(b.get("kind"), "The daily sheet could not be read"),
+    "alert_handled": lambda b: {"seen": "Marked an alert as seen", "closed": "Closed an alert"}.get(b.get("kind"), "Opened an alert again"),
+    "metric_deleted": lambda b: "Deleted a metric",
     "team_created": lambda b: "Created a team",
     "team_renamed": lambda b: "Renamed a team",
     "team_deleted": lambda b: "Deleted a team",
@@ -102,6 +129,8 @@ REQUESTS = {
     "/auto-analyze/follow-up": "Asked a follow-up question",
     "/auto-analyze/chart": "Asked for another chart",
     "/multi-table/query": "Asked a question across several datasets",
+    "/metrics/from-words": "Described a metric in words",
+    "/metrics/suggestions": "Asked for suggestions for metrics",
     "/clean/agent": "Ran the Data Quality Agent",
     "/clean/agent/start": "Started the Data Quality Agent",
     "/jobs/cancel": "Cancelled Auto-Analyze or the Data Quality Agent",

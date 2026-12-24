@@ -6,12 +6,17 @@ import { useEffect, useState } from "react";
 import AutoAnalyzeReport from "@/components/AutoAnalyzeReport";
 import FallbackNotice from "@/components/FallbackNotice";
 import type { UploadedFile } from "@/components/FileUpload";
+import { BriefText } from "@/components/BriefPage";
 import { StatusLabel } from "@/components/HistoryList";
+import { InvestigationFacts } from "@/components/Investigate";
 import JoinResult from "@/components/JoinResult";
 import MiniMarkdown from "@/components/MiniMarkdown";
 import { useOpenFile } from "@/components/OpenFile";
+import PinTo from "@/components/PinTo";
 import RagResultDisplay from "@/components/RagResultDisplay";
 import ResultDisplay from "@/components/ResultDisplay";
+import { WhyFacts } from "@/components/WhyPanel";
+import type { Explanation, Investigation } from "@/lib/bi";
 import { plainError } from "@/lib/plainError";
 import type {
   AnalyzeResponse,
@@ -152,6 +157,22 @@ export function SavedAnswer({
       </div>
     );
   }
+  if (item.kind === "explanation") {
+    const { lines, why } = response as unknown as Explanation;
+    return (
+      <div className="border border-border rounded-lg p-6 bg-panel flex flex-col gap-6">
+        <BriefText lines={lines} />
+        <WhyFacts why={why} />
+      </div>
+    );
+  }
+  if (item.kind === "investigation") {
+    return (
+      <div className="border border-border rounded-lg p-6 bg-panel">
+        <InvestigationFacts found={response as unknown as Investigation} />
+      </div>
+    );
+  }
   return <ResultDisplay result={response as unknown as AnalyzeResponse} />;
 }
 
@@ -226,8 +247,19 @@ export default function SavedItem({ type, id }: { type: "answer" | "result"; id:
             <p className="mt-2">
               <StatusLabel item={item} />
             </p>
+            {item.kind !== "auto_analyze" && (
+              <div className="flex flex-wrap gap-3 mt-4">
+                <PinTo what={type} id={id} />
+                {workspace.mayChange && !!(data.response as { plan?: unknown })?.plan && (
+                  <WorkspaceLink href={`/metrics?from=${id}`} className="px-4 py-2 rounded-md border border-border bg-canvas font-mono text-sm text-accent hover:bg-border self-start">
+                    Turn into a metric
+                  </WorkspaceLink>
+                )}
+              </div>
+            )}
           </div>
           <DocumentChanged document={data.document} onAgain={askAgain} />
+          {item.kind !== "explanation" && item.kind !== "investigation" && (
           <VersionChanged
             sources={sources}
             again={
@@ -239,6 +271,7 @@ export default function SavedItem({ type, id }: { type: "answer" | "result"; id:
             }
             onAgain={askAgain}
           />
+          )}
           <SavedAnswer
             data={data}
             onAnalyze={(file) => {

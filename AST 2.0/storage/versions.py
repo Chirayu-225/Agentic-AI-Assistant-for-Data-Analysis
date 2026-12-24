@@ -29,7 +29,7 @@ from typing import Callable, Optional
 
 import pandas as pd
 
-from storage import database, in_use, local_store
+from storage import checks, database, in_use, local_store
 
 ORIGINAL = "upload"
 ENDING = ".parquet"
@@ -242,6 +242,7 @@ def add(owner, dataset_id, df: pd.DataFrame, kind: str, from_original: bool = Fa
             else:
                 _repair(owner, known[0], version_id, sha)
                 _make_current(conn, owner, dataset_id, known[0])
+            checks.soon(conn, owner, dataset_id=dataset_id)         # metrics of a regular table are computed from this
             also(conn)
     except (Gone, Refused):
         with contextlib.suppress(FileNotFoundError):        # it took the place of a lost file of the same content

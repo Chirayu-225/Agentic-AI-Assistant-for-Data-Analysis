@@ -66,6 +66,13 @@ def column_rules(space: Space, dataset_ids: list) -> dict[str, dict[str, bool]]:
     return out
 
 
+def known_private(space: Space, dataset_id) -> frozenset:
+    """Of a file of a regular table: what was private in any of its files, as hashes of the names (migration 0041)."""
+    with database.transaction(space) as conn:
+        row = conn.execute("SELECT known_private FROM datasets WHERE id = %s AND workspace_id = %s", (dataset_id, str(space))).fetchone()
+    return frozenset(row[0]) if row else frozenset()
+
+
 def mark_column(space: Space, dataset_id, name: str, private: bool) -> None:
     """`name` as security/sending.key() writes it."""
     with database.transaction(space) as conn:

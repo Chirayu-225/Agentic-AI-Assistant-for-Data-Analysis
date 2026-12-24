@@ -8,6 +8,7 @@ import InfoCards from "@/components/InfoCards";
 import SystemCapabilities from "@/components/SystemCapabilities";
 import DatasetProfile from "@/components/DatasetProfile";
 import SaveNote from "@/components/SaveNote";
+import NewerData from "@/components/NewerData";
 import VersionNotice from "@/components/VersionNotice";
 import CleaningReport, { type AgentBlanks, type LiveStats } from "@/components/CleaningReport";
 import CleaningAgentReport, { type FillChoice, type ScaleChoice } from "@/components/CleaningAgentReport";
@@ -84,6 +85,7 @@ export default function CsvAnalysisTab({ file }: { file: UploadedFile | null }) 
   // The scorecard's "after" numbers once the user removes duplicate rows or fills blanks (null = nothing changed yet).
   const [live, setLive] = useState<LiveStats | null>(null);
   const [result, setResult] = useState<AnalyzeResponse | null>(null);
+  const [asked, setAsked] = useState(""); // the question that the result is about
   const [querying, setQuerying] = useState(false);
   const [dataCheckCards, setDataCheckCards] = useState<DataCheckCard[] | null>(null);
   const [dataCheckColumns, setDataCheckColumns] = useState<Record<string, unknown>[] | null>(null);
@@ -310,8 +312,9 @@ export default function CsvAnalysisTab({ file }: { file: UploadedFile | null }) 
     }
   }
 
-  async function handleQuery(query: string) {
+  async function handleQuery(query: string, withoutRules = false) {
     if (!file) return;
+    setAsked(query);
     setQuerying(true);
     setResult(null);
 
@@ -323,6 +326,7 @@ export default function CsvAnalysisTab({ file }: { file: UploadedFile | null }) 
           fileUrl: file.url,
           filename: file.filename,
           query,
+          withoutRules,
         }),
       });
       const data = (await res.json()) as AnalyzeResponse;
@@ -367,6 +371,7 @@ export default function CsvAnalysisTab({ file }: { file: UploadedFile | null }) 
           )}
           {profile?.dataset && <VersionNotice filename={file.filename} facts={profile.dataset} />}
           {profile && <DatasetProfile profile={profile} />}
+          {profile && <NewerData key={file.url} fileUrl={file.url} filename={file.filename} />}
           {profile?.success && <SentToAi item={{ fileUrl: file.url, filename: file.filename }} version={stage} />}
 
           {/* The ask, explicitly — rule-based cleaning rewrites values
@@ -499,7 +504,7 @@ export default function CsvAnalysisTab({ file }: { file: UploadedFile | null }) 
             />
           )}
 
-          <QueryPanel disabled={stage !== "ready" || querying} onSubmit={handleQuery} suggestion={file.question} />
+          <QueryPanel disabled={stage !== "ready" || querying} onSubmit={(q) => void handleQuery(q)} suggestion={file.question} />
 
           {querying && (
             <p className="font-mono text-base text-accent animate-pulse">
@@ -511,6 +516,7 @@ export default function CsvAnalysisTab({ file }: { file: UploadedFile | null }) 
           {result && (
             <ResultDisplay
               result={result}
+              onWithoutRules={querying ? undefined : () => void handleQuery(asked, true)}
               notes={result.success && result.resultType !== "error" ? formatNoteItems(dataCheckCards, result.code, dataCheckColumns) : []}
             />
           )}

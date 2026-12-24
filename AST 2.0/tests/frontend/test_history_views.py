@@ -55,7 +55,7 @@ process.stdout.write(JSON.stringify({
   docChanged: out(h(item.DocumentChanged, { document: document({ changed: true, currentIndexedAt: "2025-12-21T09:00:00+00:00" }), onAgain() {} })),
   docBroken: out(h(item.DocumentChanged, { document: document({ changed: true, ready: false }), onAgain() {} })),
   rows: out(h(list.HistoryRows, { items: [row(), row({ id: "2", status: "not_checked", title: "<b>x</b>" }), row({ id: "3", kind: "follow_up", status: "not_checked", title: "Why?" }), { ...rep, id: "4", title: "Auto-Analyze, 2 findings" }, { ...joinRow, id: "5", title: "countries" }, row({ id: "6", status: "not_answered" })] })),
-  empty: ["all", "questions", "auto_analyze", "joins", "documents", "outside"].map((tab) => out(h(list.NothingSaved, { tab, search: "" }))), none: out(h(list.NothingSaved, { tab: "all", search: "x<i>" })),
+  empty: ["all", "questions", "auto_analyze", "joins", "documents", "outside", "metrics"].map((tab) => out(h(list.NothingSaved, { tab, search: "" }))), none: out(h(list.NothingSaved, { tab: "all", search: "x<i>" })),
   page: out(h(list.default, { firstTab: "joins", firstSearch: "north" })),
   label: item.savedLabel(row(), [source()]), labels: item.savedLabel(joinRow, [source(), source({ name: "people.csv", versionNo: 1 })]),
   same: out(h(item.VersionChanged, { sources: [source()], again: "Ask again", onAgain() {} })),
@@ -94,7 +94,7 @@ def main():
     check("a join lists all its datasets", "orders.csv, people.csv" in rows[4], rows[4])
     check("a title is shown as text, never as page code", "&lt;b&gt;x&lt;/b&gt;" in o["rows"])
     check("Open leads to the right address, and says what it opens", 'href="/history/answer/1"' in o["rows"] and 'href="/history/result/4"' in o["rows"] and 'aria-label="Open countries"' in o["rows"])
-    check("nothing there yet: what to do, for each tab", [words(x).split(".")[0] for x in o["empty"]] == ["Nothing is saved yet", "Nothing is saved yet", "You have no saved reports yet", "You have no saved join results yet", "You have no saved answers about documents yet", "There are no calculations by AI programs outside of this app yet"], o["empty"])
+    check("nothing there yet: what to do, for each tab", [words(x).split(".")[0] for x in o["empty"]] == ["Nothing is saved yet", "Nothing is saved yet", "You have no saved reports yet", "You have no saved join results yet", "You have no saved answers about documents yet", "There are no calculations by AI programs outside of this app yet", "No explanation of a metric is saved yet"], o["empty"])
     check("nothing found: says what was looked for", "No saved answer mentions “x&lt;i&gt;”." in o["none"])
     check("the six tabs and a labelled search box, on the tab and search of the address", all(t in words(o["page"]) for t in ("All Questions Auto-Analyze Joins Documents AI programs", "SEARCH QUESTIONS AND DATASETS"))
           and re.search(r'aria-pressed="true"[^>]*>Joins<', o["page"]) and 'value="north"' in o["page"], words(o["page"]))

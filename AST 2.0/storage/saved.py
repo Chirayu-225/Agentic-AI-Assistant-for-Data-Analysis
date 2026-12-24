@@ -33,14 +33,20 @@ ANSWERS = ("question", "follow_up")
 DOCUMENT_ANSWERS = ("document_question", "document_insights")
 REPORT, JOIN = "auto_analyze", "join"
 OUTSIDE = "outside_calculation"              # asked for by an AI program outside of the app (outside/calculate.py)
+EXPLANATION, INVESTIGATION = "explanation", "investigation"        # of metrics: every figure was computed twice
 BETA = (JOIN, *DOCUMENT_ANSWERS)             # never cross-checked, whatever a stored answer may say
-TABS = {"all": None, "questions": ANSWERS, "auto_analyze": (REPORT,), "joins": (JOIN,), "documents": DOCUMENT_ANSWERS, "outside": (OUTSIDE,)}
+TABS = {"all": None, "questions": ANSWERS, "auto_analyze": (REPORT,), "joins": (JOIN,), "documents": DOCUMENT_ANSWERS, "outside": (OUTSIDE,), "metrics": (EXPLANATION, INVESTIGATION)}
 PAGE = 25
 MAX_REDOS = 2
 _HEAD_BYTES = 1024
 
 
 # ── what an answer may claim ─────────────────────────────────────────────────
+
+def of_the_team(body: dict) -> bool:
+    """Whether a definition of a metric, or something the workspace remembers, is in this answer."""
+    return bool(body.get("metric") or body.get("remembered"))
+
 
 def marks(kind: str, body: dict) -> dict:
     """How far an answer of this kind was checked, read from the answer itself. Used when it is saved and again when it is
@@ -50,10 +56,12 @@ def marks(kind: str, body: dict) -> dict:
     if kind == REPORT:
         findings = body.get("insights") or []
         return {"status": "findings", "findings": len(findings), "verified": sum(f.get("verified") is True for f in findings)}
+    if kind in (EXPLANATION, INVESTIGATION):
+        return {"status": "computed_twice"}
     if kind == "question" and body.get("success") is not True:
         return {"status": "not_answered"}
     checked = kind in ("question", OUTSIDE) and (body.get("verification") or {}).get("status") == "verified"
-    return {"status": "cross_checked" if checked else "not_checked"}
+    return {"status": "cross_checked" if checked else "not_checked", **({"teams": True} if of_the_team(body) else {})}
 
 
 # ── the stored form ──────────────────────────────────────────────────────────
@@ -264,9 +272,11 @@ def _listed(row) -> Saved:
     return Saved(*row[:5], marks={k: v for k, v in head.items() if k not in ("sha256", "indexedAt")}, used=_used(row[6]), document=_document(row[7], stored))
 
 
-def list_items(owner, tab: str = "all", search: str = "", page: int = 1, results_only: bool = False) -> tuple[list[Saved], int]:
-    """(one page of this user's saved answers with the newest first, how many there are)."""
+def list_items(owner, tab: str = "all", search: str = "", page: int = 1, results_only: bool = False, only: Optional[tuple] = None) -> tuple[list[Saved], int]:
+    """(one page of this user's saved answers with the newest first, how many there are). `only`: no other kinds, whatever the tab holds."""
     kinds = TABS.get(tab, ())
+    if only is not None:
+        kinds = only if kinds is None else tuple(k for k in kinds if k in only)
     values = {"me": str(owner), "kinds": list(kinds or ()), "every": kinds is None, "limit": PAGE, "skip": (max(page, 1) - 1) * PAGE,
               "search": "".join(c for c in search if c.isprintable()).strip()[:200].lower()}
     rows_of = _RESULTS if results_only else f"{_HISTORY} UNION ALL {_RESULTS}"

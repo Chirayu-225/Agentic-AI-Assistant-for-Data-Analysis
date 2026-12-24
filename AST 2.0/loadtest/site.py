@@ -39,7 +39,7 @@ def environment(folder: str, model: str, cap: int, limit: int) -> dict:
     """The settings of the site's processes."""
     kept = {k: v for k, v in os.environ.items() if not k.upper().startswith(KEYS)}
     return {**kept, guard.FOLDER: folder, "AST_LOAD_MODEL": model, "PYTHON_SERVICE_SECRET": signing.SERVICE_SECRET, "PYTHONUTF8": "1",
-            "LLM_DAILY_CALL_LIMIT": str(cap), "LLM_USER_DAILY_LIMIT": str(limit), "AST_QUERY_PLAN": "0", "RATE_LIMIT_ENABLED": "1",
+            "LLM_DAILY_CALL_LIMIT": str(cap), "LLM_USER_DAILY_LIMIT": str(limit), "LLM_MODEL_DAILY_LIMIT": "0", "AST_QUERY_PLAN": "0", "RATE_LIMIT_ENABLED": "1",
             "RATE_LIMIT_MULTIPLIER": "1", "AST_TEST_LIBRARY": "", "AST_TEST_HOLD": "", "AST_TEST_AI_LOG": ""}
 
 

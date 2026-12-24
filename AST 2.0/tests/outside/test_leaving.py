@@ -109,7 +109,8 @@ def levels(db):
 
 
 def texts(space):
-    from outside import clean_text as ct, leaving as lv
+    from outside import leaving as lv
+    from security import clean_text as ct
     print("== clean text ==")
     out = lambda body, *kinds: lv.may_leave(space, lv.says(body, *(kinds or (lv.NAMES,))))
     forms = ["(212) 555-0147", "+14155550147", "+442079460958", "212.555.0147", "zoë@example.com", "zoe@exämple.com", "९८७६५४३२१०", "john_123-45-6789.csv", "pan_ABCPE1234F.csv", "abcpe1234f",

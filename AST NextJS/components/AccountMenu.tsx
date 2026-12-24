@@ -1,5 +1,6 @@
 "use client";
 
+import AlertsBadge from "@/components/AlertsBadge";
 import { WorkspaceLink } from "@/components/OpenWorkspace";
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { signOut } from "@/lib/signOut";
@@ -12,6 +13,11 @@ export function AccountProvider({ email, children }: { email: string; children: 
 
 const PAGES = [
   { href: "/datasets", label: "My datasets" },
+  { href: "/metrics", label: "Metrics" },
+  { href: "/monitor", label: "Monitor" },
+  { href: "/dashboards", label: "Dashboards" },
+  { href: "/briefs", label: "Weekly brief" },
+  { href: "/memory", label: "Memory" },
   { href: "/history", label: "History" },
   { href: "/team", label: "Team" },
   { href: "/privacy", label: "Privacy" },
@@ -40,7 +46,8 @@ export default function AccountMenu() {
   if (!email) return null;
   const item = "block w-full text-left px-4 py-2 font-mono text-sm text-text hover:text-accent hover:bg-accent/10";
   return (
-    <div ref={box} className="relative">
+    <div ref={box} className="relative flex items-center gap-3">
+      <AlertsBadge />
       <button
         type="button"
         onClick={() => setOpen((o) => !o)}
@@ -53,7 +60,7 @@ export default function AccountMenu() {
         <span aria-hidden>{open ? "▴" : "▾"}</span>
       </button>
       {open && (
-        <div role="menu" className="absolute right-0 mt-2 w-52 border border-border rounded-md bg-panel py-1 z-20 shadow-lg">
+        <div role="menu" className="absolute right-0 top-full mt-2 w-52 border border-border rounded-md bg-panel py-1 z-20 shadow-lg">
           {PAGES.map((p) => (
             <WorkspaceLink key={p.href} role="menuitem" href={p.href} onClick={() => setOpen(false)} className={item}>
               {p.label}

@@ -22,7 +22,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: INCOMPLETE_REQUEST }, { status: 400 });
   }
 
-  const { fileUrl, filename, query } = body as Record<string, unknown>;
+  const { fileUrl, filename, query, withoutRules } = body as Record<string, unknown>;
 
   if (
     typeof fileUrl !== "string" ||
@@ -40,7 +40,7 @@ export async function POST(request: NextRequest) {
   }
 
   try {
-    const result = await analyzeCsv(who, { fileUrl, filename, query });
+    const result = await analyzeCsv(who, { fileUrl, filename, query, withoutRules: withoutRules === true });
     return NextResponse.json(result);
   } catch (err) {
     // A failure here is almost always the Python service being

@@ -23,10 +23,12 @@ COLUMNS = "columns"             # names, types and counts of columns
 VALUES = "values"               # values from cells, such as sample rows, the spellings in a column, or its smallest and largest value
 RESULTS = "results"             # what was calculated from the data
 DOCUMENT = "document"           # text of a document
-KINDS = (QUESTION, COLUMNS, VALUES, RESULTS, DOCUMENT)
+METRICS = "metrics"             # names and definitions of saved metrics. The values in their filters are left out at Strict
+NOTE = "note"                   # a note that a person saved for the workspace
+KINDS = (QUESTION, COLUMNS, VALUES, RESULTS, DOCUMENT, METRICS, NOTE)
 
 STANDARD, STRICT, NO_AI = "standard", "strict", "no_ai"
-LEVELS = {STANDARD: frozenset(KINDS), STRICT: frozenset((QUESTION, COLUMNS)), NO_AI: frozenset()}
+LEVELS = {STANDARD: frozenset(KINDS), STRICT: frozenset((QUESTION, COLUMNS, METRICS)), NO_AI: frozenset()}
 
 
 class NotSent(UserFacingError):

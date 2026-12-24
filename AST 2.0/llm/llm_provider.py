@@ -39,6 +39,12 @@ UTC day across ALL users, so a public demo can pause but can never drain
 the Groq quota. Cached answers don't count. Set the limit to 0 to
 disable the cap (not recommended for anything public).
 
+EACH MODEL has its own limit on top: LLM_MODEL_DAILY_LIMIT (default 90), since
+the provider counts each model by itself. What is counted is what was sent to
+the model; a call it turned down with a 429 is given back. When the main model
+has none left, the backup answers, or the user is told. The backup's calls are
+counted under its own model name, without a limit.
+
 EACH USER'S OWN LIMIT comes before that cap. This package knows no users and
 no database, so api.py hands in a counter with set_counter(): it counts both
 in the database, for every process of the app together. A call that the
@@ -340,10 +346,12 @@ _usage_path = os.environ.get(
 )
 # calls: every model call counted against the daily cap, whichever provider answered it.
 # fallbackCalls / fallbackFailures: how many of today's calls the backup provider answered / failed to answer.
-_usage = {"day": "", "calls": 0, "fallbackCalls": 0, "fallbackFailures": 0}
+# models: how many were sent to each model.
+_usage = {"day": "", "calls": 0, "fallbackCalls": 0, "fallbackFailures": 0, "models": {}}
 
 
 CAP_REACHED = "The daily AI usage limit for this demo has been reached. It resets at 00:00 UTC (05:30 IST)."
+MODEL_USED_UP = "This AI model has answered as many questions as it may today. It can be used again after 00:00 UTC (05:30 IST)."
 _counter = None
 
 
@@ -351,6 +359,9 @@ def set_counter(counter) -> None:
     """Where the app counts its calls (api.py). None: tools run by hand, which count in a file.
         take(day, cap, before)   counts one call and returns a function that gives it back. Raises DailyLimitReached or
                                  CannotCount to refuse it. before() is what the file says was counted that day.
+        take_model(day, model, cap, before)     counts one call to a model; False when it has none left (cap 0: no limit)
+        give_back_model(day, model)     the model turned it down
+        models(day)              {model: calls}
         note_backup(day, answered)      the backup provider was asked
         read(day)                {"calls", "fallbackCalls", "fallbackFailures"} of all users"""
     global _counter
@@ -369,6 +380,14 @@ def daily_cap() -> int:
     return _daily_limit()
 
 
+def model_cap() -> int:
+    """The calls to one main model for one day; 0 is no limit."""
+    try:
+        return max(0, int(os.environ.get("LLM_MODEL_DAILY_LIMIT", "90")))
+    except ValueError:
+        return 90
+
+
 def _today() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%d")
 
@@ -379,7 +398,8 @@ def _read_file() -> dict:
         with open(_usage_path, encoding="utf-8") as f:
             data = json.load(f)
         if isinstance(data, dict) and isinstance(data.get("calls"), int):
-            return {"day": str(data.get("day", "")),
+            models = data.get("models") if isinstance(data.get("models"), dict) else {}
+            return {"day": str(data.get("day", "")), "models": {str(m): n for m, n in models.items() if isinstance(n, int) and n >= 0},
                     **{k: max(int(data.get(k) or 0), 0) for k in ("calls", "fallbackCalls", "fallbackFailures")}}
     except (OSError, ValueError, TypeError):
         pass
@@ -408,27 +428,77 @@ class _Place:
         self.day, self.give_back = day, give_back
 
 
+def _new_day() -> str:
+    """Today, with the counts of an earlier day put away. Called with _usage_lock held."""
+    if not _usage["day"]:
+        _load_usage()
+    today = _today()
+    if _usage["day"] != today:
+        _usage.update(day=today, calls=0, fallbackCalls=0, fallbackFailures=0, models={})
+    return today
+
+
+def _of_today() -> dict:
+    found = _read_file()
+    return found if found.get("day") == _today() else {}
+
+
+def _take_model(model: str, cap: int) -> str | None:
+    """Counts one call that is about to be sent to this model. Returns the day it is counted on, or None when it has none left."""
+    if _counter is not None:
+        day = _today()
+        return day if _counter.take_model(day, model, cap, lambda: _of_today().get("models", {}).get(model, 0)) else None
+    with _usage_lock:
+        day = _new_day()
+        if cap and _usage["models"].get(model, 0) >= cap:
+            return None
+        _usage["models"][model] = _usage["models"].get(model, 0) + 1
+        _save_usage()
+        return day
+
+
+def _turned_down(day: str, model: str) -> None:
+    """The model refused it without answering: it does not count. For the day it was counted on, which may be yesterday by now."""
+    if _counter is not None:
+        try:
+            _counter.give_back_model(day, model)
+        except Exception as e:  # noqa: BLE001 - one call of today is lost; the request goes on
+            print(f"[llm] a call of a model could not be given back: {type(e).__name__}", flush=True)
+        return
+    with _usage_lock:
+        if _usage["day"] == day and _usage["models"].get(model, 0) > 0:
+            _usage["models"][model] -= 1
+            _save_usage()
+
+
+def _models_today() -> dict[str, int]:
+    if _counter is not None:
+        return _counter.models(_today())
+    with _usage_lock:
+        if not _usage["day"]:
+            _load_usage()
+        return dict(_usage["models"]) if _usage["day"] == _today() else {}
+
+
+def calls_left(slot: str) -> int | None:
+    """How many calls the main model for "chat" or "code" has left today. None: no limit."""
+    cap = model_cap()
+    return max(cap - _models_today().get(_CHAT_MODEL if slot == "chat" else _CODE_MODEL, 0), 0) if cap else None
+
+
 def _reserve_call() -> _Place:
     """Counts one model call: against the user's own limit first, then against the cap for everybody. Or refuses it."""
     if _counter is None:
         return _Place(_reserve_in_file(), None)
     day = _today()
-
-    def before() -> dict:
-        found = _read_file()
-        return found if found.get("day") == day else {}
-    return _Place(day, _counter.take(day, _daily_limit(), before))
+    return _Place(day, _counter.take(day, _daily_limit(), _of_today))
 
 
 def _reserve_in_file() -> str:
     """The cap alone, for tools run by hand. Returns the day the call is counted on."""
     limit = _daily_limit()
     with _usage_lock:
-        if not _usage["day"]:
-            _load_usage()
-        today = _today()
-        if _usage["day"] != today:
-            _usage.update(day=today, calls=0, fallbackCalls=0, fallbackFailures=0)
+        today = _new_day()
         if limit and _usage["calls"] >= limit:
             raise DailyLimitReached(CAP_REACHED)
         _usage["calls"] += 1
@@ -481,7 +551,7 @@ def usage_stats() -> dict:
     limit = _daily_limit()
     return {"day": _today(), "calls": calls, "limit": limit or None,
             "remaining": (limit - calls) if limit else None,
-            "fallbackCalls": fb, "fallbackFailures": fb_failed}
+            "fallbackCalls": fb, "fallbackFailures": fb_failed, "models": _models_today(), "modelLimit": model_cap() or None}
 
 
 # ── Provider rate limits (HTTP 429) ───────────────────────────────────────────
@@ -639,6 +709,21 @@ def _call_primary(prompt: str, temperature: float, model: str, max_tokens: int) 
             raise ProviderRateLimited(_rate_limit_message(daily, wait), daily=daily, retry_after=wait) from exc
 
 
+def _count_or_refund(place: _Place, model: str, cap: int, breaker) -> str | None:
+    """_take_model. When it cannot be counted, nothing is sent and the user's own count is given back. Without a call nothing was
+    learned about the provider, so a trial that the breaker allowed is free for the next one."""
+    counted_on = None
+    try:
+        counted_on = _take_model(model, cap)
+        return counted_on
+    except BaseException:
+        _refund_call(place)
+        raise
+    finally:
+        if counted_on is None:
+            breaker.release_trial()
+
+
 def _call(prompt: str, temperature: float, model: str, max_tokens: int = 2048) -> str:
     """Primary call, then the optional fallback provider. Raises only if
     every configured provider failed — callers handle that."""
@@ -659,6 +744,11 @@ def _call(prompt: str, temperature: float, model: str, max_tokens: int = 2048) -
                 "The AI provider is temporarily unavailable. Please try again in "
                 f"{_human_wait(max(primary.retry_in(), 1))}.")
         primary_error = _Skipped(primary.reason)
+    elif (counted_on := _count_or_refund(place, model, model_cap(), primary)) is None:
+        if not backup:
+            _refund_call(place)
+            raise DailyLimitReached(MODEL_USED_UP)
+        primary_error = _Skipped("quota")
     else:
         # A call squeezed by an almost-spent deadline says nothing about the provider's health.
         squeezed = resilience.call_timeout(90) < 15
@@ -673,6 +763,7 @@ def _call(prompt: str, temperature: float, model: str, max_tokens: int = 2048) -
             primary_error = e
             if isinstance(e, ProviderRateLimited):
                 rejected = True
+                _turned_down(counted_on, model)
                 primary.record_failure(cooldown=max(e.retry_after or 900.0, 60.0) if e.daily else None,
                                        reason=_failure_kind(e))
             elif squeezed:
@@ -697,6 +788,7 @@ def _call(prompt: str, temperature: float, model: str, max_tokens: int = 2048) -
         print(f"[llm] both providers unavailable: primary: {scrub_provider_text(primary_error)}; fallback: skipped (circuit open)",
               flush=True)
         raise ProvidersFailed(_both_failed_message(primary_error, skipped))
+    _count_or_refund(place, (_fallback_config(slot) or ("", "", "backup"))[2], 0, secondary)
     gate.note(declared, "backup")
     try:
         text = _call_fallback(prompt, temperature, slot, max_tokens)
@@ -784,10 +876,10 @@ def llm_code_call(prompt_text: str, temperature: float = 0.1, session_id: str = 
         raise _plain_failure(e) from e
 
 
-def llm_chat_call(prompt_text: str, temperature: float = 0.3) -> str:
+def llm_chat_call(prompt_text: str, temperature: float = 0.3, max_tokens: int = 4096) -> str:
     """Natural-language work (insights, explanations, RAG answers). Never cached."""
     try:
-        return _call(prompt_text, temperature, _CHAT_MODEL, max_tokens=4096)
+        return _call(prompt_text, temperature, _CHAT_MODEL, max_tokens=max_tokens)
     except resilience.UserFacingError:
         raise
     except Exception as e:

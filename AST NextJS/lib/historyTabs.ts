@@ -5,6 +5,7 @@ export const HISTORY_TABS = [
   { kind: "auto_analyze", label: "Auto-Analyze" },
   { kind: "joins", label: "Joins" },
   { kind: "documents", label: "Documents" },
+  { kind: "metrics", label: "Metrics" },
   { kind: "outside", label: "AI programs" },
 ] as const;
 

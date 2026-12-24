@@ -21,7 +21,7 @@ from dataclasses import dataclass
 
 from llm import gate
 from llm.resilience import UserFacingError
-from outside import clean_text
+from security import clean_text
 from storage import policy
 
 NAMES = "names"                 # of files, documents and columns, and the types of columns

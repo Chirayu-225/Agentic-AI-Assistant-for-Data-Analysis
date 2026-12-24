@@ -18,9 +18,10 @@ import uuid
 import psycopg
 
 from audit import audit_log
-from outside import clean_text, leaving, summaries
+from outside import leaving, summaries
 from outside.files import NO_DATASET, link, opened
 from outside.leaving import COUNTS, FIGURES, NAMES, NotGiven, Own, says
+from security import clean_text
 from security.secret_text import without_secrets
 from storage import in_use, saved, work_locks
 
@@ -84,7 +85,7 @@ def calculate(caller, dataset_id: str, plan: dict):
 
     def work():
         with opened(space, dataset_id) as t:
-            return t.dataset, summaries.summarise(plan, t.frame, t.private, t.guarded)
+            return t.dataset, summaries.summarise(plan, t.frame, t.private, t.guarded, t.earlier)
     dataset, found = _in_time(space, work)
     leaving.refuse_unless(space, NAMES, COUNTS, FIGURES)                    # an owner may have changed the switch meanwhile
     audit_log.bind(filename=dataset.name[:80], dataset_id=str(dataset.id))
