@@ -124,9 +124,48 @@ def yes_and_no():
         check(f"{name}: not a question about yes and no", not asked(column(*texts), "yes_no"))
 
 
+def missing():
+    print("\n== stand-ins for missing ==")
+    the_forms("missing")
+    towns = ["Pune", "Delhi", "Chennai"] * 10
+    for t in ("Unknown", "(blank)", "???", "N.A."):
+        done = column(*towns, t)
+        check(f"{t} is asked about and stays", len(asked(done, "placeholder_text")) == 1 and listed(done)[-1] == t)
+        check("... is blank with the answer", listed(yes(*towns, t, rules=["placeholder_text"])) == towns + [""])
+        check("... and a value when that is the answer", listed(column(*towns, t, answers={asked(done, "placeholder_text")[0].id: "keep"}))[-1] == t)
+    done = column(*towns, "N/A", "Unknown", "unknown")
+    check("N/A and “unknown” are two questions: one can be missing and the other a value", len(asked(done, "placeholder_text")) == 2 and not asked(done, "spelling"), done.plan.questions)
+    na = next(q for q in asked(done, "placeholder_text") if q.count == 1)
+    check("... and the one about N/A is the same question as it was without the others", na.id == asked(column(*towns, "N/A"), "placeholder_text")[0].id)
+    after = column(*towns, "N/A", "Unknown", "unknown", answers={q.id: "keep" if q.count == 2 else "blank" for q in asked(done, "placeholder_text")})
+    check("... kept as a value, its two spellings are the next question", len(asked(after, "spelling")) == 1 and listed(after)[-3:] == ["", "Unknown", "unknown"], listed(after)[-3:])
+    check("a column that holds nothing else is left alone", not asked(column(*["unknown", "?"] * 5), "placeholder_text"))
+    check("a word inside of a longer text is no stand-in", not asked(column(*towns, "Unknown Pleasures", "missing dog", "x"), "placeholder_text"))
+    codes = [f"{i:05d}" for i in range(7, 47)]
+    done = column(*codes, "N/A", "-", "unknown")
+    check("codes that stay text: N/A in them is asked about", [q.count for q in asked(done, "placeholder_text")] == [2, 1] and listed(done)[-3:] == ["N/A", "-", "unknown"], done.plan.questions)
+    check("... and no code changes with the answer", listed(yes(*codes, "N/A", "-", "unknown", rules=["placeholder_text"])) == codes + ["", "", ""])
+    ages = [str(20 + i % 50) for i in range(60)]
+    for t in ("999", "999.0", "-999.00", "-9,999.00", "99999", "-99", "999999.99", "99999999"):
+        done = column(*ages, t, t)
+        check(f"{t} among ages is asked about, and stays a number until then", len(asked(done, "placeholder_number")) == 1 and float(listed(done)[-1]) == float(t.replace(",", "")), (done.plan.questions, listed(done)[-1]))
+        check("... and is blank with the answer", listed(yes(*ages, t, t, rules=["placeholder_number"]))[-3:] == [str(float(ages[-1])), "nan", "nan"], listed(yes(*ages, t, t, rules=["placeholder_number"]))[-3:])
+    prices = [str(100 + 37 * i) for i in range(60)]
+    for name, texts in (("999 among prices up to 2,283", [*prices, "999", "999"]), ("99999 beside 90000", [*prices, "90000", "99999", "99999"]), ("-99 among gains and losses", [*prices, "-450", "-99", "-99"]), ("98 and 990", [*ages, "98", "990"])):
+        check(f"{name}: nobody is asked", not asked(column(*texts), "placeholder_number"), column(*texts).plan.questions)
+    days = [f"2025-{1 + i % 9:02d}-{10 + i % 18}" for i in range(60)]
+    for t in ("1900-01-01", "1970-01-01", "1899-12-30"):
+        done = column(*days, t)
+        check(f"{t} among days of 2025 is asked about, and stays", len(asked(done, "placeholder_text")) == 1 and listed(done)[-1] != "None" and "NaT" not in listed(done)[-1], done.plan.questions)
+        check("... and is blank with the answer", not any(asked(yes(*days, t, rules=["placeholder_text"]), "placeholder_text")) and yes(*days, t, rules=["placeholder_text"]).frame()["v"].isna().tolist() == [False] * 60 + [True])
+    for name, texts in (("a birthday in 1970", [f"19{60 + i % 25}-03-{10 + i % 18}" for i in range(60)] + ["1970-01-01"]), ("a time of that day", [*days, "1970-01-01 08:15"]), ("another old day", [*days, "1931-05-07"])):
+        check(f"{name}: no question about a stand-in", not asked(column(*texts), "placeholder_text"))
+
+
 def main():
     words()
     yes_and_no()
+    missing()
     print(f"\n{'ALL PASSED' if not FAIL else 'FAILED: ' + ', '.join(FAIL)}")
     return 1 if FAIL else 0
 

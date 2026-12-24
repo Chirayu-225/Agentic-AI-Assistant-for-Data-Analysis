@@ -32,7 +32,7 @@ OPEN = {"date_reading": "dates that can be read in two ways", "date_order": "dat
         "units": "numbers with units", "off_scale": "values outside of a short scale", "lost_zeros": "codes that may have lost a zero in front", "broken_rule": "rows that break a rule between columns",
         "fill_by_rule": "blanks that can be worked out", "same_name": "codes with more than one name", "renamed": "a column that may have another name now", "mixed_dates": "dates in several formats", "future_dates": "dates in the future", "percent_scale": "a percent scale that may be mixed", "magnitude": "values that may be 100 times too large",
         "negative": "negative values where others are positive", "end_before_start": "an end before its start", "swapped": "values that may be swapped", "near_copies": "rows that are nearly the same",
-        "spelling": "words written in more than one way", "placeholder_text": "words that may stand for “missing”", "dash": "dashes that mean zero or missing", "yes_no": "yes and no in several ways",
+        "spelling": "words written in more than one way", "placeholder_text": "words or days that may stand for “missing”", "dash": "dashes that mean zero or missing", "yes_no": "yes and no in several ways",
         "unread_text": "texts among numbers or dates", "number_reading": "numbers that can be read in two ways", "spaces": "spaces that may belong to a code"}
 _TEXT_ONLY = {"date_order", "decimal_sign", "currencies", "percent_or_number"}      # open only as long as the column is text
 DATE_QUESTIONS = {"date_order", "date_reading"}

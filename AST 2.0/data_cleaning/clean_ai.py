@@ -33,7 +33,7 @@ ASKS = {
     "date_reading": ("Is a text such as May-25 a month and a year?", {"month": "yes, a month and a year", "keep": "no, or not clear"}),
     "century": ("Which century do years with two digits belong to?", {"1930": "1930 to 2029", "2000": "2000 to 2099", "1900": "1900 to 1999"}),
     "dash": ("What does a cell with only a dash mean?", {"zero": "0", "blank": "missing"}),
-    "placeholder_text": ("What does a word such as N/A mean here?", {"blank": "missing", "keep": "a value of its own"}),
+    "placeholder_text": ("What does a word such as N/A or unknown, or a day such as 1900-01-01, mean here?", {"blank": "missing", "keep": "a value of its own"}),
     "placeholder_number": ("Some cells hold a number such as 999999. Does it stand for missing?", {"blank": "yes, missing", "keep": "no, it is a real value"}),
     "unread_text": ("Most values are numbers or dates and some are not. Should the column be read as such?", {"read": "yes", "keep": "no, it is text"}),
     "yes_no": ("Do the values of this column mean yes and no?", {"read": "yes", "keep": "no"}),

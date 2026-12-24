@@ -204,6 +204,18 @@ Use a file with a column of dates such as 03/04/2026, one text among the amounts
 | Open the versions and use version 1 | The table from before is back. The later version is still listed |
 | In a team, open the file as another editor | The same cards, locked, with the name of who decides |
 
+## Words, yes and no, and stand-ins for missing
+
+Use a file of at least 40 rows with a column of goods in which one is written `Garden Tools`, `Garden-Tools` and `Gardn Tools` (the first at least 12 times), a column with `yes`, `no`, `Y` and `N`, a column of towns with two `Unknown`, and a column of dates of this year with one 1900-01-01.
+
+| Do | Expect |
+|---|---|
+| Open **Look at the cleaning** | One card for the hyphen and one for the slip, one for yes and no, one for the word such as "unknown", one for the date |
+| Answer none of them and press **Use the new cleaning** | All these cells are as in the file |
+| Join the words, read yes and no, and make the date blank | The column has one spelling, true and false, and no date of 1900 |
+| Choose **Keep as it is** for "Unknown" | It stays, and there is no second question about it |
+| Add a file with the customers Ben Carter and Ben Cartek | No question about the two names |
+
 ## Values that look wrong
 
 Use a file with quantity, price and amount in at least 100 rows. Make one amount 100 times too large, and write one weight in g among weights in kg.

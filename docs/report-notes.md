@@ -420,3 +420,19 @@ A test makes every allowed calculation on twelve made-up tables and shows that n
 **What was weaker.** On these files it found fewer of the mistakes. The clearest case: a word written in two ways was found every time in the files used for building, and never in the locked files. Such a cell stays as it is, and nobody is asked.
 
 **Limits.** This shows that the cleaning is careful, not that it finds everything. The files are made by a program, so real files can be different again.
+
+## Cleaning: the result, and three weak spots
+
+**The result.** The old cleaning changed 8,722 of 701,475 correct cells into wrong ones, and one of three changes was right. The new cleaning changes no correct cell in the same files, nor in the locked ones. What it cannot be sure of is a question to the person who added the file, and every figure says so until it is answered.
+
+**The three weak spots.** The locked files showed that some mistakes were neither fixed nor asked about: words written in two ways, yes and no in several ways, and stand-ins for "missing". The causes were found with new files made for this, and not with the locked ones.
+
+- **Words:** only capital letters, spaces and a full stop were compared. A hyphen, an "&" or a slip of the hand made another word.
+- **Yes and no:** few words were known, and one other word cancelled the question.
+- **Missing:** "Unknown", "-999.00" and 1900-01-01 passed as values.
+
+**What changed.** All of these are questions now, and nothing is joined or made blank without an answer. In 225 new files, 156 mistakes were passed over in silence before and none is now. In 99 files with correct data that only looks wrong, nobody is asked.
+
+**What was hard.** A rule that finds slips of the hand also finds two people with nearly the same name. So it leaves columns with people alone, and a slip in a name is not found there.
+
+**Limits.** The locked files were used before these fixes, so their scores say nothing about them. They can no longer test the fixes for yes and no and for "missing" fairly either: nine everyday words that these rules now know, such as "unknown" and "enabled", are also in the locked files. The new files were made together with the fixes, so real files will hold forms that nobody thought of.

@@ -35,7 +35,13 @@ MOST_WORDS = 20                 # with a question of their own in one column
 OFF, ON = "off", "on"          # for an automatic step
 MISSING = {"n/a", "na", "null", "none", "nan", "nat", "#n/a", "#null!", "#value!", "#ref!", "#div/0!", "#name?", "#num!"}
 DASHES = {"-", "--", "\u2013", "\u2014"}
-STAND_INS = {"-999", "-9999", "999", "9999", "999999", "9999999"}      # often written for "missing", and sometimes real
+NO_VALUE = {"unknown", "not known", "not available", "not applicable", "not specified", "unspecified", "not provided", "not given", "not recorded", "not set", "undefined", "missing", "blank", "empty", "nil", "tbd", "tba", "tbc",
+            "to be determined", "no data", "no value", "no information", "no answer", "n a", "n\\a", "\\n", "unbekannt", "inconnu", "desconocido", "sconosciuto", "desconhecido"}       # as a whole cell, and sometimes a value
+_ONLY_SIGNS = re.compile(r"\?+|\.+|…|\*+|_+|#+|-{3,}|x{3,}", re.I)
+ALWAYS = {-999.0, -9999.0, 999999.0, 9999999.0}         # often written for "missing", and sometimes real: asked about wherever they are
+NO_DAY = {(1, 1, 1), (1601, 1, 1), (1753, 1, 1), (1800, 1, 1), (1899, 12, 30), (1899, 12, 31), (1900, 1, 1), (1970, 1, 1)}        # where programs begin to count. A day that is far ahead is asked about in clean_detect.py
+_BEGINS = re.compile("0001|1601|1753|1800|1899|1900|1970")
+FAR = 5                         # years from every other date
 SMALL_WINDOW = 1930             # 30 to 99 are 1930 to 1999, 00 to 29 are 2000 to 2029
 PAIRS = (("yes", "no"), ("y", "n"), ("true", "false"), ("t", "f"), ("1", "0"), ("on", "off"), ("enabled", "disabled"), ("ja", "nein"), ("oui", "non"), ("s\u00ed", "no"), ("si", "no"), ("sim", "n\u00e3o"),
          ("\u2713", "\u2717"), ("\u2714", "\u2718"), ("\u2611", "\u2610"))      # each a way to say yes and no. S and N alone can be south and north
@@ -288,7 +294,7 @@ def _values(s: _Sheet) -> None:
     for o in s.ops:
         if len(o.columns) == 1 and s.answers.get(step_of(o)) != OFF:
             ours[o.columns[0]].append(o)
-    waits = [q for q in s.questions if q.column and q.rule in ("placeholder_number", "number_reading", "percent_or_number")]         # those cells are asked about already
+    waits = [q for q in s.questions if q.column and q.rule in ("placeholder_number", "placeholder_text", "number_reading", "percent_or_number")]         # those cells are asked about already
     key = (*(tuple(o.id for o in ours[n]) for n in s.names), tuple(q.id for q in waits))
     if key not in s.look.seen_values:
         columns = {}
@@ -420,6 +426,8 @@ def _types(s: _Sheet, j: int) -> None:
     n_dates = sum(rest[t] for t in dates)
     if rest and native != "date" and n_numbers > MOST * total:
         if _numbers(s, j, name, rest, numbers, tokens, dashes, native):
+            if any(o.name == "keep_text" and o.columns == (name,) for o in s.ops):          # it stays text, so nothing else looks at a N/A in it
+                _no_values(s, name, rest, [*tokens, *dashes])
             return
     elif rest and n_dates > MOST * total:
         if _dates(s, name, rest, dates, tokens, dashes):
@@ -511,7 +519,7 @@ def _numbers(s: _Sheet, j: int, name: str, rest: Counter, numbers: set, tokens: 
             params["zero"] = dashes
         elif answer == "blank":
             tokens = [*tokens, *dashes]
-    stands = sorted(t for t in rest if t in STAND_INS and _stands_out(t, cells, rest, decimal))
+    stands = sorted(t for t in cells if _stands_out(t, cells, rest, decimal))
     if stands:
         n = sum(rest[t] for t in stands)
         q = Question("placeholder_number", name, f"{n:,} cell{'s' if n > 1 else ''} of `{name}` hold{'' if n > 1 else 's'} {' or '.join(stands)}, which often stands for “missing”.", (Choice("blank", "It means missing"),), n, s.rows(name, set(stands)), tuple(stands))
@@ -526,13 +534,22 @@ def _numbers(s: _Sheet, j: int, name: str, rest: Counter, numbers: set, tokens: 
     return True
 
 
+def _nines(value: float) -> bool:
+    """999, 99999, 999999.99, -99: whatever way it is written."""
+    whole = f"{abs(value):.2f}".removesuffix(".00").removesuffix(".99")
+    return set(whole) == {"9"} and len(whole) >= (2 if value < 0 else 3)
+
+
 def _stands_out(token: str, cells: dict, rest: Counter, decimal: str) -> bool:
     """999 among ages. Among incomes from 1,000 to 90,000 it is a number like the others. -999 and 999999 are asked about wherever they are."""
-    if token not in ("999", "9999"):
-        return True
-    value = float(token)
-    others = [abs(float(c.value(decimal))) for t, c in cells.items() if t not in STAND_INS]
-    return bool(others) and value > 3 * max(others) and (rest[token] > 1 or value > 10 * max(others))
+    value = float(cells[token].value(decimal))
+    if not _nines(value) or value in ALWAYS:
+        return value in ALWAYS
+    others = [v for c in cells.values() if not _nines(v := float(c.value(decimal)))]
+    if not others:
+        return False
+    most = max(map(abs, others))
+    return abs(value) > 3 * most and (rest[token] > 1 or abs(value) > 10 * most) or value < 0 and min(others) >= 0 and len(others) > 1
 
 
 def _dates(s: _Sheet, name: str, rest: Counter, dates: set, tokens: list, dashes: list) -> bool:
@@ -587,6 +604,15 @@ def _dates(s: _Sheet, name: str, rest: Counter, dates: set, tokens: list, dashes
     more = sum(rest[t] for t in dates if clean_apply.more_than_a_date(t) and clean_apply.date(t, params) is not None)
     if more:
         s.say("offset", name, more, f"{more:,} time{'s' if more > 1 else ''} in `{name}` {'are' if more > 1 else 'is'} the local time as written. What the text says about the time zone stays beside {'them' if more > 1 else 'it'}.")
+    read = {t: d for t in dates if (d := clean_apply.date(t, params)) is not None} if any(_BEGINS.search(t) for t in dates) else {}
+    begins = {t for t, d in read.items() if (d.year, d.month, d.day) in NO_DAY and d == d.normalize()}
+    others = {d.year for t, d in read.items() if t not in begins}
+    stands = sorted(t for t in begins if others and min(abs(read[t].year - y) for y in others) > FAR)
+    if stands:
+        n = sum(rest[t] for t in stands)
+        q = Question("placeholder_text", name, f"{n:,} date{'s' if n > 1 else ''} in `{name}` {'are' if n > 1 else 'is'} a day such as 1900-01-01, far from all others. Many programs write it for “missing”.", (Choice("blank", "It means missing"),), n, s.rows(name, set(stands)), tuple(stands))
+        if s.ask(q) == "blank":
+            tokens = [*tokens, *stands]
     _blank_tokens(s, name, [*tokens, *dashes])          # a dash in a column of dates cannot be zero
     s.ops.append(Op("parse_date", (name,), params))
     return True
@@ -749,13 +775,45 @@ def _slip(a: str, b: str) -> bool:
     return (a[i + 1:] == b[i + 1:] or a[i:] == b[i + 1:] or a[i + 1:] == b[i:] or a[i:i + 2] == b[i:i + 2][::-1] and a[i + 2:] == b[i + 2:])
 
 
-def _text(s: _Sheet, name: str, rest: Counter, tokens: list) -> None:
-    """A column that stays text. Nothing in it is changed without an answer."""
+def _says_nothing(text: str) -> bool:
+    """Unknown, (blank), N.A., <null>, ???: the whole cell."""
+    if len(text) > 30:
+        return False
+    if _ONLY_SIGNS.fullmatch(text):
+        return True
+    t = " ".join(text.casefold().split())
+    if len(t) > 2 and t[0] + t[-1] in ("()", "[]", "<>", "{}"):
+        t = t[1:-1].strip()
+        if t in MISSING:
+            return True
+    return t.removesuffix(".") in NO_VALUE or t in ("n.a.", "n.a", "n. a.", "n/a.", "k.a.", "k. a.")
+
+
+def _no_values(s: _Sheet, name: str, rest: Counter, tokens: list) -> Counter:
+    """What may stand for “missing” in a column that stays text. It gives back the values that are left. `tokens`: N/A, and only a dash."""
+    out: list = []
     if tokens and rest:
         n = sum(s.counts[s.names.index(name)][t] for t in tokens)
         q = Question("placeholder_text", name, f"{n:,} cell{'s' if n > 1 else ''} of `{name}` hold{'' if n > 1 else 's'} {'a word such as N/A' if any(t not in DASHES for t in tokens) else 'only a dash'}, which can mean missing or be a value.", (Choice("blank", "It means missing"),), n, s.rows(name, set(tokens)), tuple(sorted(tokens)))
         if s.ask(q) == "blank":
-            s.ops.append(Op("set_blank", (name,), {"tokens": tokens}))
+            out += tokens
+    words = [t for t in rest if t not in DASHES and _says_nothing(t)]
+    if words and len(words) < len(rest):                # another question than the one about N/A: “unknown” is more often a value
+        n = sum(rest[t] for t in words)
+        q = Question("placeholder_text", name, f"{n:,} cell{'s' if n > 1 else ''} of `{name}` hold{'' if n > 1 else 's'} a word such as “unknown” or a sign such as “?”, which can mean missing or be a value.", (Choice("blank", "It means missing"),), n, s.rows(name, set(words)), tuple(sorted(words)))
+        answer = s.ask(q)
+        if answer == "blank":
+            out += words
+        if answer != KEEP:
+            rest = Counter({t: n for t, n in rest.items() if t not in words})
+    if out:
+        s.ops.append(Op("set_blank", (name,), {"tokens": out}))
+    return rest
+
+
+def _text(s: _Sheet, name: str, rest: Counter, tokens: list) -> None:
+    """A column that stays text. Nothing in it is changed without an answer."""
+    rest = _no_values(s, name, rest, tokens)
     forms, letters = {}, defaultdict(Counter)
     for t, n in rest.items():
         letters[unicodedata.normalize("NFC", t)][t] += n

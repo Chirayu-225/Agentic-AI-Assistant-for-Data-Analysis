@@ -377,3 +377,30 @@ The misses were rebuilt in new development files, `evaluation/clean_forms.py`: 7
 **The frozen split no longer measures this fairly.** Four of the words here ("enabled", "disabled", "1.0", "0.0") and five of those for "missing" ("unknown", "not available", "n.a.", "nil", "tba") are also in the frozen vocabulary. They were chosen as common words before a test named them. The owner of the project allowed exactly these nine, by name, in `test_clean_bench`; any other frozen word still makes that test fail. A later frozen run would find these forms because the words are in the code, so its score for yes and no and for stand-ins must not be used as proof.
 
 **Not found:** words outside of the list, such as "active" beside "yes", and a column with more than 5% other words.
+
+### Stand-ins for "missing"
+
+**Causes.** Only 13 words were known, so "Unknown", "N.A.", "(blank)" and "?" passed as values. 999 was compared as a text, so "-999.00" and "99999" were not seen. In a column of codes nobody looked, not even for "N/A". A day such as 1900-01-01, which many programs write for "no date", was never questioned.
+
+**Fix.** More words and signs are asked about, also in columns of codes. Numbers are compared by their value. A first day of a calendar is asked about when it is more than five years from every other date. "Unknown" is a question of its own beside "N/A", because it is more often a real value.
+
+| New files | n | Silent before | Silent after | Right once answered | Made wrong |
+|---|---|---|---|---|---|
+| Stand-ins for "missing" | 123 | 84 | 0 | 123 | 0 |
+| Correct values that look like one | 27 | | 0 asked | | 0 |
+
+Before the fix, 3 files counted as wrong and not as silent, because the score took "-9999.0" for another number than "-9,999.00". That form is now "-9999.00" in the files, and the one with a comma is in the test.
+
+**Not found:** 999 where other values are of that size, as among prices, and stand-ins such as 0, 12345 or "x".
+
+The frozen split no longer measures this fix fairly either, for the reason given under "Yes and no".
+
+### Checks
+
+- With all three fixes: 212 of 213 test modules passed, 1 skipped (`tests.outside.test_bridge`), 0 failed; eval gate, type check and build passed. For the states after the first and after the second fix alone, the modules next to the cleaning were run and not the full suite.
+- In an earlier run of the full suite the guard of the frozen vocabulary failed because of the nine words. With them allowed by name, each of the 8 other words of that vocabulary that were tried still makes it fail.
+- 39 of 39 broken safeguards were caught. Three were missed at first: two tests got sharper, and one rule that was there twice was removed.
+- The development scores from before are the same: 0 correct cells made wrong, look-alikes 88 right, 132 asked, 0 silent, 0 wrong of 220, 0 false questions of 198, and no wrong answer without a warning.
+- On the old development files, 4 of 104 stand-ins still count as missed. They are "n/a" in columns of dates that wait for the order of day and month. The answer to that makes them blank.
+- The first version of the rule for slips asked about two people with nearly the same name in 11 of the 198 look-alikes. The rule for columns with people came from that.
+- A plan for 150,000 rows took 26.7 seconds instead of 23.4 in one run.
