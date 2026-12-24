@@ -341,3 +341,24 @@ Run on 25 December 2026 at commit `a3b265e`, with the adapter `engine` and nobod
 - The reason is not known. To look for it in the frozen files would mean tuning on them. The next step is new dev files of other kinds, and the frozen split stays as it is.
 - A key without a partner is not looked for by design: one file does not show it.
 - "Wrong" answers of the engine (72.5% of those it gave) all come with the sentence that a question about these columns is open. They become right when somebody answers, which this run does not do.
+
+## After the frozen run: three weak spots
+
+**These fixes came after the frozen run of 25 December 2026, so its scores do not measure them.** The frozen split was not run again and its files were not opened. While searching the code, a few lines of the frozen settings came on the screen: names of people and cities, column names, and sizes of files. None is about these three kinds of mistake, and the lists of frozen words were not read. After the rules were written, a test that guards the frozen words failed and named nine of them that were also in the new lists of words for yes and no and for "missing". Nothing was changed in the rules because of that. The rules for words written in two ways hold no such list.
+
+The misses were rebuilt in new development files, `evaluation/clean_forms.py`: 75 forms of the three mistakes and 33 kinds of correct data that only look like them, three files each. The forms are those that spreadsheets and exports commonly hold. Whoever wrote the fixes also wrote the forms, so a full score there shows that the fixes work, and not how much is found in files of other people.
+
+### Words written in two ways
+
+**Cause.** Two words were compared after evening out capital letters, spaces and one full stop, and nothing else. `Garden-Tools`, `Garden_Tools`, `GardenTools`, `Health and Beauty` and `Healtth` were words of their own, with no question. There was also a fault: one sign that is not English, also an unseen one such as a hard space, switched off the comparison of capital letters for that cell, so it never met its twin.
+
+**Fix.** The comparison leaves out hyphens, underscores, slashes, "&" and "and" between letters, quotes and unseen signs. A rare word that is one letter away from a frequent one is a question too. All of it is only asked. Texts with digits and words of fewer than five letters keep every sign, and accents always count, so "A+" and "A-", "C" and "C++", or "Peña" and "Pena" are not even asked about. In columns that hold people, a letter more or less is no question: Ben Carter and Ben Cartek are two people.
+
+**Also fixed.** A remembered answer about many words could have joined two of them that were never joined with each other. It now counts only for words that were one word in that answer.
+
+| New files | n | Silent before | Silent after | Right once answered | Made wrong |
+|---|---|---|---|---|---|
+| Words written in two ways | 57 | 51 | 0 | 57 | 0 |
+| Correct words that look like it | 48 | | 0 asked | | 0 |
+
+**Not found:** short forms (`Dept.`), another order of the words, a lost accent (`Munchen`), a plural, two slips in one word, and a slip in a word that is not ten times in the column.

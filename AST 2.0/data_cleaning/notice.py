@@ -21,7 +21,7 @@ from data_cleaning import findings
 from ingestion.file_reader import read_tabular_file, should_use_large_csv_path
 from storage import cache_layer, cleaning_decisions, cleaning_lists, cleaning_states, datasets, local_store, versions
 
-ENGINE = 1                      # another number when the rules find something else in the same file
+ENGINE = 2                      # another number when the rules find something else in the same file
 TOO_LARGE = "This file is over 50 MB. It was not cleaned, and the figure was not computed twice."
 NOT_LOOKED = "It could not be looked up what is open in the cleaning of this data."
 

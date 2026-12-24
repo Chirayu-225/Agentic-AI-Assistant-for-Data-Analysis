@@ -25,6 +25,7 @@ from data_cleaning import clean_apply, clean_detect, date_text, findings, number
 from data_cleaning.clean_ops import ROW, Op
 from data_cleaning.cleaning import clean_names
 from data_cleaning.findings import FOUND, Finding
+from security import pii_redaction
 
 UNREAD_SHARE = 0.05             # with more texts that cannot be read than this, the conversion is a question
 MOST = 0.5                      # with fewer numbers or dates than this, the column is text and nothing is asked
@@ -178,9 +179,9 @@ def general(q: Question) -> list | None:
 def _same(q: Question, detail: list) -> bool:
     if (mine := general(q)) is None:
         return False
-    if q.rule == "spelling":
-        flat = lambda pairs: {t for p in pairs for t in p}
-        return flat(mine) <= flat(detail)
+    if q.rule == "spelling":                            # the two were one word in that answer. That both were in it is not enough: it can be about many words
+        word = {t: b for _, b in detail for t in (b,)} | {t: b for t, b in detail}
+        return all(t in word and word[t] == word.get(b) for t, b in mine)
     return set(mine) <= set(detail) if q.rule in ("placeholder_number", "placeholder_text") else mine == detail
 
 
@@ -654,6 +655,86 @@ def _yes_no(s: _Sheet, name: str, rest: Counter) -> bool:
     return True
 
 
+_WIDE = {c + 0xFEE0: c for c in range(0x21, 0x7F)}         # letters of full width
+_UNSEEN = dict.fromkeys(map(ord, "\u200b\u2060\ufeff\u00ad\u200e\u200f"))          # not the joiners, which change a word in Hindi and Persian
+_QUOTES = "'\"`\u2018\u2019\u201c\u201d"
+_BETWEEN = re.compile(r"(?<=[^\W\d_])(?:\s*[&/]\s*|\s+and\s+|[\s_\-\u2010-\u2014]+)(?=[^\W\d_])")
+LETTERS = 5                     # with fewer, a hyphen or a slash can be all that tells two values apart: X-S and XS, M/F and MF
+
+
+def _plain_word(text: str) -> str:
+    """Without capital letters, more than one space, and a full stop at the end. Accents stay. lower() and not casefold(), which makes one word of Maße and Masse."""
+    words = " ".join(text.split())
+    if len(words) > 3 and words[-1] == "." and words[-2].isalpha():             # Completed. and Completed. Not C. and C, and not A+
+        words = words[:-1]
+    return words.casefold() if words.isascii() else words.lower()
+
+
+def _same_word(text: str) -> str:
+    """The same for two texts that may be one word. It only decides what a person is asked. Digits keep every sign: A-1001 and A1001, 10-20 and 1020 are two things."""
+    words = " ".join(unicodedata.normalize("NFC", text).translate(_WIDE).translate(_UNSEEN).split())
+    if len(words) > 3 and words[0] in _QUOTES and (words[1:].strip(_QUOTES) or " ")[0].isalpha():
+        words = words.strip(_QUOTES).strip()
+    if len(words) > 3 and words[-1] in ",;:!" and words[-2].isalpha():
+        words = words[:-1]
+    words = _plain_word(words)
+    if any(c.isnumeric() for c in words) or sum(c.isalpha() for c in words) < LETTERS:
+        return words
+    return _BETWEEN.sub("", words)
+
+
+def _slips(s: _Sheet, name: str, groups: dict, forms: dict) -> dict:
+    """A rare word one slip of the hand away from a frequent one: Stationrey beside Stationery. It can be another word, so it is only asked about."""
+    if _of_people(name, groups):
+        return {}
+    told = {q.detail[1] for q in (*s.questions, *s.answered) if q.column == name and q.rule == "spelling" and q.detail[:1] == ("like",)}
+    size = {k: sum(seen.values()) for k, seen in groups.items()}
+    often = defaultdict(list)                           # by the first letter, which is hardly ever the wrong one: Billed and Filled are two words
+    for k in sorted(size, key=lambda k: (-size[k], k))[:200]:
+        if size[k] >= OFTEN:
+            often[k[:1]].append(k)
+    found = []
+    for k, seen in groups.items():
+        text = next(iter(seen))
+        if len(seen) == 1 and text not in told and text not in forms and (near := next((o for o in often[k[:1]] if RARER * size[k] <= size[o] and _slip(k, o)), None)):
+            best = max(sorted(groups[near]), key=lambda x: (groups[near][x], x))
+            found.append(({text: forms.get(best, best)}, size[k]))
+    found.sort(key=lambda p: (-p[1], sorted(p[0])))
+    if len(found) > MOST_WORDS:
+        more = found[MOST_WORDS:]
+        found = [*found[:MOST_WORDS], ({t: b for p, _ in more for t, b in p.items()}, sum(n for _, n in more))]
+    out = {}
+    for joined, n in found:
+        many = len(joined) > 1
+        q = Question("spelling", name, f"{len(joined):,} rare value{'s' if many else ''} of `{name}` {'are' if many else 'is'} one letter away from a frequent one. It can be a slip, or another word.",
+                     (Choice("join", "It is a slip: write it as the frequent one"),), n, s.rows(name, set(joined)), tuple(sorted(joined.items())))
+        if s.ask(q) == "join":
+            out |= joined
+    return out
+
+
+_FULL_NAME = re.compile(r"(?!.* (?:and|of) )[^\W\d_]+(?:['’-][^\W\d_]+)*(?: [^\W\d_]\.?)?(?: [^\W\d_]+(?:['’-][^\W\d_]+)*){1,2}")
+
+
+def _of_people(name: str, groups: dict) -> bool:
+    """Ben Carter and Ben Cartek are two people. By the name of the column, or because nearly all its values look like full names and its name does not say that it holds things."""
+    if pii_redaction.withheld_columns([name]):
+        return True
+    texts = [next(iter(seen)) for seen in groups.values()]
+    return not pii_redaction.names_a_thing(name) and sum(bool(_FULL_NAME.fullmatch(t)) for t in texts) >= 0.8 * len(texts)
+
+
+OFTEN, RARER = 10, 5           # so many times, and so many times as often as the rare one
+
+
+def _slip(a: str, b: str) -> bool:
+    """One letter lost, added, wrong, or exchanged with the next one. Not a letter more at the end (Shirt, Shirts), nor an accent."""
+    if a == b or min(len(a), len(b)) < LETTERS or abs(len(a) - len(b)) > 1 or a.startswith(b) or b.startswith(a) or not (a + b).isascii() or not (a + b).replace(" ", "").isalpha():
+        return False
+    i = next(i for i, (x, y) in enumerate(zip(a, b)) if x != y)
+    return (a[i + 1:] == b[i + 1:] or a[i:] == b[i + 1:] or a[i + 1:] == b[i:] or a[i:i + 2] == b[i:i + 2][::-1] and a[i + 2:] == b[i + 2:])
+
+
 def _text(s: _Sheet, name: str, rest: Counter, tokens: list) -> None:
     """A column that stays text. Nothing in it is changed without an answer."""
     if tokens and rest:
@@ -671,10 +752,7 @@ def _text(s: _Sheet, name: str, rest: Counter, tokens: list) -> None:
     groups = defaultdict(Counter)
     for t, n in rest.items():
         t = forms.get(t, t)
-        words = " ".join(t.split())
-        if len(words) > 3 and words[-1] == "." and words[-2].isalpha():         # Completed. and Completed. Not C. and C, and not A+
-            words = words[:-1]
-        groups[words.casefold() if t.isascii() else words][t] += n
+        groups[_same_word(t)][t] += n
     if len(groups) <= 1000 and len(groups) <= max(10, 0.5 * sum(rest.values())):
         pairs = []                                      # one question for each word, so that each has its own tick
         for seen in groups.values():
@@ -687,7 +765,8 @@ def _text(s: _Sheet, name: str, rest: Counter, tokens: list) -> None:
             pairs = [*pairs[:MOST_WORDS], ({t: b for p, _ in more for t, b in p.items()}, sum(n for _, n in more))]
         for joined, n in pairs:
             words = len(joined)
-            q = Question("spelling", name, f"{words:,} value{'s' if words > 1 else ''} of `{name}` differ{'' if words > 1 else 's'} from another one only in capital letters, spaces or a full stop.",
+            how = "capital letters, spaces or a full stop" if all(_plain_word(t) == _plain_word(b) for t, b in joined.items()) else "capital letters, spaces, or signs such as a hyphen or “&”"
+            q = Question("spelling", name, f"{words:,} value{'s' if words > 1 else ''} of `{name}` differ{'' if words > 1 else 's'} from another one only in {how}.",
                          (Choice("join", "Write them the same way"),), n, s.rows(name, set(joined)), tuple(sorted(joined.items())))
             if s.ask(q) == "join":
                 earlier = {b for a in s.known.answers if (a["rule"], a["column"], a["choice"]) == ("spelling", name, "join") and _same(q, a["detail"]) for _, b in a["detail"]}
@@ -698,5 +777,6 @@ def _text(s: _Sheet, name: str, rest: Counter, tokens: list) -> None:
                 joined = {t: as_before[b] for b, every in words.items() for t in every if t != as_before[b]}
                 forms = {**{t: joined.get(best, best) for t, best in forms.items()}, **joined}
         forms |= _like_known(s, name, rest, forms)
+        forms |= _slips(s, name, groups, forms)
     if forms:
         s.ops.append(Op("map_values", (name,), {"mapping": forms}))

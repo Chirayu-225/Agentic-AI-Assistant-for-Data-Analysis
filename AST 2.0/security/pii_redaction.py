@@ -421,6 +421,11 @@ def withheld_columns(columns) -> list:
     return [c for c in columns if c in held]
 
 
+def names_a_thing(column) -> bool:
+    """product, department_name: the name says that the values are no people."""
+    return bool(set(re.split(r"[^a-z0-9]+", str(column).lower())) & _THINGS)
+
+
 WITHHELD = "<personal data withheld>"
 
 
