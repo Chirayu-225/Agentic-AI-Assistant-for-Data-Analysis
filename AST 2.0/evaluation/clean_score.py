@@ -576,6 +576,9 @@ def make_pipeline(name: str, cases: list) -> Callable:
     if name == "stage0":
         from evaluation.clean_adapter_stage0 import run
         return run
+    if name == "app":
+        from evaluation.clean_adapter_app import run
+        return run
     raise SystemExit(f"unknown adapter '{name}'")
 
 
@@ -626,11 +629,25 @@ def frozen_preflight(log_path: str, now: dt.datetime, git: Callable, manifest_ok
     return True, L, commit
 
 
-def append_log(log_path: str, now: dt.datetime, commit: str, adapter: str, result: dict) -> None:
+WITH_MORE = {"app"}             # ways through the app itself, which can also be scored on the look-alikes and the 40 questions
+
+
+def more(adapter: str, split: str) -> tuple:
+    """The look-alikes (clean_look.py) and the 40 questions (clean_answers.py) -> (what to print, what to log). Sums only for the frozen split."""
+    from evaluation import clean_answers, clean_look
+    look = clean_look.score(clean_look.cases(split), clean_look.WAYS[adapter])
+    answers = clean_answers.score(split, ["raw", adapter])
+    if split == "frozen":
+        look["crashed"] = []
+    text = clean_look.render(look, f"{adapter} @ {split}") + "\n\n" + clean_answers.render(answers, split, split != "frozen")
+    return text, {"look_alikes": look["sum"], "answers": {k: {n: x for n, x in v.items() if n != "examples"} for k, v in answers.items()}}
+
+
+def append_log(log_path: str, now: dt.datetime, commit: str, adapter: str, result: dict, extra: Optional[dict] = None) -> None:
     rec = {"ts": now.replace(microsecond=0).isoformat(), "commit": commit, "adapter": adapter, "digest": digest_of(result),
            "correct": {k: [v["correct"], v["scored"]] for k, v in result["by_defect"].items()},
            "rows_wrongly_removed_rate": result["damage"]["rows_wrongly_removed_rate"],
-           "cells_corrupted_rate": result["damage"]["cells_corrupted_rate"]}
+           "cells_corrupted_rate": result["damage"]["cells_corrupted_rate"], **(extra or {})}
     os.makedirs(os.path.dirname(log_path), exist_ok=True)
     with open(log_path, "a", encoding="utf-8") as f:
         f.write(json.dumps(rec) + "\n")
@@ -639,7 +656,7 @@ def append_log(log_path: str, now: dt.datetime, commit: str, adapter: str, resul
 def main(argv=None, git: Callable = git_state, log_path: str = RUN_LOG, now: Optional[dt.datetime] = None,
          manifest_check: Optional[Callable] = None) -> int:
     ap = argparse.ArgumentParser(description="Score a cleaning pipeline against the clean_bench ground truth")
-    ap.add_argument("--adapter", required=True, help="legacy | oracle | null | flag_all | corrupter | dropper")
+    ap.add_argument("--adapter", required=True, help="app | legacy | stage0 | oracle | null | flag_all | corrupter | dropper")
     ap.add_argument("--frozen", action="store_true", help="score the frozen split (guarded; aggregates only)")
     ap.add_argument("--profile", default="full", choices=sorted(cb.PROFILES))
     ap.add_argument("--json", help="also write the full metrics to this file (dev only)")
@@ -652,7 +669,11 @@ def main(argv=None, git: Callable = git_state, log_path: str = RUN_LOG, now: Opt
                 with open(cb.DEFAULT_MANIFEST, encoding="utf-8") as f:
                     committed = json.load(f)
                 fresh = cb.build(a.profile, splits=("frozen",))
-                return committed["splits"]["frozen"]["sha256"] == fresh["splits"]["frozen"]["sha256"] and committed["vocab_sha256"] == fresh["vocab_sha256"]
+                same = committed["splits"]["frozen"]["sha256"] == fresh["splits"]["frozen"]["sha256"] and committed["vocab_sha256"] == fresh["vocab_sha256"]
+                if same and a.adapter in WITH_MORE:
+                    from evaluation import clean_look
+                    same = not clean_look.verify()
+                return same
             except Exception:
                 return False
         ok, lines, commit = frozen_preflight(log_path, now, git, manifest_check or manifest_ok)
@@ -671,9 +692,13 @@ def main(argv=None, git: Callable = git_state, log_path: str = RUN_LOG, now: Opt
         for name, ok, detail in checks:
             print(f"  {'PASS' if ok else 'MISS'}  {name:<42}{detail}")
         print(f"  {sum(ok for _, ok, _ in checks)} of {len(checks)} met")
+    extra = None
+    if a.frozen and a.adapter in WITH_MORE:
+        text, extra = more(a.adapter, split)
+        print("\n" + text)
     if a.frozen:
         print("\n(frozen: per-case failures are not shown, by design)")
-        append_log(log_path, now, commit, a.adapter, result)
+        append_log(log_path, now, commit, a.adapter, result, extra)
     elif a.json:
         with open(a.json, "w", encoding="utf-8") as f:
             json.dump(result, f, indent=1)

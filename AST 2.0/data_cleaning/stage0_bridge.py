@@ -220,6 +220,7 @@ def _repair(data: bytes, info: dict):
         words = f"Left out {_plural(set_aside['possible_shift'], 'row')} with too few values, because the values may have moved under the wrong names"
         notes.append(f"⚠ {words}.")
         found.append(_finding("found", words, set_aside["possible_shift"], True))
+    info.update(lines=[line for line, _ in rows], aside=[(x["line"], x["reason"]) for x in excluded if x["line"] not in extras], blanks=res["blanks"])
     info.update(changed=True, reason="repaired", header_line=header_line, set_aside={r: n for r, n in set_aside.items() if r != "extra_field"},
                 restored=len(extras), left_out=set_aside["extra_field"], findings=found)
     return text.encode("utf-8"), notes, info

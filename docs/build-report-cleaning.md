@@ -62,3 +62,30 @@ One section for each step of section 19 of [the design](design/cleaning-engine.m
   - An answer that ran code and not a plan has no list of columns. They are searched in the code by name. When none is found, every open point counts as touching. That says too much rather than too little.
   - A viewer who is the first to look keeps the state only in memory, because a viewer may not write.
 - **Risks:** the first look at a dataset runs the rules once, so the first answer about an older dataset takes longer. After that it is one row from the database.
+
+## Step 3: measuring before building
+
+- **Checks:** every backend module passes (one is skipped, as in step 1). The full run had 9 failures. 8 came from the load on this computer and pass when run again. 1 was real: the new scorer read the file past the app's only entrance (`test_na_policy_app`), and now goes through it. Eval gate, type check and build pass.
+- **Benchmark:** three measures on the dev split, for the app as it is after step 1 (`app`: the real reader and the real rule cleaner). They are the baseline for the new pipeline.
+
+  | Measure (section 16) | `app` |
+  |---|---|
+  | Files that crashed | 0 of 15 |
+  | Precision of all changes | 100% (10,276) |
+  | Correct cells made wrong | 0 of 701,475 |
+  | Cells equal to the truth | 89.9% → 91.1% |
+  | Look-alikes, 220 defects | 88 right, 22 asked, **110 silent**, 0 wrong |
+  | Look-alikes, 198 correct ones | 0 false questions (at most 1.9% with 95% certainty), 0 changed |
+
+  | 160 answers from 4 files | Right | Refused | Wrong, with a notice | Wrong and silent |
+  |---|---|---|---|---|
+  | Raw file | 41 | 92 | 0 | 27 (39.7% of those answered) |
+  | `app` | 71 | 15 | 71 | 3 (2.1%) |
+
+  The three silent ones ask about warehouses in a file where two columns are swapped in some rows. That rule comes with step 7.
+- **Safeguards broken:** 14, all caught. 2 were missed at first: a frozen run that prints single cases, and a frozen run with changed look-alikes. Both have a check now.
+- **Migration:** none.
+- **What is new:** `evaluation/clean_look.py` has 20 kinds of defect, each with a file that looks alike and is right. `evaluation/clean_answers.py` asks 40 closed questions and compares the answers with those of the clean table. `evaluation/clean_adapter_app.py` scores the app itself and not one part of it. `MANIFEST_LOOK.json` holds the digest of the files, for both splits.
+- **Frozen split:** the look-alikes and the answers have a frozen part of their own. It is scored in the same single run, after the same checks, and only sums are shown and logged.
+- **Changes from the design:** two look-alikes may be asked about without counting as a false question, a decimal comma beside other numbers and a row called Total, because the design itself asks there. Variants 3 to 5 of the answers (new pipeline automatic, approved, clean) come with the pipeline.
+- **Risks:** the files are made up. They show that a rule works, not how often a defect is met in real files.

@@ -313,3 +313,10 @@ A test makes every allowed calculation on twelve made-up tables and shows that n
 **How it works.** The rules leave names of columns and counts, no values, for each version of a file. The line is looked up when the figure is shown, so it is never older than the page. A saved answer keeps what was said then and adds what became of it.
 **How it was tested.** One file goes through every page that shows a figure. A second test reads the source code and fails when a new page opens a table without asking.
 **Limits.** For an answer that ran code, the columns are found by their names in the code. If none is found, every point counts.
+
+## Cleaning, step 3: measuring what cleaning does to answers
+
+- **What it does:** says for every way of cleaning how many defects are solved, asked about, missed or made worse, how often correct data is questioned, and how many of 40 questions get a wrong answer without a notice.
+- **How it works:** each defect has a twin that looks alike and is right. A tool that "solves" everything also spoils the twin. The answers come from closed plans, so no AI takes part.
+- **How it was tested:** with hand-made results whose scores are known: the truth, the file as it is, every value spoiled, a question about everything, a crash.
+- **Limits:** made-up files, 11 of each kind. Zero false questions among 198 means at most 1.9%, not zero.
