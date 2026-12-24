@@ -253,3 +253,20 @@ A separate agent attacked the code of step 5: the cleaning itself, who decides, 
 - **An answer can make another one pointless:** joining "pune" and "Pune" makes two nearly equal rows equal. Then nothing is applied, and the page names the question to leave out.
 - **Accepted, not changed:** somebody who already knows the id of a dataset can learn from a database error that it exists, but only with direct access to the database. An editor with such access can also store a proposal with a false digest; no decision can be made with it. `PEN 12` is read as twelve Peruvian sol.
 - **Not attacked:** joins, metrics, alerts, saved answers and what is sent to the AI. They are part of the second attack.
+
+## Step 10: AI programs outside of the app are told
+
+- **Checks:** 209 of 210 test modules pass and 1 is skipped (as in step 1). Eval gate PASS, type check and build clean.
+- **Benchmark:** unchanged. This step cleans nothing.
+- **Safeguards broken:** 14, all caught.
+- **Migration:** none.
+- **What is new:** `outside/open_points.py`. `list_data` and `describe_dataset` give the number of open points. `calculate` also says how many of them touch the columns that were used, and which columns. `get_answer` gives a fixed sentence.
+- **Never given:** a value, an example, which kind of question is open, or who decides.
+- **Files about people:** when a file belongs together with other files about the same people, its number of rows is already held back, because two numbers could be compared. The number of open points is held back in the same cases, and the sentence is then always the same.
+- **With *Strict*:** the numbers and the fixed sentence. With *No AI*: nothing.
+- **No approval:** there is no tool for it, and an access token opens no page of the cleaning. Asking does not count as a person having seen a question, so the 7 days of an owner do not begin.
+- **Changes from the design:**
+  - `get_answer` names no column, because the columns that were used say what was asked, and a question is not always given.
+  - A file that nobody has looked at since its upload has no number in the list, and not 0.
+- **Not changed:** the names, descriptions and fields of the tools, so the approved list of them is the same.
+- **Risks:** the sentence asks the AI program to pass the note on. Whether it does is up to that program.

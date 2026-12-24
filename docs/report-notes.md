@@ -390,3 +390,13 @@ A test makes every allowed calculation on twelve made-up tables and shows that n
 **How it was tested.** Each finding is a test, and each fix was broken on purpose to see that the test notices. A program also made 7,000 random files, answered questions at random and compared each card with what then happened.
 
 **Limits.** An attack finds what its author thinks of. The benchmark did not show any of these faults, so its perfect precision holds for the defects that it contains, and not for every file.
+
+## Cleaning, step 10: AI programs outside of the app
+
+**What it does.** An AI program that reads a dataset over MCP is told how many questions about its cleaning are open, and whether they touch the columns of a figure.
+
+**How it works.** The app sends numbers, names of columns and fixed sentences. For files about people that could be compared with each other, it always sends the same sentence, whatever is open.
+
+**How it was tested.** Planted values and names are looked for in everything that is sent, at each privacy level. A token was tried on every page of the cleaning, and none opened.
+
+**Limits.** The app cannot make the other program repeat the note.

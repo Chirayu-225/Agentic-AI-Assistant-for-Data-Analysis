@@ -28,12 +28,13 @@ SAID = {
     "api.py:auto_analyze_chart": "a chart of a report, which says it",
     "data_cleaning/": CLEANING, "ingestion/": RAW, "storage/": RAW, "jobs/dataset.py": RAW, "metrics/source.py": RAW,
     "jobs/privacy.py": NO_FIGURE + "what is sent to the AI", "metrics/catalogue.py": "the values go to bi_routes.py, which says it", "monitoring/arrivals.py": NO_FIGURE + "whether a file fits",
-    "monitoring/sheet.py": NO_FIGURE + "the last day of a file", "outside/files.py": "step 10 of the design", "evaluation/": "measures the others", "analysis/join_present.py": "a column of a result, not a dataset", "execution/": "the sandbox gets a table that was opened elsewhere", "jobs/investigation_job.py:ask": ASKS,
+    "monitoring/sheet.py": NO_FIGURE + "the last day of a file", "outside/files.py": RAW, "evaluation/": "measures the others", "analysis/join_present.py": "a column of a result, not a dataset", "execution/": "the sandbox gets a table that was opened elsewhere", "jobs/investigation_job.py:ask": ASKS,
 }
 # The functions that show a figure, and what each has to contain.
 SHOW = {
     "api.py:analyze": "this.cleaning(", "api.py:profile": "this.cleaning(", "api.py:auto_analyze": "_with_cleaning(", "api.py:auto_analyze_followup": "_with_cleaning(",
     "api.py:multi_table_query": "this.cleaning(", "api.py:_opened_item": "_cleaning_since(", "jobs/dataset_jobs.py:report": "this.cleaning(", "jobs/investigation_job.py:run": "notices.of_feed(",
+    "outside/files.py:describe": "open_points.of_table(", "outside/files.py:list_data": "open_points.of_list(", "outside/calculate.py:calculate": "open_points.of_table(", "outside/answers.py:get_answer": "open_points.of_answer(",
     "monitoring/why.py:where": "notices.of_feed(", "briefs/facts.py:gather": "notices.of_feed(", "bi_routes.py:list_metrics": "notices.of_feed(", "bi_routes.py:one_metric": "notices.of_feed(",
     "bi_routes.py:preview_metric": "notices.of_feed(", "bi_routes.py:one_kpi": "notices.of_feed(", "bi_routes.py:list_kpis": "notices.of_feed(", "bi_routes.py:_tile": "notices.of_feed(",
     "bi_routes.py:list_alerts": "_open_points(", "bi_routes.py:alert_now": "_open_points(",

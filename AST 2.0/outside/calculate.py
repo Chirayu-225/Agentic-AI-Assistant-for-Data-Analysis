@@ -18,7 +18,8 @@ import uuid
 import psycopg
 
 from audit import audit_log
-from outside import leaving, summaries
+from data_cleaning import notice
+from outside import leaving, open_points, summaries
 from outside.files import CHANGED, NO_DATASET, link, opened
 from outside.leaving import COUNTS, FIGURES, NAMES, NotGiven, Own, says
 from security import clean_text
@@ -65,7 +66,7 @@ def _title(plan) -> str:
     return ", ".join(figures[:3]) + (" and more" if len(figures) > 3 else "") + (" for each " + ", ".join(plan.group_by) if plan.group_by else "") + (", with conditions" if plan.filters else "")
 
 
-def _body(found: summaries.Summary, program: str) -> str:
+def _body(found: summaries.Summary, program: str, cleaning: list) -> str:
     """In the form of an answer on the page (analysis_service.run_analysis)."""
     names = found.groups + found.figures
     one = not found.groups and len(found.figures) == 1 and len(found.rows) == 1
@@ -73,7 +74,7 @@ def _body(found: summaries.Summary, program: str) -> str:
     return without_secrets(json.dumps({
         "success": True, "resultType": "scalar" if one else "table", "resultData": found.rows[0][0] if one else [dict(zip(names, r)) for r in found.rows], "totalRowCount": found.total,
         "code": found.sql, "method": "query_plan", "basis": f"Computed from a validated query plan, run as parameterised SQL and {how}", "resultRows": found.total,
-        "verification": {"status": "verified" if found.checked else "unverified"}, "plan": found.plan.to_dict(), "notes": found.notes, "program": program}, ensure_ascii=False, default=str))
+        "verification": {"status": "verified" if found.checked else "unverified"}, "plan": found.plan.to_dict(), "notes": found.notes, "program": program, "cleaning": cleaning}, ensure_ascii=False, default=str))
 
 
 def calculate(caller, dataset_id: str, plan: dict):
@@ -98,16 +99,19 @@ def calculate(caller, dataset_id: str, plan: dict):
             mine(False)                                         # before anything is said about the file
             found = summaries.summarise(plan, t.frame, t.private, t.guarded, still)
             mine(True)
-            return t.dataset, found
-    dataset, found = _in_time(space, work)
+            return t.dataset, found, t.alone
+    dataset, found, alone = _in_time(space, work)
     leaving.refuse_unless(space, NAMES, COUNTS, FIGURES)                    # an owner may have changed the switch meanwhile
     audit_log.bind(filename=dataset.name[:80], dataset_id=str(dataset.id))
+    used = notice.used_columns({"plan": found.plan.to_dict(), "method": "query_plan"}, ())
+    cleaning, on_the_page = open_points.of_table(space, dataset, alone, used), notice.of(space, dataset).about(used)
+    leaving.refuse_unless(space, NAMES, COUNTS, FIGURES)
     item = uuid.uuid4()
     try:
-        saved.save_result(space, item, saved.OUTSIDE, without_secrets(_title(found.plan)), _body(found, clean_text.clean(caller.name)[0]), [saved.source_of(dataset)], token=caller.token_id)
+        saved.save_result(space, item, saved.OUTSIDE, without_secrets(_title(found.plan)), _body(found, clean_text.clean(caller.name)[0], [{"name": dataset.name, **on_the_page}] if on_the_page else []), [saved.source_of(dataset)], token=caller.token_id)
     except (psycopg.errors.ForeignKeyViolation, in_use.BeingDeleted):
         raise NotGiven(NO_DATASET, "not_found") from None                   # deleted meanwhile
     except psycopg.errors.InsufficientPrivilege:                            # not a member any more, or only a viewer now
         raise NotGiven(leaving.UNREADABLE, "not_saved") from None
     return says({"dataset": dataset.name, "version": dataset.version.number if dataset.version else 1, "columns": found.groups + found.figures, "rows": found.rows, "row_count": found.total,
-                 "checked": CHECKED if found.checked else ONCE, "notes": [Own(n) for n in found.notes], "plan": found.plan.to_dict(), "page": link(space, f"/history/result/{item}")}, NAMES, COUNTS, FIGURES)
+                 "checked": CHECKED if found.checked else ONCE, "notes": [Own(n) for n in found.notes], "plan": found.plan.to_dict(), "cleaning": cleaning, "page": link(space, f"/history/result/{item}")}, NAMES, COUNTS, FIGURES)

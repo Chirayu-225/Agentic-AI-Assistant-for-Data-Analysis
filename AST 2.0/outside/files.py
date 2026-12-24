@@ -20,7 +20,7 @@ from audit import audit_log
 from ingestion.file_reader import should_use_large_csv_path
 from jobs import privacy
 from jobs.dataset import Open
-from outside import summaries
+from outside import open_points, summaries
 from outside.leaving import COUNTS, NAMES, NotGiven, Own, says
 from security import clean_text, sending
 from security.private_columns import names_hash
@@ -67,11 +67,13 @@ def list_data(space, search: str = ""):
     reports = policy.reports(space, [d.id for d in tables])
     closed = given_outside.counts_closed(space)
     states = {d.id: _state(space, d.id, reports[str(d.id)]) if reports.get(str(d.id)) else Own("not checked for personal data yet") for d in tables}
+    waiting = open_points.of_list(space, tables, closed | {str(d.id) for d in tables if states[d.id] != READY})
     return says({
         "datasets": [{"id": Own(d.id), "name": d.name, "version": d.version.number if d.version else 1, "rows": d.version.rows if d.version and str(d.id) not in closed else None,
-                      "columns": d.version.columns if d.version and states[d.id] == READY else None, "state": states[d.id]} for d in tables],
+                      "columns": d.version.columns if d.version and states[d.id] == READY else None, "state": states[d.id], "open_points": waiting[d.id]} for d in tables],
         "documents": [{"id": Own(d.id), "name": d.name, "passages": d.chunk_count, "state": _DOCUMENT.get(d.status, Own("not ready")) if d.status != "ready" else _state(space, d.id, d.personal_data)}
                       for d in docs],
+        **({"cleaning": open_points.OF_THE_LIST} if tables else {}),
         "page": link(space, "/datasets")}, NAMES, COUNTS)
 
 
@@ -206,6 +208,6 @@ def describe(space, dataset_id: str):
         columns = [{"name": str(c), "type": _type(t.frame[c]), "blanks": None if t.alone else int(t.frame[c].isna().sum()), "private": c in t.private,
                     "different_values": None if c in t.private or t.alone else int(t.frame[c].astype(str).where(t.frame[c].notna()).nunique())} for c in list(t.frame.columns)[:MOST_COLUMNS]]
         out = {"id": Own(t.dataset.id), "name": t.dataset.name, "version": t.dataset.version.number if t.dataset.version else 1, "rows": None if t.alone else len(t.frame), "column_count": len(t.frame.columns),
-               "columns": columns, "small_groups_are_shown_together": t.guarded, "page": link(space, "/datasets")}
+               "columns": columns, "small_groups_are_shown_together": t.guarded, "cleaning": open_points.of_table(space, t.dataset, t.alone), "page": link(space, "/datasets")}
     audit_log.bind(filename=t.dataset.name[:80], dataset_id=str(t.dataset.id))
     return says(out, NAMES, COUNTS)

@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import re
 
-from outside import files, leaving
+from outside import files, leaving, open_points
 from outside.files import link, opened
 from outside.leaving import COUNTS, FIGURES, NAMES, TEXT, NotGiven, Own, Passage, says
 from storage import documents, given_outside, policy, saved
@@ -131,4 +131,5 @@ def get_answer(space, kind: str, item_id: str):
             out, kinds = _of_a_table(space, s)
         except NotGiven as e:                       # the file is held back or cannot be read: the rest is said all the same
             out = {"note": Own(e)}
-    return says(_about(space, s) | out, NAMES, COUNTS, *kinds)
+    cleaning = open_points.of_answer(space, s.used)
+    return says(_about(space, s) | out | ({"cleaning": cleaning} if cleaning else {}), NAMES, COUNTS, *kinds)

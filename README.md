@@ -13,7 +13,7 @@ Ask plain-English questions about a spreadsheet and get numbers you can check. T
 
 | | |
 |---|---|
-| Automated test modules | **209**, all offline (no network, no API key) |
+| Automated test modules | **210**, all offline (no network, no API key) |
 | Eval gate | **56** hand-checked questions over 4 datasets: 56 correct, **0 wrong answers shown as verified** |
 | Adversarial suite | **92** attack checks: query-plan, sandbox, prompt injection, hijacked model, cross-session, resource |
 | Double computation | **10 of 10** injected engine faults caught; no false alarms over **2,500** random plans |
@@ -124,7 +124,7 @@ Every calculated spreadsheet answer has a **"How this was computed"** panel with
 - **Two readings are not guessed.** A column stays text, and the log says why, when `12,50` or `1,2` could be another number, when it holds several currencies, or when `03/04/2026` can be two days. Single cells that cannot be read are blank with their text in a column beside it.
 - **Nothing is removed alone**: exact copies, rows with the same ID and similar rows are reported. A row called *Total* is set aside only when its numbers are the sums of the rows above it.
 - **Data checks**: impossible negatives, future dates, end-before-start, a percent scale, decimal shifts, swapped values. They report and change nothing. A check that crashes is named.
-- **What is still open is said beside every figure**: answers, reports, joins, metrics, dashboards, alerts, explanations and briefs name the open points of the data, in amber when they touch a column that was used. A date that nobody has decided stops every value over time. A saved answer says what was settled since.
+- **What is still open is said beside every figure**: answers, reports, joins, metrics, dashboards, alerts, explanations and briefs name the open points of the data, in amber when they touch a column that was used. A date that nobody has decided stops every value over time. A saved answer says what was settled since. An outside AI program gets the number of open points and a fixed sentence, and cannot decide any of them.
 - **Help of the AI with cleaning** (optional): one press asks once for a layout that is new. It can only mark a choice that is offered anyway, name the role of a column, and point at two values that may mean the same. It cannot write a step, and nothing is ticked. No row is sent; values only from columns with few of them, and never with *Strict*.
 - **Fill missing values from evidence in the table only**: a value another column proves (every row of one customer has the same postal code), or an exact formula that holds on every other row (`amount = quantity × unit_price`). Dates and IDs are never filled; text with no evidence stays blank; a median fill happens only on request. Every fill is reported.
 - **Scale review**: a few values exactly 1000× the rest of a whole-number column (5000 among 1–20) are flagged, and divided by 1000 only when the user clicks.
@@ -541,7 +541,7 @@ From the `AST 2.0` folder, in PowerShell (the whole suite takes several minutes)
 .\astfs\Scripts\python.exe run_tests.py
 ```
 
-That runs all 209 test modules, offline. Words after it run only the modules whose name contains them:
+That runs all 210 test modules, offline. Words after it run only the modules whose name contains them:
 
 ```powershell
 .\astfs\Scripts\python.exe run_tests.py storage llm

@@ -206,9 +206,14 @@ def _state(space, dataset: datasets.Dataset, version: Optional[versions.Version]
 
 
 def of_version(space, dataset: datasets.Dataset, version: Optional[versions.Version]) -> Notice:
+    return from_state(space, dataset, version, None)
+
+
+def from_state(space, dataset: datasets.Dataset, version: Optional[versions.Version], state: Optional[dict]) -> Notice:
+    """`state`: what storage/cleaning_states.py keeps for this version. None: it is looked up, or worked out."""
     number = version.number if version else 1
     try:
-        state = _state(space, dataset, version)
+        state = _state(space, dataset, version) if state is None else state
         opened = state.get("open", ())
         if opened and version is not None and version.kind == "cleaning":
             settled = cleaning_decisions.decided(space, dataset.id)         # “keep as it is” closes a question and changes no table. Any other answer is in another version
