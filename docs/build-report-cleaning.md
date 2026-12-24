@@ -404,3 +404,41 @@ The frozen split no longer measures this fix fairly either, for the reason given
 - On the old development files, 4 of 104 stand-ins still count as missed. They are "n/a" in columns of dates that wait for the order of day and month. The answer to that makes them blank.
 - The first version of the rule for slips asked about two people with nearly the same name in 11 of the 198 look-alikes. The rule for columns with people came from that.
 - A plan for 150,000 rows took 26.7 seconds instead of 23.4 in one run.
+
+### An unseen set, made by somebody else and run once
+
+After the three fixes were committed (`6edc4c6`), a separate agent made 270 small tables: for each of the three mistakes 60 with the mistake and 30 correct ones that only look like it. The scorer was finished before the set existed. The set was run once, on 25 December 2026, and nothing in the cleaning, the scorer or the set was changed because of the result.
+
+| Cells with the mistake | Cells | Right or asked about | Silent | Made wrong | Tables found whole | in part | missed |
+|---|---|---|---|---|---|---|---|
+| Words written in two ways | 1,125 | 378 (33.6%) | 747 | 0 | 17 of 60 | 9 | 34 |
+| Yes and no | 6,453 | 2,449 (38.0%) | 4,004 | 0 | 16 of 60 | 19 | 25 |
+| Stand-ins for "missing" | 931 | 783 (84.1%) | 148 | 0 | 47 of 60 | 4 | 9 |
+
+| Correct tables that look like a mistake | Tables | Asked about | Cells changed without an answer |
+|---|---|---|---|
+| Words | 30 | 2 | 0 |
+| Yes and no | 30 | 0 | 0 |
+| "Missing" | 30 | 9 | 0 |
+
+**What this says.** No cell was made wrong without an answer. But the full scores on the development files above do not hold for files of somebody else: most words and most yes/no variants of this set are still passed over in silence. On the correct tables 11 of 90 got a needless question, where the development files had none.
+
+**When a person says yes to everything.** Then all marked cells are right in 17, 16 and 48 of the 60 tables.
+
+- *Words:* 31 marked cells end with a value that is not the usual spelling. In three tables two rare spellings were joined with each other and not with the usual one; in the fourth, sizes were also converted to one unit, which rewrote 68 correct cells there too.
+- *Yes and no:* 400 marked cells count as wrong. In all of these tables only the question about spelling came, so "yes", "Yes" and "YES" became one word and not a true or false. For the same reason part of the 38.0% is a question about capital letters and not about yes and no.
+- *Correct tables:* a yes to a needless question does harm: 444 correct cells in the 9 tables for "missing" would be blank, for example `NA` as the code of Namibia or "None" as a level of damage, and 29 in the 2 tables for words (`304L`, `2.0.1`).
+
+**What was missed most.**
+
+- *Words:* swapped, doubled or wrong letters in these tables, accents, short forms, codes beside names, British and American spelling, plurals, another order of the words, another language. "Ampersand or and" was missed in one table too, although the fix was made for that mistake.
+- *Yes and no:* most other languages, words of the column beside yes and no (active, passed, present), and yes or no with a remark. "1.0/0.0 beside 1/0" was missed as well.
+- *Missing:* 99, -1, a year 0, 9999-12-31, codes and phone numbers of zeros, invented e-mail addresses, Dutch words.
+
+**How blind it was.** The agent worked in an empty folder with a description of the three mistakes and no examples. Its log shows that it opened nothing of the project. But its starting context held the titles of the last commits, which name some forms that the fixes handle, the messages of the project owner, and one line of notes. It says that it did not choose forms by them; some of those forms are common and are in the set. So the set is not perfectly blind, and any help from this would make the scores better and not worse. The truth of a few tables can be disputed, such as old and new names of a place, or 9999-12-31, which some programs use for "no end". They were all kept.
+
+**It can be used once only.** The forms have been read now. Whoever changes the rules after this needs another set.
+
+The files are in `AST 2.0/eval_data/clean_unseen`: `cases.json` (SHA-256 `fe7f08cd3d8f3b2e37ab77283c094674dab75854b3364dcc7aba5cf4ee7c63b5`, with LF line ends), `make_set.py`, which writes it, `forms.md`, and `result.json`, the result of the one run. The scorer is `evaluation/clean_unseen.py`.
+
+With the set, its scorer and the scorer's test added: 213 of 214 test modules passed, 1 skipped (`tests.outside.test_bridge`), 0 failed; eval gate, type check and build passed.

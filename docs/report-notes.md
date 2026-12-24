@@ -436,3 +436,13 @@ A test makes every allowed calculation on twelve made-up tables and shows that n
 **What was hard.** A rule that finds slips of the hand also finds two people with nearly the same name. So it leaves columns with people alone, and a slip in a name is not found there.
 
 **Limits.** The locked files were used before these fixes, so their scores say nothing about them. They can no longer test the fixes for yes and no and for "missing" fairly either: nine everyday words that these rules now know, such as "unknown" and "enabled", are also in the locked files. The new files were made together with the fixes, so real files will hold forms that nobody thought of.
+
+**The test with files of somebody else.** After the fixes, a separate agent that did not see the cleaning code made 270 tables. They were run once and nothing was changed afterwards.
+
+| Mistake | Cells found | Tables found whole | Correct tables asked about |
+|---|---|---|---|
+| Words written in two ways | 33.6% of 1,125 | 17 of 60 | 2 of 30 |
+| Yes and no | 38.0% of 6,453 | 16 of 60 | 0 of 30 |
+| Stand-ins for "missing" | 84.1% of 931 | 47 of 60 | 9 of 30 |
+
+No cell was made wrong without an answer. But the full scores on our own files were too good: whoever writes the rules and the test files together tests what they already thought of. A careless yes can also do harm, for example when `NA` is the code of Namibia. The set is not perfectly blind, because the agent could see the titles of the last commits.

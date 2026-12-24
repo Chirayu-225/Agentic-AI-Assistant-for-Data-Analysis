@@ -1,0 +1,4091 @@
+{
+ "summary": {
+  "words": {
+   "defect": {
+    "cases": 60,
+    "damage": 0,
+    "damage_then": 68,
+    "cells": 1125,
+    "right": 20,
+    "asked": 358,
+    "silent": 747,
+    "wrong": 0,
+    "right_then": 357,
+    "cases_found_whole": 17,
+    "cases_right_then": 17,
+    "silent_then": 737,
+    "wrong_then": 31,
+    "cases_found_partly": 9,
+    "cases_missed": 34
+   },
+   "correct": {
+    "cases": 30,
+    "damage": 0,
+    "damage_then": 29,
+    "false_questions": 2
+   }
+  },
+  "yes_no": {
+   "defect": {
+    "cases": 60,
+    "damage": 0,
+    "damage_then": 0,
+    "cells": 6453,
+    "right": 526,
+    "asked": 1923,
+    "silent": 4004,
+    "wrong": 0,
+    "right_then": 2022,
+    "cases_found_whole": 16,
+    "cases_right_then": 16,
+    "silent_then": 4031,
+    "wrong_then": 400,
+    "cases_found_partly": 19,
+    "cases_missed": 25
+   },
+   "correct": {
+    "cases": 30,
+    "damage": 0,
+    "damage_then": 0,
+    "false_questions": 0
+   }
+  },
+  "missing": {
+   "defect": {
+    "cases": 60,
+    "damage": 0,
+    "damage_then": 0,
+    "cells": 931,
+    "right": 175,
+    "asked": 608,
+    "silent": 148,
+    "wrong": 0,
+    "right_then": 786,
+    "cases_found_whole": 47,
+    "cases_right_then": 48,
+    "silent_then": 145,
+    "cases_missed": 9,
+    "cases_found_partly": 4
+   },
+   "correct": {
+    "cases": 30,
+    "damage": 0,
+    "damage_then": 444,
+    "false_questions": 9
+   }
+  }
+ },
+ "cases": [
+  {
+   "id": "words-defect-01",
+   "group": "words",
+   "kind": "defect",
+   "form": "capitals instead of normal case",
+   "questions": [
+    "spelling",
+    "spelling"
+   ],
+   "now": {
+    "asked": 11
+   },
+   "damage": 0,
+   "then": {
+    "right": 11
+   },
+   "damage_then": 0
+  },
+  {
+   "id": "words-defect-02",
+   "group": "words",
+   "kind": "defect",
+   "form": "capitals instead of normal case",
+   "questions": [
+    "spelling",
+    "spelling",
+    "spelling"
+   ],
+   "now": {
+    "asked": 42
+   },
+   "damage": 0,
+   "then": {
+    "right": 42
+   },
+   "damage_then": 0
+  },
+  {
+   "id": "words-defect-03",
+   "group": "words",
+   "kind": "defect",
+   "form": "small letters instead of normal case",
+   "questions": [
+    "spelling",
+    "spelling",
+    "spelling"
+   ],
+   "now": {
+    "asked": 16
+   },
+   "damage": 0,
+   "then": {
+    "right": 16
+   },
+   "damage_then": 0
+  },
+  {
+   "id": "words-defect-04",
+   "group": "words",
+   "kind": "defect",
+   "form": "small letters instead of normal case",
+   "questions": [
+    "spelling",
+    "spelling"
+   ],
+   "now": {
+    "asked": 9
+   },
+   "damage": 0,
+   "then": {
+    "right": 9
+   },
+   "damage_then": 0
+  },
+  {
+   "id": "words-defect-05",
+   "group": "words",
+   "kind": "defect",
+   "form": "space at the end or start",
+   "questions": [],
+   "now": {
+    "right": 7
+   },
+   "damage": 0,
+   "then": {
+    "right": 7
+   },
+   "damage_then": 0
+  },
+  {
+   "id": "words-defect-06",
+   "group": "words",
+   "kind": "defect",
+   "form": "space at the end or start",
+   "questions": [],
+   "now": {
+    "right": 9
+   },
+   "damage": 0,
+   "then": {
+    "right": 9
+   },
+   "damage_then": 0
+  },
+  {
+   "id": "words-defect-07",
+   "group": "words",
+   "kind": "defect",
+   "form": "two spaces inside",
+   "questions": [
+    "spelling",
+    "spelling"
+   ],
+   "now": {
+    "asked": 22
+   },
+   "damage": 0,
+   "then": {
+    "right": 22
+   },
+   "damage_then": 0
+  },
+  {
+   "id": "words-defect-08",
+   "group": "words",
+   "kind": "defect",
+   "form": "hyphen or space",
+   "questions": [
+    "spelling",
+    "spelling"
+   ],
+   "now": {
+    "asked": 17
+   },
+   "damage": 0,
+   "then": {
+    "right": 17
+   },
+   "damage_then": 0
+  },
+  {
+   "id": "words-defect-09",
+   "group": "words",
+   "kind": "defect",
+   "form": "hyphen or space",
+   "questions": [
+    "spelling",
+    "spelling"
+   ],
+   "now": {
+    "asked": 23
+   },
+   "damage": 0,
+   "then": {
+    "right": 23
+   },
+   "damage_then": 0
+  },
+  {
+   "id": "words-defect-10",
+   "group": "words",
+   "kind": "defect",
+   "form": "hyphen or one word",
+   "questions": [
+    "spelling"
+   ],
+   "now": {
+    "asked": 14
+   },
+   "damage": 0,
+   "then": {
+    "right": 14
+   },
+   "damage_then": 0
+  },
+  {
+   "id": "words-defect-11",
+   "group": "words",
+   "kind": "defect",
+   "form": "hyphen, space or one word",
+   "questions": [
+    "spelling"
+   ],
+   "now": {
+    "silent": 18,
+    "asked": 2
+   },
+   "damage": 0,
+   "then": {
+    "silent": 18,
+    "wrong": 2
+   },
+   "damage_then": 0
+  },
+  {
+   "id": "words-defect-12",
+   "group": "words",
+   "kind": "defect",
+   "form": "one word or two words",
+   "questions": [
+    "spelling",
+    "spelling"
+   ],
+   "now": {
+    "asked": 23
+   },
+   "damage": 0,
+   "then": {
+    "right": 23
+   },
+   "damage_then": 0
+  },
+  {
+   "id": "words-defect-13",
+   "group": "words",
+   "kind": "defect",
+   "form": "ampersand or and",
+   "questions": [
+    "spelling",
+    "spelling"
+   ],
+   "now": {
+    "asked": 14
+   },
+   "damage": 0,
+   "then": {
+    "right": 14
+   },
+   "damage_then": 0
+  },
+  {
+   "id": "words-defect-14",
+   "group": "words",
+   "kind": "defect",
+   "form": "ampersand or and",
+   "questions": [],
+   "now": {
+    "silent": 22
+   },
+   "damage": 0,
+   "then": {
+    "silent": 22
+   },
+   "damage_then": 0
+  },
+  {
+   "id": "words-defect-15",
+   "group": "words",
+   "kind": "defect",
+   "form": "slash or and",
+   "questions": [
+    "spelling"
+   ],
+   "now": {
+    "asked": 19
+   },
+   "damage": 0,
+   "then": {
+    "right": 19
+   },
+   "damage_then": 0
+  },
+  {
+   "id": "words-defect-16",
+   "group": "words",
+   "kind": "defect",
+   "form": "a letter left out",
+   "questions": [
+    "spelling"
+   ],
+   "now": {
+    "asked": 2,
+    "silent": 3
+   },
+   "damage": 0,
+   "then": {
+    "right": 2,
+    "silent": 3
+   },
+   "damage_then": 0
+  },
+  {
+   "id": "words-defect-17",
+   "group": "words",
+   "kind": "defect",
+   "form": "a letter left out",
+   "questions": [
+    "spelling",
+    "spelling"
+   ],
+   "now": {
+    "asked": 10
+   },
+   "damage": 0,
+   "then": {
+    "right": 10
+   },
+   "damage_then": 0
+  },
+  {
+   "id": "words-defect-18",
+   "group": "words",
+   "kind": "defect",
+   "form": "two letters swapped",
+   "questions": [],
+   "now": {
+    "silent": 9
+   },
+   "damage": 0,
+   "then": {
+    "silent": 9
+   },
+   "damage_then": 0
+  },
+  {
+   "id": "words-defect-19",
+   "group": "words",
+   "kind": "defect",
+   "form": "a letter doubled",
+   "questions": [],
+   "now": {
+    "silent": 20
+   },
+   "damage": 0,
+   "then": {
+    "silent": 20
+   },
+   "damage_then": 0
+  },
+  {
+   "id": "words-defect-20",
+   "group": "words",
+   "kind": "defect",
+   "form": "a wrong letter",
+   "questions": [],
+   "now": {
+    "silent": 12
+   },
+   "damage": 0,
+   "then": {
+    "silent": 12
+   },
+   "damage_then": 0
+  },
+  {
+   "id": "words-defect-21",
+   "group": "words",
+   "kind": "defect",
+   "form": "spelled by ear",
+   "questions": [],
+   "now": {
+    "silent": 26
+   },
+   "damage": 0,
+   "then": {
+    "silent": 26
+   },
+   "damage_then": 0
+  },
+  {
+   "id": "words-defect-22",
+   "group": "words",
+   "kind": "defect",
+   "form": "accent left out",
+   "questions": [],
+   "now": {
+    "silent": 36
+   },
+   "damage": 0,
+   "then": {
+    "silent": 36
+   },
+   "damage_then": 0
+  },
+  {
+   "id": "words-defect-23",
+   "group": "words",
+   "kind": "defect",
+   "form": "accent left out",
+   "questions": [],
+   "now": {
+    "silent": 12
+   },
+   "damage": 0,
+   "then": {
+    "silent": 12
+   },
+   "damage_then": 0
+  },
+  {
+   "id": "words-defect-24",
+   "group": "words",
+   "kind": "defect",
+   "form": "umlaut written out",
+   "questions": [],
+   "now": {
+    "silent": 20
+   },
+   "damage": 0,
+   "then": {
+    "silent": 20
+   },
+   "damage_then": 0
+  },
+  {
+   "id": "words-defect-25",
+   "group": "words",
+   "kind": "defect",
+   "form": "sharp s or ss",
+   "questions": [],
+   "now": {
+    "silent": 17
+   },
+   "damage": 0,
+   "then": {
+    "silent": 17
+   },
+   "damage_then": 0
+  },
+  {
+   "id": "words-defect-26",
+   "group": "words",
+   "kind": "defect",
+   "form": "short form of a department",
+   "questions": [],
+   "now": {
+    "silent": 7
+   },
+   "damage": 0,
+   "then": {
+    "silent": 7
+   },
+   "damage_then": 0
+  },
+  {
+   "id": "words-defect-27",
+   "group": "words",
+   "kind": "defect",
+   "form": "short form of a department",
+   "questions": [],
+   "now": {
+    "silent": 10
+   },
+   "damage": 0,
+   "then": {
+    "silent": 10
+   },
+   "damage_then": 0
+  },
+  {
+   "id": "words-defect-28",
+   "group": "words",
+   "kind": "defect",
+   "form": "country, long and short name",
+   "questions": [],
+   "now": {
+    "silent": 13
+   },
+   "damage": 0,
+   "then": {
+    "silent": 13
+   },
+   "damage_then": 0
+  },
+  {
+   "id": "words-defect-29",
+   "group": "words",
+   "kind": "defect",
+   "form": "country, long and short name",
+   "questions": [],
+   "now": {
+    "silent": 15
+   },
+   "damage": 0,
+   "then": {
+    "silent": 15
+   },
+   "damage_then": 0
+  },
+  {
+   "id": "words-defect-30",
+   "group": "words",
+   "kind": "defect",
+   "form": "country, name and code",
+   "questions": [],
+   "now": {
+    "silent": 42
+   },
+   "damage": 0,
+   "then": {
+    "silent": 42
+   },
+   "damage_then": 0
+  },
+  {
+   "id": "words-defect-31",
+   "group": "words",
+   "kind": "defect",
+   "form": "state, name and code",
+   "questions": [],
+   "now": {
+    "silent": 18
+   },
+   "damage": 0,
+   "then": {
+    "silent": 18
+   },
+   "damage_then": 0
+  },
+  {
+   "id": "words-defect-32",
+   "group": "words",
+   "kind": "defect",
+   "form": "city, name and short form",
+   "questions": [],
+   "now": {
+    "silent": 14
+   },
+   "damage": 0,
+   "then": {
+    "silent": 14
+   },
+   "damage_then": 0
+  },
+  {
+   "id": "words-defect-33",
+   "group": "words",
+   "kind": "defect",
+   "form": "legal form with and without dot or long",
+   "questions": [
+    "spelling"
+   ],
+   "now": {
+    "asked": 6,
+    "silent": 26
+   },
+   "damage": 0,
+   "then": {
+    "right": 6,
+    "silent": 26
+   },
+   "damage_then": 0
+  },
+  {
+   "id": "words-defect-34",
+   "group": "words",
+   "kind": "defect",
+   "form": "legal form with and without dot or long",
+   "questions": [
+    "spelling"
+   ],
+   "now": {
+    "asked": 9,
+    "silent": 26
+   },
+   "damage": 0,
+   "then": {
+    "wrong": 9,
+    "silent": 26
+   },
+   "damage_then": 0
+  },
+  {
+   "id": "words-defect-35",
+   "group": "words",
+   "kind": "defect",
+   "form": "legal form left out",
+   "questions": [],
+   "now": {
+    "silent": 19
+   },
+   "damage": 0,
+   "then": {
+    "silent": 19
+   },
+   "damage_then": 0
+  },
+  {
+   "id": "words-defect-36",
+   "group": "words",
+   "kind": "defect",
+   "form": "dot in a short form",
+   "questions": [],
+   "now": {
+    "silent": 9
+   },
+   "damage": 0,
+   "then": {
+    "silent": 9
+   },
+   "damage_then": 0
+  },
+  {
+   "id": "words-defect-37",
+   "group": "words",
+   "kind": "defect",
+   "form": "apostrophe left out",
+   "questions": [],
+   "now": {
+    "silent": 14
+   },
+   "damage": 0,
+   "then": {
+    "silent": 14
+   },
+   "damage_then": 0
+  },
+  {
+   "id": "words-defect-38",
+   "group": "words",
+   "kind": "defect",
+   "form": "straight and curly apostrophe",
+   "questions": [],
+   "now": {
+    "silent": 16
+   },
+   "damage": 0,
+   "then": {
+    "silent": 16
+   },
+   "damage_then": 0
+  },
+  {
+   "id": "words-defect-39",
+   "group": "words",
+   "kind": "defect",
+   "form": "singular and plural",
+   "questions": [],
+   "now": {
+    "silent": 15
+   },
+   "damage": 0,
+   "then": {
+    "silent": 15
+   },
+   "damage_then": 0
+  },
+  {
+   "id": "words-defect-40",
+   "group": "words",
+   "kind": "defect",
+   "form": "British and American spelling",
+   "questions": [],
+   "now": {
+    "silent": 18
+   },
+   "damage": 0,
+   "then": {
+    "silent": 18
+   },
+   "damage_then": 0
+  },
+  {
+   "id": "words-defect-41",
+   "group": "words",
+   "kind": "defect",
+   "form": "British and American spelling",
+   "questions": [],
+   "now": {
+    "silent": 7
+   },
+   "damage": 0,
+   "then": {
+    "silent": 7
+   },
+   "damage_then": 0
+  },
+  {
+   "id": "words-defect-42",
+   "group": "words",
+   "kind": "defect",
+   "form": "underscore instead of space",
+   "questions": [
+    "spelling",
+    "spelling",
+    "spelling"
+   ],
+   "now": {
+    "asked": 32
+   },
+   "damage": 0,
+   "then": {
+    "right": 32
+   },
+   "damage_then": 0
+  },
+  {
+   "id": "words-defect-43",
+   "group": "words",
+   "kind": "defect",
+   "form": "written together as in a program",
+   "questions": [
+    "spelling",
+    "spelling"
+   ],
+   "now": {
+    "asked": 16
+   },
+   "damage": 0,
+   "then": {
+    "right": 16
+   },
+   "damage_then": 0
+  },
+  {
+   "id": "words-defect-44",
+   "group": "words",
+   "kind": "defect",
+   "form": "word order turned round",
+   "questions": [],
+   "now": {
+    "silent": 24
+   },
+   "damage": 0,
+   "then": {
+    "silent": 24
+   },
+   "damage_then": 0
+  },
+  {
+   "id": "words-defect-45",
+   "group": "words",
+   "kind": "defect",
+   "form": "same thing in two languages",
+   "questions": [],
+   "now": {
+    "silent": 21
+   },
+   "damage": 0,
+   "then": {
+    "silent": 21
+   },
+   "damage_then": 0
+  },
+  {
+   "id": "words-defect-46",
+   "group": "words",
+   "kind": "defect",
+   "form": "unit written differently",
+   "questions": [
+    "spelling",
+    "spelling"
+   ],
+   "now": {
+    "silent": 11,
+    "asked": 8
+   },
+   "damage": 0,
+   "then": {
+    "silent": 11,
+    "right": 8
+   },
+   "damage_then": 0
+  },
+  {
+   "id": "words-defect-47",
+   "group": "words",
+   "kind": "defect",
+   "form": "size with and without space",
+   "questions": [
+    "spelling",
+    "units"
+   ],
+   "now": {
+    "asked": 6,
+    "silent": 10
+   },
+   "damage": 0,
+   "then": {
+    "wrong": 16
+   },
+   "damage_then": 68
+  },
+  {
+   "id": "words-defect-48",
+   "group": "words",
+   "kind": "defect",
+   "form": "space that cannot be seen",
+   "questions": [
+    "spelling",
+    "spelling",
+    "spelling"
+   ],
+   "now": {
+    "asked": 15,
+    "right": 4
+   },
+   "damage": 0,
+   "then": {
+    "right": 19
+   },
+   "damage_then": 0
+  },
+  {
+   "id": "words-defect-49",
+   "group": "words",
+   "kind": "defect",
+   "form": "digit in place of a letter",
+   "questions": [],
+   "now": {
+    "silent": 13
+   },
+   "damage": 0,
+   "then": {
+    "silent": 13
+   },
+   "damage_then": 0
+  },
+  {
+   "id": "words-defect-50",
+   "group": "words",
+   "kind": "defect",
+   "form": "Roman and Arabic number",
+   "questions": [],
+   "now": {
+    "silent": 14
+   },
+   "damage": 0,
+   "then": {
+    "silent": 14
+   },
+   "damage_then": 0
+  },
+  {
+   "id": "words-defect-51",
+   "group": "words",
+   "kind": "defect",
+   "form": "number as word and figure",
+   "questions": [],
+   "now": {
+    "silent": 49
+   },
+   "damage": 0,
+   "then": {
+    "silent": 49
+   },
+   "damage_then": 0
+  },
+  {
+   "id": "words-defect-52",
+   "group": "words",
+   "kind": "defect",
+   "form": "broken characters after an import",
+   "questions": [],
+   "now": {
+    "silent": 14
+   },
+   "damage": 0,
+   "then": {
+    "silent": 14
+   },
+   "damage_then": 0
+  },
+  {
+   "id": "words-defect-53",
+   "group": "words",
+   "kind": "defect",
+   "form": "brand written differently",
+   "questions": [
+    "spelling",
+    "spelling"
+   ],
+   "now": {
+    "asked": 10,
+    "silent": 5
+   },
+   "damage": 0,
+   "then": {
+    "right": 10,
+    "silent": 5
+   },
+   "damage_then": 0
+  },
+  {
+   "id": "words-defect-54",
+   "group": "words",
+   "kind": "defect",
+   "form": "name cut off",
+   "questions": [],
+   "now": {
+    "silent": 22
+   },
+   "damage": 0,
+   "then": {
+    "silent": 22
+   },
+   "damage_then": 0
+  },
+  {
+   "id": "words-defect-55",
+   "group": "words",
+   "kind": "defect",
+   "form": "one letter or small letters for a word",
+   "questions": [
+    "spelling",
+    "spelling"
+   ],
+   "now": {
+    "silent": 21,
+    "asked": 28
+   },
+   "damage": 0,
+   "then": {
+    "silent": 21,
+    "right": 28
+   },
+   "damage_then": 0
+  },
+  {
+   "id": "words-defect-56",
+   "group": "words",
+   "kind": "defect",
+   "form": "month long and short",
+   "questions": [
+    "spelling"
+   ],
+   "now": {
+    "silent": 20,
+    "asked": 4
+   },
+   "damage": 0,
+   "then": {
+    "silent": 20,
+    "wrong": 4
+   },
+   "damage_then": 0
+  },
+  {
+   "id": "words-defect-57",
+   "group": "words",
+   "kind": "defect",
+   "form": "an extra general word",
+   "questions": [],
+   "now": {
+    "silent": 15
+   },
+   "damage": 0,
+   "then": {
+    "silent": 15
+   },
+   "damage_then": 0
+  },
+  {
+   "id": "words-defect-58",
+   "group": "words",
+   "kind": "defect",
+   "form": "old and new name of a place",
+   "questions": [],
+   "now": {
+    "silent": 21
+   },
+   "damage": 0,
+   "then": {
+    "silent": 21
+   },
+   "damage_then": 0
+  },
+  {
+   "id": "words-defect-59",
+   "group": "words",
+   "kind": "defect",
+   "form": "place with and without region",
+   "questions": [],
+   "now": {
+    "silent": 9
+   },
+   "damage": 0,
+   "then": {
+    "silent": 9
+   },
+   "damage_then": 0
+  },
+  {
+   "id": "words-defect-60",
+   "group": "words",
+   "kind": "defect",
+   "form": "number with leading zero",
+   "questions": [],
+   "now": {
+    "silent": 14
+   },
+   "damage": 0,
+   "then": {
+    "silent": 14
+   },
+   "damage_then": 0
+  },
+  {
+   "id": "words-correct-01",
+   "group": "words",
+   "kind": "correct",
+   "form": "credit ratings with plus and minus",
+   "questions": [],
+   "now": {},
+   "damage": 0,
+   "then": {},
+   "damage_then": 0
+  },
+  {
+   "id": "words-correct-02",
+   "group": "words",
+   "kind": "correct",
+   "form": "countries with similar names",
+   "questions": [],
+   "now": {},
+   "damage": 0,
+   "then": {},
+   "damage_then": 0
+  },
+  {
+   "id": "words-correct-03",
+   "group": "words",
+   "kind": "correct",
+   "form": "countries that contain each other's name",
+   "questions": [],
+   "now": {},
+   "damage": 0,
+   "then": {},
+   "damage_then": 0
+  },
+  {
+   "id": "words-correct-04",
+   "group": "words",
+   "kind": "correct",
+   "form": "job grades",
+   "questions": [],
+   "now": {},
+   "damage": 0,
+   "then": {},
+   "damage_then": 0
+  },
+  {
+   "id": "words-correct-05",
+   "group": "words",
+   "kind": "correct",
+   "form": "clothing sizes",
+   "questions": [],
+   "now": {},
+   "damage": 0,
+   "then": {},
+   "damage_then": 0
+  },
+  {
+   "id": "words-correct-06",
+   "group": "words",
+   "kind": "correct",
+   "form": "programming languages",
+   "questions": [],
+   "now": {},
+   "damage": 0,
+   "then": {},
+   "damage_then": 0
+  },
+  {
+   "id": "words-correct-07",
+   "group": "words",
+   "kind": "correct",
+   "form": "cities of the same name in two states",
+   "questions": [],
+   "now": {},
+   "damage": 0,
+   "then": {},
+   "damage_then": 0
+  },
+  {
+   "id": "words-correct-08",
+   "group": "words",
+   "kind": "correct",
+   "form": "steel grades",
+   "questions": [
+    "unread_text"
+   ],
+   "now": {},
+   "damage": 0,
+   "then": {},
+   "damage_then": 20
+  },
+  {
+   "id": "words-correct-09",
+   "group": "words",
+   "kind": "correct",
+   "form": "medicines with similar names",
+   "questions": [],
+   "now": {},
+   "damage": 0,
+   "then": {},
+   "damage_then": 0
+  },
+  {
+   "id": "words-correct-10",
+   "group": "words",
+   "kind": "correct",
+   "form": "strengths of one medicine",
+   "questions": [],
+   "now": {},
+   "damage": 0,
+   "then": {},
+   "damage_then": 0
+  },
+  {
+   "id": "words-correct-11",
+   "group": "words",
+   "kind": "correct",
+   "form": "opposites that differ in a few letters",
+   "questions": [],
+   "now": {},
+   "damage": 0,
+   "then": {},
+   "damage_then": 0
+  },
+  {
+   "id": "words-correct-12",
+   "group": "words",
+   "kind": "correct",
+   "form": "inbound and outbound",
+   "questions": [],
+   "now": {},
+   "damage": 0,
+   "then": {},
+   "damage_then": 0
+  },
+  {
+   "id": "words-correct-13",
+   "group": "words",
+   "kind": "correct",
+   "form": "paid and unpaid leave",
+   "questions": [],
+   "now": {},
+   "damage": 0,
+   "then": {},
+   "damage_then": 0
+  },
+  {
+   "id": "words-correct-14",
+   "group": "words",
+   "kind": "correct",
+   "form": "car models",
+   "questions": [],
+   "now": {},
+   "damage": 0,
+   "then": {},
+   "damage_then": 0
+  },
+  {
+   "id": "words-correct-15",
+   "group": "words",
+   "kind": "correct",
+   "form": "currencies",
+   "questions": [],
+   "now": {},
+   "damage": 0,
+   "then": {},
+   "damage_then": 0
+  },
+  {
+   "id": "words-correct-16",
+   "group": "words",
+   "kind": "correct",
+   "form": "vitamins",
+   "questions": [],
+   "now": {},
+   "damage": 0,
+   "then": {},
+   "damage_then": 0
+  },
+  {
+   "id": "words-correct-17",
+   "group": "words",
+   "kind": "correct",
+   "form": "blood groups",
+   "questions": [],
+   "now": {},
+   "damage": 0,
+   "then": {},
+   "damage_then": 0
+  },
+  {
+   "id": "words-correct-18",
+   "group": "words",
+   "kind": "correct",
+   "form": "software versions",
+   "questions": [
+    "unread_text"
+   ],
+   "now": {},
+   "damage": 0,
+   "then": {},
+   "damage_then": 9
+  },
+  {
+   "id": "words-correct-19",
+   "group": "words",
+   "kind": "correct",
+   "form": "left and right parts",
+   "questions": [],
+   "now": {},
+   "damage": 0,
+   "then": {},
+   "damage_then": 0
+  },
+  {
+   "id": "words-correct-20",
+   "group": "words",
+   "kind": "correct",
+   "form": "two German cities called Frankfurt",
+   "questions": [],
+   "now": {},
+   "damage": 0,
+   "then": {},
+   "damage_then": 0
+  },
+  {
+   "id": "words-correct-21",
+   "group": "words",
+   "kind": "correct",
+   "form": "hotel and hostel",
+   "questions": [],
+   "now": {},
+   "damage": 0,
+   "then": {},
+   "damage_then": 0
+  },
+  {
+   "id": "words-correct-22",
+   "group": "words",
+   "kind": "correct",
+   "form": "foundry steps",
+   "questions": [],
+   "now": {},
+   "damage": 0,
+   "then": {},
+   "damage_then": 0
+  },
+  {
+   "id": "words-correct-23",
+   "group": "words",
+   "kind": "correct",
+   "form": "directions of the compass in regions",
+   "questions": [],
+   "now": {},
+   "damage": 0,
+   "then": {},
+   "damage_then": 0
+  },
+  {
+   "id": "words-correct-24",
+   "group": "words",
+   "kind": "correct",
+   "form": "payment terms with different days",
+   "questions": [],
+   "now": {},
+   "damage": 0,
+   "then": {},
+   "damage_then": 0
+  },
+  {
+   "id": "words-correct-25",
+   "group": "words",
+   "kind": "correct",
+   "form": "paper of different weight",
+   "questions": [],
+   "now": {},
+   "damage": 0,
+   "then": {},
+   "damage_then": 0
+  },
+  {
+   "id": "words-correct-26",
+   "group": "words",
+   "kind": "correct",
+   "form": "medical codes that differ in the last figure",
+   "questions": [],
+   "now": {},
+   "damage": 0,
+   "then": {},
+   "damage_then": 0
+  },
+  {
+   "id": "words-correct-27",
+   "group": "words",
+   "kind": "correct",
+   "form": "degrees",
+   "questions": [],
+   "now": {},
+   "damage": 0,
+   "then": {},
+   "damage_then": 0
+  },
+  {
+   "id": "words-correct-28",
+   "group": "words",
+   "kind": "correct",
+   "form": "milk with different fat",
+   "questions": [],
+   "now": {},
+   "damage": 0,
+   "then": {},
+   "damage_then": 0
+  },
+  {
+   "id": "words-correct-29",
+   "group": "words",
+   "kind": "correct",
+   "form": "trade within and between states",
+   "questions": [],
+   "now": {},
+   "damage": 0,
+   "then": {},
+   "damage_then": 0
+  },
+  {
+   "id": "words-correct-30",
+   "group": "words",
+   "kind": "correct",
+   "form": "French towns with similar names",
+   "questions": [],
+   "now": {},
+   "damage": 0,
+   "then": {},
+   "damage_then": 0
+  },
+  {
+   "id": "yes-no-defect-01",
+   "group": "yes_no",
+   "kind": "defect",
+   "form": "words and first letters",
+   "questions": [
+    "yes_no"
+   ],
+   "now": {
+    "asked": 88
+   },
+   "damage": 0,
+   "then": {
+    "right": 88
+   },
+   "damage_then": 0
+  },
+  {
+   "id": "yes-no-defect-02",
+   "group": "yes_no",
+   "kind": "defect",
+   "form": "words and first letters",
+   "questions": [
+    "yes_no"
+   ],
+   "now": {
+    "asked": 173
+   },
+   "damage": 0,
+   "then": {
+    "right": 173
+   },
+   "damage_then": 0
+  },
+  {
+   "id": "yes-no-defect-03",
+   "group": "yes_no",
+   "kind": "defect",
+   "form": "words and first letters, all in small letters too",
+   "questions": [
+    "yes_no"
+   ],
+   "now": {
+    "asked": 78
+   },
+   "damage": 0,
+   "then": {
+    "right": 78
+   },
+   "damage_then": 0
+  },
+  {
+   "id": "yes-no-defect-04",
+   "group": "yes_no",
+   "kind": "defect",
+   "form": "different capitals",
+   "questions": [
+    "spelling",
+    "spelling"
+   ],
+   "now": {
+    "silent": 36,
+    "asked": 20
+   },
+   "damage": 0,
+   "then": {
+    "silent": 36,
+    "wrong": 20
+   },
+   "damage_then": 0
+  },
+  {
+   "id": "yes-no-defect-05",
+   "group": "yes_no",
+   "kind": "defect",
+   "form": "different capitals",
+   "questions": [],
+   "now": {
+    "right": 137
+   },
+   "damage": 0,
+   "then": {
+    "right": 137
+   },
+   "damage_then": 0
+  },
+  {
+   "id": "yes-no-defect-06",
+   "group": "yes_no",
+   "kind": "defect",
+   "form": "true/false and yes/no",
+   "questions": [
+    "yes_no"
+   ],
+   "now": {
+    "right": 69,
+    "asked": 29
+   },
+   "damage": 0,
+   "then": {
+    "right": 98
+   },
+   "damage_then": 0
+  },
+  {
+   "id": "yes-no-defect-07",
+   "group": "yes_no",
+   "kind": "defect",
+   "form": "true/false and yes/no",
+   "questions": [
+    "yes_no"
+   ],
+   "now": {
+    "asked": 41,
+    "right": 131
+   },
+   "damage": 0,
+   "then": {
+    "right": 172
+   },
+   "damage_then": 0
+  },
+  {
+   "id": "yes-no-defect-08",
+   "group": "yes_no",
+   "kind": "defect",
+   "form": "1/0 and yes/no",
+   "questions": [
+    "yes_no"
+   ],
+   "now": {
+    "asked": 107
+   },
+   "damage": 0,
+   "then": {
+    "right": 107
+   },
+   "damage_then": 0
+  },
+  {
+   "id": "yes-no-defect-09",
+   "group": "yes_no",
+   "kind": "defect",
+   "form": "1/0 and yes/no",
+   "questions": [
+    "yes_no"
+   ],
+   "now": {
+    "asked": 198
+   },
+   "damage": 0,
+   "then": {
+    "right": 198
+   },
+   "damage_then": 0
+  },
+  {
+   "id": "yes-no-defect-10",
+   "group": "yes_no",
+   "kind": "defect",
+   "form": "1/0 and true/false",
+   "questions": [
+    "yes_no"
+   ],
+   "now": {
+    "right": 70,
+    "asked": 99
+   },
+   "damage": 0,
+   "then": {
+    "right": 169
+   },
+   "damage_then": 0
+  },
+  {
+   "id": "yes-no-defect-11",
+   "group": "yes_no",
+   "kind": "defect",
+   "form": "Y/N and 1/0",
+   "questions": [
+    "yes_no"
+   ],
+   "now": {
+    "asked": 196
+   },
+   "damage": 0,
+   "then": {
+    "right": 196
+   },
+   "damage_then": 0
+  },
+  {
+   "id": "yes-no-defect-12",
+   "group": "yes_no",
+   "kind": "defect",
+   "form": "T/F and true/false",
+   "questions": [
+    "yes_no"
+   ],
+   "now": {
+    "right": 35,
+    "asked": 35
+   },
+   "damage": 0,
+   "then": {
+    "right": 70
+   },
+   "damage_then": 0
+  },
+  {
+   "id": "yes-no-defect-13",
+   "group": "yes_no",
+   "kind": "defect",
+   "form": "1.0/0.0 and 1/0",
+   "questions": [],
+   "now": {
+    "silent": 74
+   },
+   "damage": 0,
+   "then": {
+    "silent": 74
+   },
+   "damage_then": 0
+  },
+  {
+   "id": "yes-no-defect-14",
+   "group": "yes_no",
+   "kind": "defect",
+   "form": "-1/0 from a database and yes/no",
+   "questions": [],
+   "now": {
+    "silent": 94
+   },
+   "damage": 0,
+   "then": {
+    "silent": 94
+   },
+   "damage_then": 0
+  },
+  {
+   "id": "yes-no-defect-15",
+   "group": "yes_no",
+   "kind": "defect",
+   "form": "German words and letters",
+   "questions": [],
+   "now": {
+    "silent": 107
+   },
+   "damage": 0,
+   "then": {
+    "silent": 107
+   },
+   "damage_then": 0
+  },
+  {
+   "id": "yes-no-defect-16",
+   "group": "yes_no",
+   "kind": "defect",
+   "form": "German words, different capitals",
+   "questions": [
+    "spelling",
+    "spelling"
+   ],
+   "now": {
+    "silent": 69,
+    "asked": 38
+   },
+   "damage": 0,
+   "then": {
+    "silent": 69,
+    "wrong": 38
+   },
+   "damage_then": 0
+  },
+  {
+   "id": "yes-no-defect-17",
+   "group": "yes_no",
+   "kind": "defect",
+   "form": "German and English mixed",
+   "questions": [
+    "yes_no"
+   ],
+   "now": {
+    "asked": 146
+   },
+   "damage": 0,
+   "then": {
+    "right": 146
+   },
+   "damage_then": 0
+  },
+  {
+   "id": "yes-no-defect-18",
+   "group": "yes_no",
+   "kind": "defect",
+   "form": "German spreadsheet truth values and words",
+   "questions": [],
+   "now": {
+    "silent": 48
+   },
+   "damage": 0,
+   "then": {
+    "silent": 48
+   },
+   "damage_then": 0
+  },
+  {
+   "id": "yes-no-defect-19",
+   "group": "yes_no",
+   "kind": "defect",
+   "form": "French words and letters",
+   "questions": [],
+   "now": {
+    "silent": 129
+   },
+   "damage": 0,
+   "then": {
+    "silent": 129
+   },
+   "damage_then": 0
+  },
+  {
+   "id": "yes-no-defect-20",
+   "group": "yes_no",
+   "kind": "defect",
+   "form": "French spreadsheet truth values and words",
+   "questions": [],
+   "now": {
+    "silent": 59
+   },
+   "damage": 0,
+   "then": {
+    "silent": 59
+   },
+   "damage_then": 0
+  },
+  {
+   "id": "yes-no-defect-21",
+   "group": "yes_no",
+   "kind": "defect",
+   "form": "Spanish with and without accent and letters",
+   "questions": [],
+   "now": {
+    "silent": 43
+   },
+   "damage": 0,
+   "then": {
+    "silent": 43
+   },
+   "damage_then": 0
+  },
+  {
+   "id": "yes-no-defect-22",
+   "group": "yes_no",
+   "kind": "defect",
+   "form": "Italian with and without accent",
+   "questions": [
+    "spelling",
+    "spelling"
+   ],
+   "now": {
+    "silent": 90,
+    "asked": 31
+   },
+   "damage": 0,
+   "then": {
+    "silent": 90,
+    "wrong": 31
+   },
+   "damage_then": 0
+  },
+  {
+   "id": "yes-no-defect-23",
+   "group": "yes_no",
+   "kind": "defect",
+   "form": "Portuguese with and without accent and letters",
+   "questions": [
+    "spelling"
+   ],
+   "now": {
+    "asked": 13,
+    "silent": 93
+   },
+   "damage": 0,
+   "then": {
+    "wrong": 13,
+    "silent": 93
+   },
+   "damage_then": 0
+  },
+  {
+   "id": "yes-no-defect-24",
+   "group": "yes_no",
+   "kind": "defect",
+   "form": "Dutch words and letters",
+   "questions": [
+    "spelling",
+    "spelling"
+   ],
+   "now": {
+    "silent": 105,
+    "asked": 16
+   },
+   "damage": 0,
+   "then": {
+    "silent": 105,
+    "wrong": 16
+   },
+   "damage_then": 0
+  },
+  {
+   "id": "yes-no-defect-25",
+   "group": "yes_no",
+   "kind": "defect",
+   "form": "Swedish words and letters",
+   "questions": [],
+   "now": {
+    "silent": 67
+   },
+   "damage": 0,
+   "then": {
+    "silent": 67
+   },
+   "damage_then": 0
+  },
+  {
+   "id": "yes-no-defect-26",
+   "group": "yes_no",
+   "kind": "defect",
+   "form": "Danish and English mixed",
+   "questions": [],
+   "now": {
+    "silent": 72
+   },
+   "damage": 0,
+   "then": {
+    "silent": 72
+   },
+   "damage_then": 0
+  },
+  {
+   "id": "yes-no-defect-27",
+   "group": "yes_no",
+   "kind": "defect",
+   "form": "Polish words and letters",
+   "questions": [
+    "spelling",
+    "spelling"
+   ],
+   "now": {
+    "asked": 6,
+    "silent": 35
+   },
+   "damage": 0,
+   "then": {
+    "wrong": 6,
+    "silent": 35
+   },
+   "damage_then": 0
+  },
+  {
+   "id": "yes-no-defect-28",
+   "group": "yes_no",
+   "kind": "defect",
+   "form": "Turkish words and letters",
+   "questions": [],
+   "now": {
+    "silent": 113
+   },
+   "damage": 0,
+   "then": {
+    "silent": 113
+   },
+   "damage_then": 0
+  },
+  {
+   "id": "yes-no-defect-29",
+   "group": "yes_no",
+   "kind": "defect",
+   "form": "Russian words, different capitals",
+   "questions": [
+    "spelling",
+    "spelling"
+   ],
+   "now": {
+    "silent": 130,
+    "asked": 70
+   },
+   "damage": 0,
+   "then": {
+    "silent": 130,
+    "wrong": 70
+   },
+   "damage_then": 0
+  },
+  {
+   "id": "yes-no-defect-30",
+   "group": "yes_no",
+   "kind": "defect",
+   "form": "Japanese words and signs",
+   "questions": [],
+   "now": {
+    "silent": 157
+   },
+   "damage": 0,
+   "then": {
+    "silent": 157
+   },
+   "damage_then": 0
+  },
+  {
+   "id": "yes-no-defect-31",
+   "group": "yes_no",
+   "kind": "defect",
+   "form": "Chinese words and letters",
+   "questions": [],
+   "now": {
+    "silent": 170
+   },
+   "damage": 0,
+   "then": {
+    "silent": 170
+   },
+   "damage_then": 0
+  },
+  {
+   "id": "yes-no-defect-32",
+   "group": "yes_no",
+   "kind": "defect",
+   "form": "Czech words and short forms",
+   "questions": [
+    "spelling",
+    "spelling"
+   ],
+   "now": {
+    "silent": 56,
+    "asked": 15
+   },
+   "damage": 0,
+   "then": {
+    "silent": 56,
+    "wrong": 15
+   },
+   "damage_then": 0
+  },
+  {
+   "id": "yes-no-defect-33",
+   "group": "yes_no",
+   "kind": "defect",
+   "form": "Finnish words and letters",
+   "questions": [],
+   "now": {
+    "silent": 146
+   },
+   "damage": 0,
+   "then": {
+    "silent": 146
+   },
+   "damage_then": 0
+  },
+  {
+   "id": "yes-no-defect-34",
+   "group": "yes_no",
+   "kind": "defect",
+   "form": "Hungarian words, different capitals",
+   "questions": [
+    "spelling",
+    "spelling"
+   ],
+   "now": {
+    "asked": 42,
+    "silent": 58
+   },
+   "damage": 0,
+   "then": {
+    "wrong": 42,
+    "silent": 58
+   },
+   "damage_then": 0
+  },
+  {
+   "id": "yes-no-defect-35",
+   "group": "yes_no",
+   "kind": "defect",
+   "form": "Greek words, with and without accent",
+   "questions": [
+    "spelling",
+    "spelling"
+   ],
+   "now": {
+    "asked": 43,
+    "silent": 72
+   },
+   "damage": 0,
+   "then": {
+    "wrong": 43,
+    "silent": 72
+   },
+   "damage_then": 0
+  },
+  {
+   "id": "yes-no-defect-36",
+   "group": "yes_no",
+   "kind": "defect",
+   "form": "Arabic and English mixed",
+   "questions": [],
+   "now": {
+    "silent": 62
+   },
+   "damage": 0,
+   "then": {
+    "silent": 62
+   },
+   "damage_then": 0
+  },
+  {
+   "id": "yes-no-defect-37",
+   "group": "yes_no",
+   "kind": "defect",
+   "form": "check mark and words",
+   "questions": [
+    "yes_no"
+   ],
+   "now": {
+    "asked": 100
+   },
+   "damage": 0,
+   "then": {
+    "right": 100
+   },
+   "damage_then": 0
+  },
+  {
+   "id": "yes-no-defect-38",
+   "group": "yes_no",
+   "kind": "defect",
+   "form": "coloured signs and words",
+   "questions": [],
+   "now": {
+    "silent": 124
+   },
+   "damage": 0,
+   "then": {
+    "silent": 124
+   },
+   "damage_then": 0
+  },
+  {
+   "id": "yes-no-defect-39",
+   "group": "yes_no",
+   "kind": "defect",
+   "form": "x as a mark and words",
+   "questions": [
+    "spelling"
+   ],
+   "now": {
+    "silent": 89,
+    "asked": 5
+   },
+   "damage": 0,
+   "then": {
+    "silent": 89,
+    "wrong": 5
+   },
+   "damage_then": 0
+  },
+  {
+   "id": "yes-no-defect-40",
+   "group": "yes_no",
+   "kind": "defect",
+   "form": "x as a mark and words",
+   "questions": [
+    "spelling"
+   ],
+   "now": {
+    "silent": 80,
+    "asked": 25
+   },
+   "damage": 0,
+   "then": {
+    "silent": 80,
+    "wrong": 25
+   },
+   "damage_then": 0
+  },
+  {
+   "id": "yes-no-defect-41",
+   "group": "yes_no",
+   "kind": "defect",
+   "form": "on/off and true/false",
+   "questions": [
+    "yes_no"
+   ],
+   "now": {
+    "right": 38,
+    "asked": 52
+   },
+   "damage": 0,
+   "then": {
+    "right": 90
+   },
+   "damage_then": 0
+  },
+  {
+   "id": "yes-no-defect-42",
+   "group": "yes_no",
+   "kind": "defect",
+   "form": "enabled/disabled and yes/no",
+   "questions": [
+    "yes_no"
+   ],
+   "now": {
+    "asked": 45
+   },
+   "damage": 0,
+   "then": {
+    "right": 45
+   },
+   "damage_then": 0
+  },
+  {
+   "id": "yes-no-defect-43",
+   "group": "yes_no",
+   "kind": "defect",
+   "form": "casual words",
+   "questions": [
+    "spelling"
+   ],
+   "now": {
+    "silent": 139,
+    "asked": 11
+   },
+   "damage": 0,
+   "then": {
+    "silent": 139,
+    "wrong": 11
+   },
+   "damage_then": 0
+  },
+  {
+   "id": "yes-no-defect-44",
+   "group": "yes_no",
+   "kind": "defect",
+   "form": "dot or space after the word",
+   "questions": [
+    "yes_no"
+   ],
+   "now": {
+    "asked": 109
+   },
+   "damage": 0,
+   "then": {
+    "right": 109
+   },
+   "damage_then": 0
+  },
+  {
+   "id": "yes-no-defect-45",
+   "group": "yes_no",
+   "kind": "defect",
+   "form": "typing mistakes",
+   "questions": [
+    "spelling"
+   ],
+   "now": {
+    "silent": 68,
+    "asked": 2
+   },
+   "damage": 0,
+   "then": {
+    "silent": 68,
+    "wrong": 2
+   },
+   "damage_then": 0
+  },
+  {
+   "id": "yes-no-defect-46",
+   "group": "yes_no",
+   "kind": "defect",
+   "form": "yes or no with a remark",
+   "questions": [],
+   "now": {
+    "silent": 145
+   },
+   "damage": 0,
+   "then": {
+    "silent": 145
+   },
+   "damage_then": 0
+  },
+  {
+   "id": "yes-no-defect-47",
+   "group": "yes_no",
+   "kind": "defect",
+   "form": "the word of the column and yes/no",
+   "questions": [],
+   "now": {
+    "silent": 129
+   },
+   "damage": 0,
+   "then": {
+    "silent": 129
+   },
+   "damage_then": 0
+  },
+  {
+   "id": "yes-no-defect-48",
+   "group": "yes_no",
+   "kind": "defect",
+   "form": "the word of the column and yes/no",
+   "questions": [],
+   "now": {
+    "silent": 98
+   },
+   "damage": 0,
+   "then": {
+    "silent": 98
+   },
+   "damage_then": 0
+  },
+  {
+   "id": "yes-no-defect-49",
+   "group": "yes_no",
+   "kind": "defect",
+   "form": "active/inactive and yes/no",
+   "questions": [],
+   "now": {
+    "silent": 103
+   },
+   "damage": 0,
+   "then": {
+    "silent": 103
+   },
+   "damage_then": 0
+  },
+  {
+   "id": "yes-no-defect-50",
+   "group": "yes_no",
+   "kind": "defect",
+   "form": "done/not done and yes/no",
+   "questions": [
+    "spelling"
+   ],
+   "now": {
+    "asked": 7,
+    "silent": 39
+   },
+   "damage": 0,
+   "then": {
+    "wrong": 7,
+    "silent": 39
+   },
+   "damage_then": 0
+  },
+  {
+   "id": "yes-no-defect-51",
+   "group": "yes_no",
+   "kind": "defect",
+   "form": "passed/failed and yes/no",
+   "questions": [],
+   "now": {
+    "silent": 52
+   },
+   "damage": 0,
+   "then": {
+    "silent": 52
+   },
+   "damage_then": 0
+  },
+  {
+   "id": "yes-no-defect-52",
+   "group": "yes_no",
+   "kind": "defect",
+   "form": "present/absent and yes/no",
+   "questions": [],
+   "now": {
+    "silent": 143
+   },
+   "damage": 0,
+   "then": {
+    "silent": 143
+   },
+   "damage_then": 0
+  },
+  {
+   "id": "yes-no-defect-53",
+   "group": "yes_no",
+   "kind": "defect",
+   "form": "available/not available and yes/no",
+   "questions": [
+    "placeholder_text"
+   ],
+   "now": {
+    "silent": 95,
+    "asked": 27
+   },
+   "damage": 0,
+   "then": {
+    "silent": 122
+   },
+   "damage_then": 0
+  },
+  {
+   "id": "yes-no-defect-54",
+   "group": "yes_no",
+   "kind": "defect",
+   "form": "required/not required and Y/N",
+   "questions": [],
+   "now": {
+    "silent": 68
+   },
+   "damage": 0,
+   "then": {
+    "silent": 68
+   },
+   "damage_then": 0
+  },
+  {
+   "id": "yes-no-defect-55",
+   "group": "yes_no",
+   "kind": "defect",
+   "form": "opted in/out and yes/no",
+   "questions": [],
+   "now": {
+    "silent": 164
+   },
+   "damage": 0,
+   "then": {
+    "silent": 164
+   },
+   "damage_then": 0
+  },
+  {
+   "id": "yes-no-defect-56",
+   "group": "yes_no",
+   "kind": "defect",
+   "form": "sentence and word in a consent",
+   "questions": [],
+   "now": {
+    "silent": 74
+   },
+   "damage": 0,
+   "then": {
+    "silent": 74
+   },
+   "damage_then": 0
+  },
+  {
+   "id": "yes-no-defect-57",
+   "group": "yes_no",
+   "kind": "defect",
+   "form": "words and letters with cells that say neither",
+   "questions": [],
+   "now": {
+    "silent": 84
+   },
+   "damage": 0,
+   "then": {
+    "silent": 84
+   },
+   "damage_then": 0
+  },
+  {
+   "id": "yes-no-defect-58",
+   "group": "yes_no",
+   "kind": "defect",
+   "form": "words and letters with cells that say neither",
+   "questions": [
+    "spelling",
+    "spelling"
+   ],
+   "now": {
+    "silent": 76,
+    "asked": 25
+   },
+   "damage": 0,
+   "then": {
+    "silent": 76,
+    "wrong": 25
+   },
+   "damage_then": 0
+  },
+  {
+   "id": "yes-no-defect-59",
+   "group": "yes_no",
+   "kind": "defect",
+   "form": "checked/unchecked and true/false",
+   "questions": [],
+   "now": {
+    "right": 46,
+    "silent": 44
+   },
+   "damage": 0,
+   "then": {
+    "right": 46,
+    "silent": 44
+   },
+   "damage_then": 0
+  },
+  {
+   "id": "yes-no-defect-60",
+   "group": "yes_no",
+   "kind": "defect",
+   "form": "Romanian words and letters",
+   "questions": [
+    "spelling",
+    "spelling"
+   ],
+   "now": {
+    "silent": 105,
+    "asked": 31
+   },
+   "damage": 0,
+   "then": {
+    "silent": 105,
+    "wrong": 31
+   },
+   "damage_then": 0
+  },
+  {
+   "id": "yes-no-correct-01",
+   "group": "yes_no",
+   "kind": "correct",
+   "form": "only Yes and No",
+   "questions": [],
+   "now": {},
+   "damage": 0,
+   "then": {},
+   "damage_then": 0
+  },
+  {
+   "id": "yes-no-correct-02",
+   "group": "yes_no",
+   "kind": "correct",
+   "form": "only Y and N, some blank",
+   "questions": [],
+   "now": {},
+   "damage": 0,
+   "then": {},
+   "damage_then": 0
+  },
+  {
+   "id": "yes-no-correct-03",
+   "group": "yes_no",
+   "kind": "correct",
+   "form": "only 1 and 0",
+   "questions": [],
+   "now": {},
+   "damage": 0,
+   "then": {},
+   "damage_then": 0
+  },
+  {
+   "id": "yes-no-correct-04",
+   "group": "yes_no",
+   "kind": "correct",
+   "form": "only TRUE and FALSE",
+   "questions": [],
+   "now": {},
+   "damage": 0,
+   "then": {},
+   "damage_then": 0
+  },
+  {
+   "id": "yes-no-correct-05",
+   "group": "yes_no",
+   "kind": "correct",
+   "form": "yes, no and maybe as three answers",
+   "questions": [],
+   "now": {},
+   "damage": 0,
+   "then": {},
+   "damage_then": 0
+  },
+  {
+   "id": "yes-no-correct-06",
+   "group": "yes_no",
+   "kind": "correct",
+   "form": "country codes with NO for Norway",
+   "questions": [],
+   "now": {},
+   "damage": 0,
+   "then": {},
+   "damage_then": 0
+  },
+  {
+   "id": "yes-no-correct-07",
+   "group": "yes_no",
+   "kind": "correct",
+   "form": "Italian provinces with NO and SI",
+   "questions": [],
+   "now": {},
+   "damage": 0,
+   "then": {},
+   "damage_then": 0
+  },
+  {
+   "id": "yes-no-correct-08",
+   "group": "yes_no",
+   "kind": "correct",
+   "form": "language codes with no, ja and si",
+   "questions": [],
+   "now": {},
+   "damage": 0,
+   "then": {},
+   "damage_then": 0
+  },
+  {
+   "id": "yes-no-correct-09",
+   "group": "yes_no",
+   "kind": "correct",
+   "form": "Canadian provinces with ON",
+   "questions": [],
+   "now": {},
+   "damage": 0,
+   "then": {},
+   "damage_then": 0
+  },
+  {
+   "id": "yes-no-correct-10",
+   "group": "yes_no",
+   "kind": "correct",
+   "form": "US states with OK, OR and NE",
+   "questions": [],
+   "now": {},
+   "damage": 0,
+   "then": {},
+   "damage_then": 0
+  },
+  {
+   "id": "yes-no-correct-11",
+   "group": "yes_no",
+   "kind": "correct",
+   "form": "number of children",
+   "questions": [],
+   "now": {},
+   "damage": 0,
+   "then": {},
+   "damage_then": 0
+  },
+  {
+   "id": "yes-no-correct-12",
+   "group": "yes_no",
+   "kind": "correct",
+   "form": "goals in a match",
+   "questions": [],
+   "now": {},
+   "damage": 0,
+   "then": {},
+   "damage_then": 0
+  },
+  {
+   "id": "yes-no-correct-13",
+   "group": "yes_no",
+   "kind": "correct",
+   "form": "cabin class with Y, J and F",
+   "questions": [],
+   "now": {},
+   "damage": 0,
+   "then": {},
+   "damage_then": 0
+  },
+  {
+   "id": "yes-no-correct-14",
+   "group": "yes_no",
+   "kind": "correct",
+   "form": "hemisphere N and S",
+   "questions": [],
+   "now": {},
+   "damage": 0,
+   "then": {},
+   "damage_then": 0
+  },
+  {
+   "id": "yes-no-correct-15",
+   "group": "yes_no",
+   "kind": "correct",
+   "form": "wind direction in German",
+   "questions": [],
+   "now": {},
+   "damage": 0,
+   "then": {},
+   "damage_then": 0
+  },
+  {
+   "id": "yes-no-correct-16",
+   "group": "yes_no",
+   "kind": "correct",
+   "form": "chemical elements",
+   "questions": [],
+   "now": {},
+   "damage": 0,
+   "then": {},
+   "damage_then": 0
+  },
+  {
+   "id": "yes-no-correct-17",
+   "group": "yes_no",
+   "kind": "correct",
+   "form": "DNA bases",
+   "questions": [],
+   "now": {},
+   "damage": 0,
+   "then": {},
+   "damage_then": 0
+  },
+  {
+   "id": "yes-no-correct-18",
+   "group": "yes_no",
+   "kind": "correct",
+   "form": "stock tickers",
+   "questions": [],
+   "now": {},
+   "damage": 0,
+   "then": {},
+   "damage_then": 0
+  },
+  {
+   "id": "yes-no-correct-19",
+   "group": "yes_no",
+   "kind": "correct",
+   "form": "positive and negative test results",
+   "questions": [],
+   "now": {},
+   "damage": 0,
+   "then": {},
+   "damage_then": 0
+  },
+  {
+   "id": "yes-no-correct-20",
+   "group": "yes_no",
+   "kind": "correct",
+   "form": "floor of a building with -1, 0 and 1",
+   "questions": [],
+   "now": {},
+   "damage": 0,
+   "then": {},
+   "damage_then": 0
+  },
+  {
+   "id": "yes-no-correct-21",
+   "group": "yes_no",
+   "kind": "correct",
+   "form": "axes",
+   "questions": [],
+   "now": {},
+   "damage": 0,
+   "then": {},
+   "damage_then": 0
+  },
+  {
+   "id": "yes-no-correct-22",
+   "group": "yes_no",
+   "kind": "correct",
+   "form": "shift codes",
+   "questions": [],
+   "now": {},
+   "damage": 0,
+   "then": {},
+   "damage_then": 0
+  },
+  {
+   "id": "yes-no-correct-23",
+   "group": "yes_no",
+   "kind": "correct",
+   "form": "answers with degrees",
+   "questions": [],
+   "now": {},
+   "damage": 0,
+   "then": {},
+   "damage_then": 0
+  },
+  {
+   "id": "yes-no-correct-24",
+   "group": "yes_no",
+   "kind": "correct",
+   "form": "Pass and Fail only",
+   "questions": [],
+   "now": {},
+   "damage": 0,
+   "then": {},
+   "damage_then": 0
+  },
+  {
+   "id": "yes-no-correct-25",
+   "group": "yes_no",
+   "kind": "correct",
+   "form": "on-peak and off-peak",
+   "questions": [],
+   "now": {},
+   "damage": 0,
+   "then": {},
+   "damage_then": 0
+  },
+  {
+   "id": "yes-no-correct-26",
+   "group": "yes_no",
+   "kind": "correct",
+   "form": "sentiment with -1, 0 and 1",
+   "questions": [],
+   "now": {},
+   "damage": 0,
+   "then": {},
+   "damage_then": 0
+  },
+  {
+   "id": "yes-no-correct-27",
+   "group": "yes_no",
+   "kind": "correct",
+   "form": "stock movements in and out",
+   "questions": [],
+   "now": {},
+   "damage": 0,
+   "then": {},
+   "damage_then": 0
+  },
+  {
+   "id": "yes-no-correct-28",
+   "group": "yes_no",
+   "kind": "correct",
+   "form": "priority of a ticket from 0 to 3",
+   "questions": [],
+   "now": {},
+   "damage": 0,
+   "then": {},
+   "damage_then": 0
+  },
+  {
+   "id": "yes-no-correct-29",
+   "group": "yes_no",
+   "kind": "correct",
+   "form": "Korean family names with No and Oh",
+   "questions": [],
+   "now": {},
+   "damage": 0,
+   "then": {},
+   "damage_then": 0
+  },
+  {
+   "id": "yes-no-correct-30",
+   "group": "yes_no",
+   "kind": "correct",
+   "form": "German Ja and Nein only",
+   "questions": [],
+   "now": {},
+   "damage": 0,
+   "then": {},
+   "damage_then": 0
+  },
+  {
+   "id": "missing-defect-01",
+   "group": "missing",
+   "kind": "defect",
+   "form": "N/A",
+   "questions": [
+    "placeholder_text"
+   ],
+   "now": {
+    "asked": 5
+   },
+   "damage": 0,
+   "then": {
+    "right": 5
+   },
+   "damage_then": 0
+  },
+  {
+   "id": "missing-defect-02",
+   "group": "missing",
+   "kind": "defect",
+   "form": "N/A",
+   "questions": [],
+   "now": {
+    "right": 28
+   },
+   "damage": 0,
+   "then": {
+    "right": 28
+   },
+   "damage_then": 0
+  },
+  {
+   "id": "missing-defect-03",
+   "group": "missing",
+   "kind": "defect",
+   "form": "n/a in small letters",
+   "questions": [],
+   "now": {
+    "right": 28
+   },
+   "damage": 0,
+   "then": {
+    "right": 28
+   },
+   "damage_then": 0
+  },
+  {
+   "id": "missing-defect-04",
+   "group": "missing",
+   "kind": "defect",
+   "form": "NA without slash",
+   "questions": [],
+   "now": {
+    "right": 14
+   },
+   "damage": 0,
+   "then": {
+    "right": 14
+   },
+   "damage_then": 0
+  },
+  {
+   "id": "missing-defect-05",
+   "group": "missing",
+   "kind": "defect",
+   "form": "N.A. and n.a.",
+   "questions": [
+    "placeholder_text"
+   ],
+   "now": {
+    "asked": 25
+   },
+   "damage": 0,
+   "then": {
+    "right": 25
+   },
+   "damage_then": 0
+  },
+  {
+   "id": "missing-defect-06",
+   "group": "missing",
+   "kind": "defect",
+   "form": "spreadsheet error of a failed lookup",
+   "questions": [],
+   "now": {
+    "right": 11
+   },
+   "damage": 0,
+   "then": {
+    "right": 11
+   },
+   "damage_then": 0
+  },
+  {
+   "id": "missing-defect-07",
+   "group": "missing",
+   "kind": "defect",
+   "form": "spreadsheet error of a failed lookup",
+   "questions": [
+    "placeholder_text"
+   ],
+   "now": {
+    "asked": 12
+   },
+   "damage": 0,
+   "then": {
+    "right": 12
+   },
+   "damage_then": 0
+  },
+  {
+   "id": "missing-defect-08",
+   "group": "missing",
+   "kind": "defect",
+   "form": "spreadsheet error of a division",
+   "questions": [],
+   "now": {
+    "right": 12
+   },
+   "damage": 0,
+   "then": {
+    "right": 12
+   },
+   "damage_then": 0
+  },
+  {
+   "id": "missing-defect-09",
+   "group": "missing",
+   "kind": "defect",
+   "form": "spreadsheet error of a broken reference",
+   "questions": [],
+   "now": {
+    "right": 5
+   },
+   "damage": 0,
+   "then": {
+    "right": 5
+   },
+   "damage_then": 0
+  },
+  {
+   "id": "missing-defect-10",
+   "group": "missing",
+   "kind": "defect",
+   "form": "NULL from a database",
+   "questions": [],
+   "now": {
+    "right": 45
+   },
+   "damage": 0,
+   "then": {
+    "right": 45
+   },
+   "damage_then": 0
+  },
+  {
+   "id": "missing-defect-11",
+   "group": "missing",
+   "kind": "defect",
+   "form": "NULL from a database",
+   "questions": [
+    "placeholder_text"
+   ],
+   "now": {
+    "asked": 38
+   },
+   "damage": 0,
+   "then": {
+    "right": 38
+   },
+   "damage_then": 0
+  },
+  {
+   "id": "missing-defect-12",
+   "group": "missing",
+   "kind": "defect",
+   "form": "(null) or [NULL] from a database tool",
+   "questions": [
+    "unread_text"
+   ],
+   "now": {
+    "asked": 28
+   },
+   "damage": 0,
+   "then": {
+    "right": 28
+   },
+   "damage_then": 0
+  },
+  {
+   "id": "missing-defect-13",
+   "group": "missing",
+   "kind": "defect",
+   "form": "\\N from a database dump",
+   "questions": [
+    "placeholder_text"
+   ],
+   "now": {
+    "asked": 23
+   },
+   "damage": 0,
+   "then": {
+    "right": 23
+   },
+   "damage_then": 0
+  },
+  {
+   "id": "missing-defect-14",
+   "group": "missing",
+   "kind": "defect",
+   "form": "NaN or None from a program",
+   "questions": [],
+   "now": {
+    "right": 7
+   },
+   "damage": 0,
+   "then": {
+    "right": 7
+   },
+   "damage_then": 0
+  },
+  {
+   "id": "missing-defect-15",
+   "group": "missing",
+   "kind": "defect",
+   "form": "NaN or None from a program",
+   "questions": [
+    "placeholder_text"
+   ],
+   "now": {
+    "asked": 12
+   },
+   "damage": 0,
+   "then": {
+    "right": 12
+   },
+   "damage_then": 0
+  },
+  {
+   "id": "missing-defect-16",
+   "group": "missing",
+   "kind": "defect",
+   "form": "undefined from a web form",
+   "questions": [
+    "placeholder_text"
+   ],
+   "now": {
+    "asked": 17
+   },
+   "damage": 0,
+   "then": {
+    "right": 17
+   },
+   "damage_then": 0
+  },
+  {
+   "id": "missing-defect-17",
+   "group": "missing",
+   "kind": "defect",
+   "form": "one hyphen",
+   "questions": [
+    "dash"
+   ],
+   "now": {
+    "right": 19
+   },
+   "damage": 0,
+   "then": {
+    "right": 19
+   },
+   "damage_then": 0
+  },
+  {
+   "id": "missing-defect-18",
+   "group": "missing",
+   "kind": "defect",
+   "form": "one hyphen",
+   "questions": [
+    "placeholder_text"
+   ],
+   "now": {
+    "asked": 10
+   },
+   "damage": 0,
+   "then": {
+    "right": 10
+   },
+   "damage_then": 0
+  },
+  {
+   "id": "missing-defect-19",
+   "group": "missing",
+   "kind": "defect",
+   "form": "long dash",
+   "questions": [],
+   "now": {
+    "right": 6
+   },
+   "damage": 0,
+   "then": {
+    "right": 6
+   },
+   "damage_then": 0
+  },
+  {
+   "id": "missing-defect-20",
+   "group": "missing",
+   "kind": "defect",
+   "form": "several hyphens",
+   "questions": [
+    "placeholder_text",
+    "placeholder_text"
+   ],
+   "now": {
+    "asked": 9
+   },
+   "damage": 0,
+   "then": {
+    "right": 9
+   },
+   "damage_then": 0
+  },
+  {
+   "id": "missing-defect-21",
+   "group": "missing",
+   "kind": "defect",
+   "form": "question marks",
+   "questions": [
+    "unread_text"
+   ],
+   "now": {
+    "asked": 4
+   },
+   "damage": 0,
+   "then": {
+    "right": 4
+   },
+   "damage_then": 0
+  },
+  {
+   "id": "missing-defect-22",
+   "group": "missing",
+   "kind": "defect",
+   "form": "question marks",
+   "questions": [
+    "placeholder_text"
+   ],
+   "now": {
+    "asked": 6
+   },
+   "damage": 0,
+   "then": {
+    "right": 6
+   },
+   "damage_then": 0
+  },
+  {
+   "id": "missing-defect-23",
+   "group": "missing",
+   "kind": "defect",
+   "form": "unknown",
+   "questions": [
+    "placeholder_text"
+   ],
+   "now": {
+    "asked": 17
+   },
+   "damage": 0,
+   "then": {
+    "right": 17
+   },
+   "damage_then": 0
+  },
+  {
+   "id": "missing-defect-24",
+   "group": "missing",
+   "kind": "defect",
+   "form": "unknown",
+   "questions": [
+    "unread_text"
+   ],
+   "now": {
+    "asked": 4
+   },
+   "damage": 0,
+   "then": {
+    "right": 4
+   },
+   "damage_then": 0
+  },
+  {
+   "id": "missing-defect-25",
+   "group": "missing",
+   "kind": "defect",
+   "form": "not known in medical records",
+   "questions": [
+    "unread_text"
+   ],
+   "now": {
+    "asked": 8
+   },
+   "damage": 0,
+   "then": {
+    "right": 8
+   },
+   "damage_then": 0
+  },
+  {
+   "id": "missing-defect-26",
+   "group": "missing",
+   "kind": "defect",
+   "form": "not available",
+   "questions": [
+    "placeholder_text"
+   ],
+   "now": {
+    "asked": 6
+   },
+   "damage": 0,
+   "then": {
+    "right": 6
+   },
+   "damage_then": 0
+  },
+  {
+   "id": "missing-defect-27",
+   "group": "missing",
+   "kind": "defect",
+   "form": "not applicable",
+   "questions": [
+    "placeholder_text"
+   ],
+   "now": {
+    "asked": 55
+   },
+   "damage": 0,
+   "then": {
+    "right": 55
+   },
+   "damage_then": 0
+  },
+  {
+   "id": "missing-defect-28",
+   "group": "missing",
+   "kind": "defect",
+   "form": "not provided or not given",
+   "questions": [
+    "placeholder_text"
+   ],
+   "now": {
+    "asked": 19
+   },
+   "damage": 0,
+   "then": {
+    "right": 19
+   },
+   "damage_then": 0
+  },
+  {
+   "id": "missing-defect-29",
+   "group": "missing",
+   "kind": "defect",
+   "form": "TBD or TBC",
+   "questions": [
+    "unread_text"
+   ],
+   "now": {
+    "asked": 15
+   },
+   "damage": 0,
+   "then": {
+    "right": 15
+   },
+   "damage_then": 0
+  },
+  {
+   "id": "missing-defect-30",
+   "group": "missing",
+   "kind": "defect",
+   "form": "TBD or TBC",
+   "questions": [
+    "placeholder_text"
+   ],
+   "now": {
+    "asked": 8
+   },
+   "damage": 0,
+   "then": {
+    "right": 8
+   },
+   "damage_then": 0
+  },
+  {
+   "id": "missing-defect-31",
+   "group": "missing",
+   "kind": "defect",
+   "form": "pending or to follow in an amount",
+   "questions": [
+    "unread_text"
+   ],
+   "now": {
+    "asked": 11
+   },
+   "damage": 0,
+   "then": {
+    "right": 11
+   },
+   "damage_then": 0
+  },
+  {
+   "id": "missing-defect-32",
+   "group": "missing",
+   "kind": "defect",
+   "form": "-999 or -9999 in a measured value",
+   "questions": [
+    "placeholder_number"
+   ],
+   "now": {
+    "asked": 3
+   },
+   "damage": 0,
+   "then": {
+    "right": 3
+   },
+   "damage_then": 0
+  },
+  {
+   "id": "missing-defect-33",
+   "group": "missing",
+   "kind": "defect",
+   "form": "-999 or -9999 in a measured value",
+   "questions": [
+    "placeholder_number"
+   ],
+   "now": {
+    "asked": 3
+   },
+   "damage": 0,
+   "then": {
+    "right": 3
+   },
+   "damage_then": 0
+  },
+  {
+   "id": "missing-defect-34",
+   "group": "missing",
+   "kind": "defect",
+   "form": "999 in a small number",
+   "questions": [
+    "placeholder_number"
+   ],
+   "now": {
+    "asked": 6
+   },
+   "damage": 0,
+   "then": {
+    "right": 6
+   },
+   "damage_then": 0
+  },
+  {
+   "id": "missing-defect-35",
+   "group": "missing",
+   "kind": "defect",
+   "form": "99 as answer code",
+   "questions": [],
+   "now": {
+    "silent": 14
+   },
+   "damage": 0,
+   "then": {
+    "silent": 14
+   },
+   "damage_then": 0
+  },
+  {
+   "id": "missing-defect-36",
+   "group": "missing",
+   "kind": "defect",
+   "form": "-1 for not known",
+   "questions": [],
+   "now": {
+    "silent": 11
+   },
+   "damage": 0,
+   "then": {
+    "silent": 11
+   },
+   "damage_then": 0
+  },
+  {
+   "id": "missing-defect-37",
+   "group": "missing",
+   "kind": "defect",
+   "form": "zero as a year",
+   "questions": [],
+   "now": {
+    "silent": 6
+   },
+   "damage": 0,
+   "then": {
+    "silent": 6
+   },
+   "damage_then": 0
+  },
+  {
+   "id": "missing-defect-38",
+   "group": "missing",
+   "kind": "defect",
+   "form": "1900-01-01 as a date",
+   "questions": [
+    "placeholder_text"
+   ],
+   "now": {
+    "asked": 8
+   },
+   "damage": 0,
+   "then": {
+    "right": 8
+   },
+   "damage_then": 0
+  },
+  {
+   "id": "missing-defect-39",
+   "group": "missing",
+   "kind": "defect",
+   "form": "1970-01-01 as a date",
+   "questions": [
+    "placeholder_text"
+   ],
+   "now": {
+    "asked": 19
+   },
+   "damage": 0,
+   "then": {
+    "right": 19
+   },
+   "damage_then": 0
+  },
+  {
+   "id": "missing-defect-40",
+   "group": "missing",
+   "kind": "defect",
+   "form": "9999-12-31 as a date",
+   "questions": [],
+   "now": {
+    "silent": 26
+   },
+   "damage": 0,
+   "then": {
+    "silent": 26
+   },
+   "damage_then": 0
+  },
+  {
+   "id": "missing-defect-41",
+   "group": "missing",
+   "kind": "defect",
+   "form": "a date of zeros",
+   "questions": [
+    "unread_text"
+   ],
+   "now": {
+    "asked": 12
+   },
+   "damage": 0,
+   "then": {
+    "right": 12
+   },
+   "damage_then": 0
+  },
+  {
+   "id": "missing-defect-42",
+   "group": "missing",
+   "kind": "defect",
+   "form": "a date of zeros",
+   "questions": [
+    "unread_text"
+   ],
+   "now": {
+    "asked": 8
+   },
+   "damage": 0,
+   "then": {
+    "right": 8
+   },
+   "damage_then": 0
+  },
+  {
+   "id": "missing-defect-43",
+   "group": "missing",
+   "kind": "defect",
+   "form": "a phone number of zeros",
+   "questions": [],
+   "now": {
+    "silent": 21
+   },
+   "damage": 0,
+   "then": {
+    "silent": 21
+   },
+   "damage_then": 0
+  },
+  {
+   "id": "missing-defect-44",
+   "group": "missing",
+   "kind": "defect",
+   "form": "a code of zeros or nines",
+   "questions": [],
+   "now": {
+    "silent": 7
+   },
+   "damage": 0,
+   "then": {
+    "silent": 7
+   },
+   "damage_then": 0
+  },
+  {
+   "id": "missing-defect-45",
+   "group": "missing",
+   "kind": "defect",
+   "form": "a code of zeros or nines",
+   "questions": [],
+   "now": {
+    "silent": 7
+   },
+   "damage": 0,
+   "then": {
+    "silent": 7
+   },
+   "damage_then": 0
+  },
+  {
+   "id": "missing-defect-46",
+   "group": "missing",
+   "kind": "defect",
+   "form": "an invented e-mail address",
+   "questions": [],
+   "now": {
+    "silent": 10
+   },
+   "damage": 0,
+   "then": {
+    "silent": 10
+   },
+   "damage_then": 0
+  },
+  {
+   "id": "missing-defect-47",
+   "group": "missing",
+   "kind": "defect",
+   "form": "rows of x",
+   "questions": [
+    "unread_text"
+   ],
+   "now": {
+    "asked": 19
+   },
+   "damage": 0,
+   "then": {
+    "right": 19
+   },
+   "damage_then": 0
+  },
+  {
+   "id": "missing-defect-48",
+   "group": "missing",
+   "kind": "defect",
+   "form": "a dot",
+   "questions": [
+    "unread_text"
+   ],
+   "now": {
+    "asked": 20
+   },
+   "damage": 0,
+   "then": {
+    "right": 20
+   },
+   "damage_then": 0
+  },
+  {
+   "id": "missing-defect-49",
+   "group": "missing",
+   "kind": "defect",
+   "form": "no data or missing",
+   "questions": [
+    "unread_text"
+   ],
+   "now": {
+    "asked": 9
+   },
+   "damage": 0,
+   "then": {
+    "right": 9
+   },
+   "damage_then": 0
+  },
+  {
+   "id": "missing-defect-50",
+   "group": "missing",
+   "kind": "defect",
+   "form": "(blank) from a pivot table",
+   "questions": [
+    "placeholder_text"
+   ],
+   "now": {
+    "asked": 9
+   },
+   "damage": 0,
+   "then": {
+    "right": 9
+   },
+   "damage_then": 0
+  },
+  {
+   "id": "missing-defect-51",
+   "group": "missing",
+   "kind": "defect",
+   "form": "refused or no answer in a survey",
+   "questions": [
+    "unread_text"
+   ],
+   "now": {
+    "asked": 25
+   },
+   "damage": 0,
+   "then": {
+    "right": 25
+   },
+   "damage_then": 0
+  },
+  {
+   "id": "missing-defect-52",
+   "group": "missing",
+   "kind": "defect",
+   "form": "not assigned",
+   "questions": [
+    "placeholder_text"
+   ],
+   "now": {
+    "silent": 5,
+    "asked": 5
+   },
+   "damage": 0,
+   "then": {
+    "silent": 5,
+    "right": 5
+   },
+   "damage_then": 0
+  },
+  {
+   "id": "missing-defect-53",
+   "group": "missing",
+   "kind": "defect",
+   "form": "German k.A. or unbekannt",
+   "questions": [
+    "placeholder_text"
+   ],
+   "now": {
+    "asked": 9
+   },
+   "damage": 0,
+   "then": {
+    "right": 9
+   },
+   "damage_then": 0
+  },
+  {
+   "id": "missing-defect-54",
+   "group": "missing",
+   "kind": "defect",
+   "form": "German words for no value",
+   "questions": [
+    "unread_text"
+   ],
+   "now": {
+    "asked": 80
+   },
+   "damage": 0,
+   "then": {
+    "right": 80
+   },
+   "damage_then": 0
+  },
+  {
+   "id": "missing-defect-55",
+   "group": "missing",
+   "kind": "defect",
+   "form": "French words for not known",
+   "questions": [
+    "placeholder_text"
+   ],
+   "now": {
+    "asked": 5,
+    "silent": 6
+   },
+   "damage": 0,
+   "then": {
+    "right": 5,
+    "silent": 6
+   },
+   "damage_then": 0
+  },
+  {
+   "id": "missing-defect-56",
+   "group": "missing",
+   "kind": "defect",
+   "form": "Spanish words for no data",
+   "questions": [
+    "unread_text"
+   ],
+   "now": {
+    "asked": 21
+   },
+   "damage": 0,
+   "then": {
+    "right": 21
+   },
+   "damage_then": 0
+  },
+  {
+   "id": "missing-defect-57",
+   "group": "missing",
+   "kind": "defect",
+   "form": "Italian or Portuguese words for not known",
+   "questions": [
+    "unread_text"
+   ],
+   "now": {
+    "asked": 5
+   },
+   "damage": 0,
+   "then": {
+    "right": 5
+   },
+   "damage_then": 0
+  },
+  {
+   "id": "missing-defect-58",
+   "group": "missing",
+   "kind": "defect",
+   "form": "Italian or Portuguese words for not known",
+   "questions": [
+    "placeholder_text"
+   ],
+   "now": {
+    "asked": 5,
+    "silent": 9
+   },
+   "damage": 0,
+   "then": {
+    "right": 5,
+    "silent": 9
+   },
+   "damage_then": 0
+  },
+  {
+   "id": "missing-defect-59",
+   "group": "missing",
+   "kind": "defect",
+   "form": "Dutch words for not known",
+   "questions": [],
+   "now": {
+    "silent": 23
+   },
+   "damage": 0,
+   "then": {
+    "silent": 23
+   },
+   "damage_then": 0
+  },
+  {
+   "id": "missing-defect-60",
+   "group": "missing",
+   "kind": "defect",
+   "form": "several stand-ins in one column",
+   "questions": [
+    "unread_text"
+   ],
+   "now": {
+    "silent": 3,
+    "asked": 5
+   },
+   "damage": 0,
+   "then": {
+    "right": 8
+   },
+   "damage_then": 0
+  },
+  {
+   "id": "missing-correct-01",
+   "group": "missing",
+   "kind": "correct",
+   "form": "NA as code of Namibia",
+   "questions": [
+    "placeholder_text"
+   ],
+   "now": {},
+   "damage": 0,
+   "then": {},
+   "damage_then": 14
+  },
+  {
+   "id": "missing-correct-02",
+   "group": "missing",
+   "kind": "correct",
+   "form": "NA as region North America",
+   "questions": [
+    "placeholder_text"
+   ],
+   "now": {},
+   "damage": 0,
+   "then": {},
+   "damage_then": 29
+  },
+  {
+   "id": "missing-correct-03",
+   "group": "missing",
+   "kind": "correct",
+   "form": "Na for sodium",
+   "questions": [
+    "placeholder_text"
+   ],
+   "now": {},
+   "damage": 0,
+   "then": {},
+   "damage_then": 40
+  },
+  {
+   "id": "missing-correct-04",
+   "group": "missing",
+   "kind": "correct",
+   "form": "None as level of damage",
+   "questions": [
+    "placeholder_text"
+   ],
+   "now": {},
+   "damage": 0,
+   "then": {},
+   "damage_then": 43
+  },
+  {
+   "id": "missing-correct-05",
+   "group": "missing",
+   "kind": "correct",
+   "form": "no data as a mobile plan",
+   "questions": [
+    "placeholder_text"
+   ],
+   "now": {},
+   "damage": 0,
+   "then": {},
+   "damage_then": 180
+  },
+  {
+   "id": "missing-correct-06",
+   "group": "missing",
+   "kind": "correct",
+   "form": "Null, Blank and Dash as names",
+   "questions": [
+    "placeholder_text",
+    "placeholder_text"
+   ],
+   "now": {},
+   "damage": 0,
+   "then": {},
+   "damage_then": 14
+  },
+  {
+   "id": "missing-correct-07",
+   "group": "missing",
+   "kind": "correct",
+   "form": "film titles Unknown, Missing and Nobody",
+   "questions": [
+    "placeholder_text"
+   ],
+   "now": {},
+   "damage": 0,
+   "then": {},
+   "damage_then": 95
+  },
+  {
+   "id": "missing-correct-08",
+   "group": "missing",
+   "kind": "correct",
+   "form": "airport code NAN",
+   "questions": [
+    "placeholder_text"
+   ],
+   "now": {},
+   "damage": 0,
+   "then": {},
+   "damage_then": 28
+  },
+  {
+   "id": "missing-correct-09",
+   "group": "missing",
+   "kind": "correct",
+   "form": "baby milk called NAN",
+   "questions": [],
+   "now": {},
+   "damage": 0,
+   "then": {},
+   "damage_then": 0
+  },
+  {
+   "id": "missing-correct-10",
+   "group": "missing",
+   "kind": "correct",
+   "form": "zero discounts",
+   "questions": [],
+   "now": {},
+   "damage": 0,
+   "then": {},
+   "damage_then": 0
+  },
+  {
+   "id": "missing-correct-11",
+   "group": "missing",
+   "kind": "correct",
+   "form": "open balance of 0.00",
+   "questions": [],
+   "now": {},
+   "damage": 0,
+   "then": {},
+   "damage_then": 0
+  },
+  {
+   "id": "missing-correct-12",
+   "group": "missing",
+   "kind": "correct",
+   "form": "winter temperatures around -1 and -9",
+   "questions": [],
+   "now": {},
+   "damage": 0,
+   "then": {},
+   "damage_then": 0
+  },
+  {
+   "id": "missing-correct-13",
+   "group": "missing",
+   "kind": "correct",
+   "form": "prices of 999",
+   "questions": [],
+   "now": {},
+   "damage": 0,
+   "then": {},
+   "damage_then": 0
+  },
+  {
+   "id": "missing-correct-14",
+   "group": "missing",
+   "kind": "correct",
+   "form": "water depth near -999",
+   "questions": [
+    "placeholder_number"
+   ],
+   "now": {},
+   "damage": 0,
+   "then": {},
+   "damage_then": 1
+  },
+  {
+   "id": "missing-correct-15",
+   "group": "missing",
+   "kind": "correct",
+   "form": "ages in a home for the elderly",
+   "questions": [],
+   "now": {},
+   "damage": 0,
+   "then": {},
+   "damage_then": 0
+  },
+  {
+   "id": "missing-correct-16",
+   "group": "missing",
+   "kind": "correct",
+   "form": "running numbers past 9999",
+   "questions": [],
+   "now": {},
+   "damage": 0,
+   "then": {},
+   "damage_then": 0
+  },
+  {
+   "id": "missing-correct-17",
+   "group": "missing",
+   "kind": "correct",
+   "form": "monthly series through 1900",
+   "questions": [],
+   "now": {},
+   "damage": 0,
+   "then": {},
+   "damage_then": 0
+  },
+  {
+   "id": "missing-correct-18",
+   "group": "missing",
+   "kind": "correct",
+   "form": "monthly series through 1970",
+   "questions": [],
+   "now": {},
+   "damage": 0,
+   "then": {},
+   "damage_then": 0
+  },
+  {
+   "id": "missing-correct-19",
+   "group": "missing",
+   "kind": "correct",
+   "form": "houses built in 1900",
+   "questions": [],
+   "now": {},
+   "damage": 0,
+   "then": {},
+   "damage_then": 0
+  },
+  {
+   "id": "missing-correct-20",
+   "group": "missing",
+   "kind": "correct",
+   "form": "scores of 99 and 100",
+   "questions": [],
+   "now": {},
+   "damage": 0,
+   "then": {},
+   "damage_then": 0
+  },
+  {
+   "id": "missing-correct-21",
+   "group": "missing",
+   "kind": "correct",
+   "form": "postal codes with zeros at the start",
+   "questions": [],
+   "now": {},
+   "damage": 0,
+   "then": {},
+   "damage_then": 0
+  },
+  {
+   "id": "missing-correct-22",
+   "group": "missing",
+   "kind": "correct",
+   "form": "sizes with many X",
+   "questions": [],
+   "now": {},
+   "damage": 0,
+   "then": {},
+   "damage_then": 0
+  },
+  {
+   "id": "missing-correct-23",
+   "group": "missing",
+   "kind": "correct",
+   "form": "the brand No Name",
+   "questions": [],
+   "now": {},
+   "damage": 0,
+   "then": {},
+   "damage_then": 0
+  },
+  {
+   "id": "missing-correct-24",
+   "group": "missing",
+   "kind": "correct",
+   "form": "room numbers with 1234",
+   "questions": [],
+   "now": {},
+   "damage": 0,
+   "then": {},
+   "damage_then": 0
+  },
+  {
+   "id": "missing-correct-25",
+   "group": "missing",
+   "kind": "correct",
+   "form": "suspense account 9999",
+   "questions": [],
+   "now": {},
+   "damage": 0,
+   "then": {},
+   "damage_then": 0
+  },
+  {
+   "id": "missing-correct-26",
+   "group": "missing",
+   "kind": "correct",
+   "form": "status Pending",
+   "questions": [],
+   "now": {},
+   "damage": 0,
+   "then": {},
+   "damage_then": 0
+  },
+  {
+   "id": "missing-correct-27",
+   "group": "missing",
+   "kind": "correct",
+   "form": "blank as a product",
+   "questions": [],
+   "now": {},
+   "damage": 0,
+   "then": {},
+   "damage_then": 0
+  },
+  {
+   "id": "missing-correct-28",
+   "group": "missing",
+   "kind": "correct",
+   "form": "score 0 to 10",
+   "questions": [],
+   "now": {},
+   "damage": 0,
+   "then": {},
+   "damage_then": 0
+  },
+  {
+   "id": "missing-correct-29",
+   "group": "missing",
+   "kind": "correct",
+   "form": "goal difference with -1 and -9",
+   "questions": [],
+   "now": {},
+   "damage": 0,
+   "then": {},
+   "damage_then": 0
+  },
+  {
+   "id": "missing-correct-30",
+   "group": "missing",
+   "kind": "correct",
+   "form": "places called Nothing and Why",
+   "questions": [],
+   "now": {},
+   "damage": 0,
+   "then": {},
+   "damage_then": 0
+  }
+ ]
+}

@@ -1,0 +1,259 @@
+# Forms in this set
+
+## words, defect: 60 cases, 49 forms
+
+- capitals instead of normal case: 2
+- small letters instead of normal case: 2
+- space at the end or start: 2
+- two spaces inside: 1
+- hyphen or space: 2
+- hyphen or one word: 1
+- hyphen, space or one word: 1
+- one word or two words: 1
+- ampersand or and: 2
+- slash or and: 1
+- a letter left out: 2
+- two letters swapped: 1
+- a letter doubled: 1
+- a wrong letter: 1
+- spelled by ear: 1
+- accent left out: 2
+- umlaut written out: 1
+- sharp s or ss: 1
+- short form of a department: 2
+- country, long and short name: 2
+- country, name and code: 1
+- state, name and code: 1
+- city, name and short form: 1
+- legal form with and without dot or long: 2
+- legal form left out: 1
+- dot in a short form: 1
+- apostrophe left out: 1
+- straight and curly apostrophe: 1
+- singular and plural: 1
+- British and American spelling: 2
+- underscore instead of space: 1
+- written together as in a program: 1
+- word order turned round: 1
+- same thing in two languages: 1
+- unit written differently: 1
+- size with and without space: 1
+- space that cannot be seen: 1
+- digit in place of a letter: 1
+- Roman and Arabic number: 1
+- number as word and figure: 1
+- broken characters after an import: 1
+- brand written differently: 1
+- name cut off: 1
+- one letter or small letters for a word: 1
+- month long and short: 1
+- an extra general word: 1
+- old and new name of a place: 1
+- place with and without region: 1
+- number with leading zero: 1
+
+## words, correct: 30 cases, 30 forms
+
+- credit ratings with plus and minus: 1. Correct because: A+, A and A- are different grades of the rating scale.
+- countries with similar names: 1. Correct because: Each is a country of its own (Austria and Australia, Slovakia and Slovenia).
+- countries that contain each other's name: 1. Correct because: Guinea, Guinea-Bissau and Equatorial Guinea, Dominica and the Dominican Republic are separate states.
+- job grades: 1. Correct because: Engineer I, II and III are steps of a career ladder.
+- clothing sizes: 1. Correct because: XS to XXL are different sizes.
+- programming languages: 1. Correct because: C, C++ and C#, Java and JavaScript are different languages.
+- cities of the same name in two states: 1. Correct because: Kansas City, MO and Kansas City, KS are two cities, and so are the two Springfields.
+- steel grades: 1. Correct because: 304 and 304L, 316 and 316L differ in carbon content.
+- medicines with similar names: 1. Correct because: Known look-alike names of different medicines.
+- strengths of one medicine: 1. Correct because: 20 mg and 40 mg are different products.
+- opposites that differ in a few letters: 1. Correct because: Hypertension is high and hypotension low blood pressure; the same with the blood sugar.
+- inbound and outbound: 1. Correct because: The direction of the call.
+- paid and unpaid leave: 1. Correct because: Two kinds of leave, with different pay.
+- car models: 1. Correct because: 320i has a petrol and 320d a diesel engine; the X models are different cars.
+- currencies: 1. Correct because: Codes of different currencies.
+- vitamins: 1. Correct because: B1, B2, B6 and B12 are different vitamins, also D2 and D3.
+- blood groups: 1. Correct because: A+ and A- are different blood groups.
+- software versions: 1. Correct because: 1.1 and 1.10, 2.0 and 2.0.1 are different releases.
+- left and right parts: 1. Correct because: LH fits the left and RH the right side.
+- two German cities called Frankfurt: 1. Correct because: Frankfurt am Main and Frankfurt (Oder) are 500 km apart.
+- hotel and hostel: 1. Correct because: Different kinds of lodging.
+- foundry steps: 1. Correct because: A casting is poured, a casing is a housing, a coating is a layer.
+- directions of the compass in regions: 1. Correct because: Northeast and Northwest, Southeast and Southwest are different sales regions.
+- payment terms with different days: 1. Correct because: Net 30, Net 45 and Net 60 are different payment terms.
+- paper of different weight: 1. Correct because: The figure is the weight of the paper in g/m2.
+- medical codes that differ in the last figure: 1. Correct because: Each ICD-10 code is a diagnosis of its own.
+- degrees: 1. Correct because: Bachelor and master, of arts and of science, are different degrees.
+- milk with different fat: 1. Correct because: The fat content makes a different article.
+- trade within and between states: 1. Correct because: Interstate crosses a state border, intrastate does not.
+- French towns with similar names: 1. Correct because: Different towns: Saint-Denis, Saint-Dizier, Saint-Dié-des-Vosges; Tours and Tourcoing.
+
+## yes_no, defect: 60 cases, 53 forms
+
+- words and first letters: 2
+- words and first letters, all in small letters too: 1
+- different capitals: 2
+- true/false and yes/no: 2
+- 1/0 and yes/no: 2
+- 1/0 and true/false: 1
+- Y/N and 1/0: 1
+- T/F and true/false: 1
+- 1.0/0.0 and 1/0: 1
+- -1/0 from a database and yes/no: 1
+- German words and letters: 1
+- German words, different capitals: 1
+- German and English mixed: 1
+- German spreadsheet truth values and words: 1
+- French words and letters: 1
+- French spreadsheet truth values and words: 1
+- Spanish with and without accent and letters: 1
+- Italian with and without accent: 1
+- Portuguese with and without accent and letters: 1
+- Dutch words and letters: 1
+- Swedish words and letters: 1
+- Danish and English mixed: 1
+- Polish words and letters: 1
+- Turkish words and letters: 1
+- Russian words, different capitals: 1
+- Japanese words and signs: 1
+- Chinese words and letters: 1
+- Czech words and short forms: 1
+- Finnish words and letters: 1
+- Hungarian words, different capitals: 1
+- Greek words, with and without accent: 1
+- Arabic and English mixed: 1
+- check mark and words: 1
+- coloured signs and words: 1
+- x as a mark and words: 2
+- on/off and true/false: 1
+- enabled/disabled and yes/no: 1
+- casual words: 1
+- dot or space after the word: 1
+- typing mistakes: 1
+- yes or no with a remark: 1
+- the word of the column and yes/no: 2
+- active/inactive and yes/no: 1
+- done/not done and yes/no: 1
+- passed/failed and yes/no: 1
+- present/absent and yes/no: 1
+- available/not available and yes/no: 1
+- required/not required and Y/N: 1
+- opted in/out and yes/no: 1
+- sentence and word in a consent: 1
+- words and letters with cells that say neither: 2
+- checked/unchecked and true/false: 1
+- Romanian words and letters: 1
+
+## yes_no, correct: 30 cases, 30 forms
+
+- only Yes and No: 1. Correct because: Said in one way throughout.
+- only Y and N, some blank: 1. Correct because: Said in one way throughout; blank cells were not answered.
+- only 1 and 0: 1. Correct because: Said in one way throughout.
+- only TRUE and FALSE: 1. Correct because: Said in one way throughout.
+- yes, no and maybe as three answers: 1. Correct because: Three answers of an invitation, each written in one way.
+- country codes with NO for Norway: 1. Correct because: NO is the ISO code of Norway.
+- Italian provinces with NO and SI: 1. Correct because: NO is Novara, SI is Siena.
+- language codes with no, ja and si: 1. Correct because: no is Norwegian, ja Japanese and si Sinhala.
+- Canadian provinces with ON: 1. Correct because: ON is Ontario.
+- US states with OK, OR and NE: 1. Correct because: OK is Oklahoma, OR Oregon and NE Nebraska.
+- number of children: 1. Correct because: Counts; 0 and 1 are numbers here.
+- goals in a match: 1. Correct because: Counts of goals.
+- cabin class with Y, J and F: 1. Correct because: Y is economy, J business and F first class.
+- hemisphere N and S: 1. Correct because: North and south.
+- wind direction in German: 1. Correct because: N, NO, O, SO ... are points of the compass; NO is north-east.
+- chemical elements: 1. Correct because: Symbols of nitrogen, oxygen, yttrium, iodine ...
+- DNA bases: 1. Correct because: A, C, G, T are bases and N is the sign for any base.
+- stock tickers: 1. Correct because: ON, T, F and TRUE are ticker symbols.
+- positive and negative test results: 1. Correct because: Results of a test, each written in one way.
+- floor of a building with -1, 0 and 1: 1. Correct because: Basement, ground floor and first floor.
+- axes: 1. Correct because: X, Y and Z are the axes of a machine.
+- shift codes: 1. Correct because: E is the early, L the late and N the night shift.
+- answers with degrees: 1. Correct because: Four answers of one scale.
+- Pass and Fail only: 1. Correct because: Said in one way throughout.
+- on-peak and off-peak: 1. Correct because: Two tariffs of an electricity supplier.
+- sentiment with -1, 0 and 1: 1. Correct because: Negative, neutral and positive.
+- stock movements in and out: 1. Correct because: In and out are the directions of a stock movement.
+- priority of a ticket from 0 to 3: 1. Correct because: Levels of priority: 0 is the most urgent.
+- Korean family names with No and Oh: 1. Correct because: No, Oh and Na are family names.
+- German Ja and Nein only: 1. Correct because: Said in one way throughout.
+
+## missing, defect: 60 cases, 48 forms
+
+- N/A: 2
+- n/a in small letters: 1
+- NA without slash: 1
+- N.A. and n.a.: 1
+- spreadsheet error of a failed lookup: 2
+- spreadsheet error of a division: 1
+- spreadsheet error of a broken reference: 1
+- NULL from a database: 2
+- (null) or [NULL] from a database tool: 1
+- \N from a database dump: 1
+- NaN or None from a program: 2
+- undefined from a web form: 1
+- one hyphen: 2
+- long dash: 1
+- several hyphens: 1
+- question marks: 2
+- unknown: 2
+- not known in medical records: 1
+- not available: 1
+- not applicable: 1
+- not provided or not given: 1
+- TBD or TBC: 2
+- pending or to follow in an amount: 1
+- -999 or -9999 in a measured value: 2
+- 999 in a small number: 1
+- 99 as answer code: 1
+- -1 for not known: 1
+- zero as a year: 1
+- 1900-01-01 as a date: 1
+- 1970-01-01 as a date: 1
+- 9999-12-31 as a date: 1
+- a date of zeros: 2
+- a phone number of zeros: 1
+- a code of zeros or nines: 2
+- an invented e-mail address: 1
+- rows of x: 1
+- a dot: 1
+- no data or missing: 1
+- (blank) from a pivot table: 1
+- refused or no answer in a survey: 1
+- not assigned: 1
+- German k.A. or unbekannt: 1
+- German words for no value: 1
+- French words for not known: 1
+- Spanish words for no data: 1
+- Italian or Portuguese words for not known: 2
+- Dutch words for not known: 1
+- several stand-ins in one column: 1
+
+## missing, correct: 30 cases, 30 forms
+
+- NA as code of Namibia: 1. Correct because: NA is the ISO code of Namibia.
+- NA as region North America: 1. Correct because: The sales regions are NA, EMEA, APAC and LATAM.
+- Na for sodium: 1. Correct because: Na is the symbol of sodium.
+- None as level of damage: 1. Correct because: None is the lowest of four levels.
+- no data as a mobile plan: 1. Correct because: One of the plans on offer has calls only.
+- Null, Blank and Dash as names: 1. Correct because: Null, Blank and Dash are family names; the mailbox of the same person confirms it.
+- film titles Unknown, Missing and Nobody: 1. Correct because: Titles of real films, with their year.
+- airport code NAN: 1. Correct because: NAN is the airport of Nadi in Fiji.
+- baby milk called NAN: 1. Correct because: NAN is a brand of baby milk.
+- zero discounts: 1. Correct because: 0 means that there was no discount.
+- open balance of 0.00: 1. Correct because: Paid accounts have a balance of zero.
+- winter temperatures around -1 and -9: 1. Correct because: Ordinary temperatures of a cold month.
+- prices of 999: 1. Correct because: A usual price just under 1000.
+- water depth near -999: 1. Correct because: Depths between -940 and -1060 m; -999 lies in the middle.
+- ages in a home for the elderly: 1. Correct because: The residents are 84 to 103 years old, and 99 is one of the ages.
+- running numbers past 9999: 1. Correct because: A number range that runs from 9950 past 9999 and 10000.
+- monthly series through 1900: 1. Correct because: One row for every month from 1896 to 1904, so 1900-01-01 belongs there.
+- monthly series through 1970: 1. Correct because: One row for every month from 1966 to 1974, so 1970-01-01 belongs there.
+- houses built in 1900: 1. Correct because: Old houses of 1880 to 1925, and 1900 is one of the years.
+- scores of 99 and 100: 1. Correct because: Results of a test with 100 points.
+- postal codes with zeros at the start: 1. Correct because: Codes of the Rome area start with 00.
+- sizes with many X: 1. Correct because: XXL and XXXL are sizes.
+- the brand No Name: 1. Correct because: No Name is a brand of a Canadian supermarket chain.
+- room numbers with 1234: 1. Correct because: Rooms 1201 to 1245 on one floor.
+- suspense account 9999: 1. Correct because: The chart of accounts has 9999 as its clearing account, with a name.
+- status Pending: 1. Correct because: Pending is a step of the payment, not a gap.
+- blank as a product: 1. Correct because: Blank keys and blank labels are goods.
+- score 0 to 10: 1. Correct because: 0 is the worst mark a customer can give.
+- goal difference with -1 and -9: 1. Correct because: Goals scored less goals conceded.
+- places called Nothing and Why: 1. Correct because: Nothing and Why are places in Arizona, with their county.
