@@ -30,6 +30,8 @@ import re
 import numpy as np
 import pandas as pd
 
+from ingestion import workbook
+
 UNREADABLE_FILE_ERROR = "This file could not be read as a table. Check that it is a valid CSV or Excel file."
 
 
@@ -108,7 +110,7 @@ def get_pii_scan(csv_bytes: bytes, filename: str) -> dict:
             df = _read_csv(csv_bytes, filename)
     except Exception as e:
         print(f"[profile-service] PII scan could not read file: {type(e).__name__}", flush=True)
-        return {"success": False, "error": UNREADABLE_FILE_ERROR}
+        return {"success": False, "error": workbook.reason(e, UNREADABLE_FILE_ERROR)}
     report = _pii_report(df)
     if report is None:
         return {"success": False, "error": "The personal-data check could not run on this file."}
@@ -125,7 +127,7 @@ def get_profile(csv_bytes: bytes, filename: str, preview_rows: int = 10, table: 
         df = table if table is not None else _read_csv(csv_bytes, filename)
     except Exception as e:
         print(f"[profile-service] could not read file: {type(e).__name__}: {e}", flush=True)
-        return {"success": False, "error": UNREADABLE_FILE_ERROR}
+        return {"success": False, "error": workbook.reason(e, UNREADABLE_FILE_ERROR)}
 
     try:
         return {
@@ -177,7 +179,7 @@ def get_cleaning_report(csv_bytes: bytes, filename: str, preview_rows: int = 10)
         df_raw = _read_csv(csv_bytes, filename)
     except Exception as e:
         print(f"[profile-service] could not read file: {type(e).__name__}: {e}", flush=True)
-        return {"success": False, "error": UNREADABLE_FILE_ERROR}
+        return {"success": False, "error": workbook.reason(e, UNREADABLE_FILE_ERROR)}
 
     try:
         from data_cleaning.cleaning import rule_based_clean

@@ -71,12 +71,20 @@ def in_the_process(path, answers=None, cards=None, **limits):
 
 def compare(label, data, path):
     import pandas as pd
+    from data_cleaning import clean_large
     look, _, _ = in_memory(data)
     there = in_the_process(path)
     there.pop("compared", None)
     check(f"{label}: the cards and steps of the process are those of a request", there == look, [k for k in look if look[k] != there.get(k)])
     chosen = [{**answer(c, c["choices"][0]["key"])} for c in look["waits"]]
     cards = {c["question"]: c for c in look["waits"]}
+    if any(c["rule"] == "near_copies" for c in look["waits"]) and any(c["rule"] == "spelling" for c in look["waits"]):
+        # two rows that differ only in “pune” and “Pune” are the same once the words are joined: then nothing asks about them, and that is said
+        place = os.path.join(tempfile.mkdtemp(prefix="ast_large_"), "w")
+        out = clean_large.run(clean_large.Order(path, "t.csv", hashlib.sha256(data).hexdigest(), {}, ([], []), None, chosen, cards), place, lambda: None)
+        said = out.get("refused", "")
+        check(f"{label}: an answer that the others make pointless is named, and nothing is saved", "Nothing was changed" in said and "except for a letter or two" in said and not os.path.exists(f"{place}.table{clean_large.PART}"), out)
+        chosen = [a for a in chosen if cards[a["question"]]["rule"] != "near_copies"]
     _, made, table = in_memory(data, {a["question"]: a["choice"] for a in chosen})
     out, stored = in_the_process(path, chosen, cards)
     check(f"... with all {len(chosen)} answers: the same list of steps with the same effects", out["made"] == made and out["status"] == "verified")

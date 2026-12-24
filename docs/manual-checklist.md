@@ -234,6 +234,14 @@ Use a CSV file between 5 and 200 MB. The worker has to run.
 | Choose answers and press Apply | "Your choices are being applied and checked", then a new version |
 | Press Apply for another answer, then **Stop** | "This was stopped. Nothing was changed." The version is the one from before |
 
+## Odd files
+
+| Do | Expect |
+|---|---|
+| Open a file with times such as `2026-03-05T10:00:00+05:30` | The local time is read. The text with its offset stands beside it |
+| Open a workbook with two sheets, answer a question, then choose the other sheet | The other sheet has its own questions |
+| Choose a sheet and another answer, and press Apply | "Apply that answer alone, and then the others." Nothing changes |
+
 ## Newer data with a recipe
 
 | Do | Expect |

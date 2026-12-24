@@ -11,6 +11,7 @@ from __future__ import annotations
 import pandas as pd
 
 from analysis.analysis_service import table_or_sample
+from ingestion import workbook
 from storage import datasets, local_store, versions
 
 MOST_BYTES = 50 * 1024 * 1024
@@ -33,7 +34,7 @@ def read(space, dataset: datasets.Dataset) -> pd.DataFrame:
         table, sample = table_or_sample(data, dataset.name)
     except Exception as e:  # noqa: BLE001 - whatever the reader cannot do with this file
         print(f"[metrics] a file could not be read: {type(e).__name__}", flush=True)
-        raise NotReadable("This file could not be read as a table.") from None
+        raise NotReadable(workbook.reason(e, "This file could not be read as a table.")) from None
     if sample:
         raise NotReadable(TOO_LARGE)
     return table

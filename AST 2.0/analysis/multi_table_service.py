@@ -56,6 +56,7 @@ import numpy as np
 import pandas as pd
 
 from data_cleaning.cleaning import rule_based_clean
+from ingestion import workbook
 from ingestion.file_reader import read_tabular_file, should_use_large_csv_path, MAX_RESULT_ROWS
 from ingestion import file_reader as _file_reader
 from ingestion.date_display import show_plain_dates
@@ -97,7 +98,8 @@ def _records(df: pd.DataFrame, max_rows: int = MAX_RESULT_ROWS) -> tuple[list[di
 
 def _unreadable(filename: str, exc: Exception) -> dict:
     print(f"[multi-table] could not read {filename!r}: {type(exc).__name__}: {exc}", flush=True)
-    return {"success": False, "error": f"'{filename}' could not be read as a table. Check that it is a valid CSV or Excel file."}
+    words = workbook.reason(exc, "It could not be read as a table. Check that it is a valid CSV or Excel file.")
+    return {"success": False, "error": f"'{filename}': {words}"}
 
 
 def sanitize_alias(raw_alias: str, fallback: str) -> str:

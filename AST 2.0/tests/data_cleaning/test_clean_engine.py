@@ -169,7 +169,7 @@ def the_check():
     with open(os.path.join(ROOT, "data_cleaning", "clean_check.py"), encoding="utf-8") as fh:
         tree = ast.parse(fh.read())
     used = {a.name for n in ast.walk(tree) if isinstance(n, ast.Import) for a in n.names} | {n.module for n in ast.walk(tree) if isinstance(n, ast.ImportFrom)}
-    allowed = {"__future__", "csv", "datetime", "decimal", "io", "re", "collections", "typing", "data_cleaning.clean_ops"}
+    allowed = {"__future__", "csv", "datetime", "decimal", "io", "re", "collections", "typing", "data_cleaning.clean_ops", "python_calamine"}         # the last one opens a workbook, and is not of the app
     check("clean_check.py imports the operations, and nothing else of the app", used == allowed, used ^ allowed)
     with open(os.path.join(ROOT, "data_cleaning", "clean_ops.py"), encoding="utf-8") as fh:
         tree = ast.parse(fh.read())

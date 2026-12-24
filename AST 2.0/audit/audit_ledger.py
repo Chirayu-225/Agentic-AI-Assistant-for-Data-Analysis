@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import csv
 import io
+import re
 from collections import Counter, OrderedDict
 
 import numpy as np
@@ -45,6 +46,15 @@ def _short(v, n=60) -> str:
         return repr(float(round(v, 10)))
     t = str(v)
     return t if len(t) <= n else t[: n - 1] + "…"
+
+
+_NUMBER = re.compile(r"\s*[+-]?[\d.,]+%?\s*")
+
+
+def _no_formula(v):
+    """A spreadsheet runs a cell that begins with one of these signs, also after a space. With a quote in front it is text. A negative number stays one."""
+    t = str(v)
+    return "'" + t if t.lstrip()[:1] in ("=", "+", "-", "@") and not _NUMBER.fullmatch(t) else v
 
 
 def _is_num(s: pd.Series) -> bool:
@@ -439,7 +449,7 @@ class Ledger:
         w = csv.writer(buf, lineterminator="\n")
         w.writerow(["stage", "rule", "action", "row", "key", "column", "before", "after"])
         for e in self.entries:
-            w.writerow([e["stage"], e["rule"], e["action"], e["row"], e["key"], e["column"] or "", e["before"], e["after"]])
+            w.writerow([_no_formula(v) for v in (e["stage"], e["rule"], e["action"], e["row"], e["key"], e["column"] or "", e["before"], e["after"])])
         return buf.getvalue()
 
 

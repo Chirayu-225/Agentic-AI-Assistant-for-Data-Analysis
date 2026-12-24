@@ -29,6 +29,7 @@ from data_cleaning.findings import FOUND, Finding
 UNREAD_SHARE = 0.05             # with more texts that cannot be read than this, the conversion is a question
 MOST = 0.5                      # with fewer numbers or dates than this, the column is text and nothing is asked
 KEEP = "keep"
+LONGEST_NAME = 200
 MOST_WORDS = 20                 # with a question of their own in one column
 OFF, ON = "off", "on"          # for an automatic step
 MISSING = {"n/a", "na", "null", "none", "nan", "nat", "#n/a", "#null!", "#value!", "#ref!", "#div/0!", "#name?", "#num!"}
@@ -52,10 +53,14 @@ class Question(NamedTuple):
     count: int                  # cells or rows it is about
     rows: tuple = ()            # the raw rows, when it is not about the whole column
     detail: tuple = ()          # what makes it another question of the same rule on the same column
+    place: str = ""             # TextTable.place: the same words about another sheet are another question
 
     @property
     def id(self) -> str:
         """Two questions compare with a file from before, which may be gone one day. Their id and the key of the choice say all that is needed."""
+        return at(self._id(), self.place)
+
+    def _id(self) -> str:
         if self.rule == "renamed":
             return f"rename:{self.column}"
         if self.rule == "spelling" and self.detail[:1] == ("like",):
@@ -63,6 +68,19 @@ class Question(NamedTuple):
         return hashlib.sha256(repr((self.rule, self.column, self.detail)).encode()).hexdigest()[:16]
 
 
+def at(key: str, place: str) -> str:
+    return f"{key}@#{place}" if place else key
+
+
+def here(answers: dict, table) -> dict:
+    """The answers for this sheet and this line of names, by the ids that they have in the file as it is found. Those about the sheet and the line itself always count."""
+    place, end = table.place, f"@#{table.place}"
+    own = {q.removesuffix(end): c for q, c in answers.items() if q.endswith(end)} if place else {q: c for q, c in answers.items() if not _ELSEWHERE.search(q)}
+    own.pop(HEADER, None)
+    return {**own, **{q: answers[k] for q, k in ((SHEET, SHEET), (HEADER, at(HEADER, table.sheet_place))) if k in answers}}
+
+
+_ELSEWHERE = re.compile(r"@#[0-9a-f]{8}$")
 HEADER_ASKS = ("header", "two_level_header_suspected", "headerless")
 SHEET, HEADER = Question("sheet", "", "", (), 1).id, Question("structure", "", "", (), 1, detail=("header",)).id
 
@@ -91,7 +109,7 @@ class Look:
 
     def __init__(self, table, answers: dict | None = None):
         self.table, self.found = table, names_of(table)
-        self.names = _renamed(self.found, answers or {})
+        self.names = _renamed(self.found, here(answers or {}, table))
         self.counts = [clean_apply.counted(c) for c in table.cells]
         self.typed, self.seen_values, self.first = {}, {}, None          # for the checks of values: see _values
         years = {int(y) for counts in self.counts for t in list(counts)[:5000] if _as_date(t) for y in _FOUR.findall(t)}
@@ -107,13 +125,14 @@ class _Sheet:
     def __init__(self, look: Look, answers: dict, known: Known):
         self.look, self.found, self.known, self.carried = look, look.found, known, []
         self.usual = {c["name"]: c for c in known.columns}
-        self.table, self.names, self.counts, self.cells, self.years, self.comma, self.answers = look.table, look.names, look.counts, look.cells, look.years, look.comma, answers
+        self.table, self.names, self.counts, self.cells, self.years, self.comma, self.answers = look.table, look.names, look.counts, look.cells, look.years, look.comma, here(answers, look.table)
         self.ops, self.questions, self.findings, self.answered = [], [], [], []
 
     def ask(self, q: Question) -> str:
         """The key of the answer, or "" while it waits."""
         q = q._replace(choices=(*q.choices, Choice(KEEP, "Keep as it is")) if all(c.key != KEEP for c in q.choices) else q.choices)
         given = self.answers.get(q.id, "")
+        q = q._replace(place={SHEET: "", HEADER: self.table.sheet_place}.get(q.id, self.table.place))
         if not given and (given := self._before(q)):
             self.carried.append((q, given))
         if given and given in {c.key for c in q.choices}:
@@ -168,7 +187,7 @@ def _renamed(names: list, answers: dict) -> list:
 
 
 def names_of(table) -> list:
-    names = clean_names(table.names)
+    names = [n[:LONGEST_NAME] for n in clean_names(table.names)]
     taken, out = set(), []
     for n in names:                                 # Name and name are one for a list of operations, STRASSE and straße too
         new, k = n or "column", 2
@@ -179,9 +198,9 @@ def names_of(table) -> list:
     return out
 
 
-def step_of(op: Op) -> str:
+def step_of(op: Op, place: str = "") -> str:
     """Names an automatic step, so that it can be switched off and stays off when its parameters change a little."""
-    return f"step:{op.name}:{hashlib.sha256(repr(op.columns).encode()).hexdigest()[:16]}"
+    return at(f"step:{op.name}:{hashlib.sha256(repr(op.columns).encode()).hexdigest()[:16]}", place)
 
 
 def plan(table, answers: dict | None = None, look: Look | None = None, column: str | None = None, known: Known = Known()) -> Plan:
@@ -221,12 +240,16 @@ def _structure(s: _Sheet) -> None:
         if a["kind"] == "sheet":
             s.ask(Question("sheet", "", f"The workbook has {len(a['candidates'])} sheets with a table ({', '.join('“' + c['name'] + '”' for c in a['candidates'][:6])}). The one with the most rows is used until you choose.",
                            tuple(Choice(f"sheet:{c['name']}", f"Use “{c['name']}” ({c['rows']:,} rows)") for c in a["candidates"]), 1))
+        elif a["kind"] == "formulas":
+            n = a["count"]
+            s.ask(Question("structure", "", f"{n:,} cell{'s hold formulas whose results are' if n > 1 else ' holds a formula whose result is'} not in the file: blank. Open it in Excel, save it, and add it again.", (), n, detail=("formulas",)))
         elif a["kind"] in HEADER_ASKS:
             lines = [c["line"] for c in a["candidates"]]
-            s.ask(Question("structure", "", "It is not clear which line holds the names of the columns.",
+            words = f"{a['above']:,} row{'s' if a['above'] > 1 else ''} above the names of the columns look{'' if a['above'] > 1 else 's'} like data and {'are' if a['above'] > 1 else 'is'} not counted." if a.get("above") else "It is not clear which line holds the names of the columns."
+            s.ask(Question("structure", "", words,
                            tuple(Choice(f"header:{n}", f"Line {n}") for n in lines) + (Choice("header:0", "No line: the file has no names"),), 1, detail=("header",)))
         else:
-            words = {"ragged_breaker": "Many rows have more or fewer values than there are names.", "encoding": "The letters with accents may be wrong: the file is not UTF-8.",
+            words = {"ragged_breaker": "Many rows have more or fewer values than there are names.", "encoding": "The letters may be wrong: the file is not UTF-8, and they do not look like words. Save it as CSV (UTF-8) and add it again.",
                      "delimiter": "It is not clear which sign separates the columns.", "parse_error": "The file could not be read to its end."}.get(a["kind"], "The structure of the file has two readings.")
             s.ask(Question("structure", "", words, (), 1, detail=(a["kind"],)))
     place = {int(line): i for i, line in enumerate(t.lines)}
@@ -236,7 +259,7 @@ def _structure(s: _Sheet) -> None:
         if rows and s.ask(Question(rule, "", f"{len(rows):,} row{'s' if len(rows) > 1 else ''} {words}.", (Choice("aside", "Set aside"),), len(rows), rows, (reason, rows))) == "aside":
             s.ops.append(Op("set_aside_rows", (), {"where": [{"column": ROW, "op": "in", "value": list(rows)}], "reason": "total_row" if rule == "total_label" else "not_data"}))
     said = Counter(reason for _, reason, _ in t.aside)
-    for reason, words in (("total_row", "total row"), ("footer_note", "note after the table"), ("repeated_header", "repeated header"), ("extra_field", "row with one value too many"), ("possible_shift", "row with values under wrong names")):
+    for reason, words in (("total_row", "total row"), ("footer_note", "note after the table"), ("repeated_header", "repeated header"), ("above_names", "row above the names"), ("extra_field", "row with one value too many"), ("possible_shift", "row with values under wrong names")):
         if said[reason]:
             s.say("aside", "", said[reason], f"{said[reason]:,} {words}{'s' if said[reason] > 1 else ''} set aside.")
     moved = tuple(line for line, reason, _ in t.aside if reason in ("extra_field", "possible_shift"))
@@ -246,8 +269,10 @@ def _structure(s: _Sheet) -> None:
     wrong = sum(1 for _, reason, adds in t.aside if reason == "total_row" and adds is False)
     if wrong:
         s.say("total_sum", "", wrong, f"{wrong} total row{'s' if wrong > 1 else ''} set aside {'are' if wrong > 1 else 'is'} not the sum of the rows above.")
-    if t.renamed or s.found != clean_names(t.names):
+    if t.renamed or s.found != [n[:LONGEST_NAME] for n in clean_names(t.names)]:
         s.say("names", "", 1, "Several columns had the same name, so a number was added.")
+    if any(len(n) > LONGEST_NAME for n in t.names):
+        s.say("names", "", 1, f"The name of a column was longer than {LONGEST_NAME} letters and was cut.")
 
 
 def _values(s: _Sheet) -> None:
@@ -302,7 +327,7 @@ def _renames(s: _Sheet) -> None:
         if old != KEEP and old in s.names:
             s.ask(Question("renamed", name, f"`{name}` is the old `{old}`.", (Choice(old, f"Yes, it is `{old}`"),), len(s.table)))
     gone = [c for c in s.known.columns if c["name"] not in s.names]
-    new = [n for n in s.names if n in s.found and n not in s.usual and f"rename:{n}" not in s.answers and len(n) <= 190]
+    new = [n for n in s.names if n in s.found and n not in s.usual and f"rename:{n}" not in s.answers and len(n) <= 180]
     if not gone or not new or not s.usual:
         return
     shapes = {n: _shape(s, s.names.index(n)) for n in new}
@@ -319,17 +344,20 @@ def _renames(s: _Sheet) -> None:
             s.ask(Question("renamed", n, f"{' and '.join(f'`{f}`' for f in fits)} {'is' if len(fits) == 1 else 'are'} not in this file, and `{n}` is new and looks alike.", tuple(Choice(f, f"It is the old `{f}`") for f in fits), len(s.table)))
 
 
-def _copies(s: _Sheet) -> None:
-    cells, n = s.table.cells, len(s.table)
-    if n < 2:
-        return
+def copies(cells: list, rows=None) -> tuple:
+    """The rows whose text is the one of an earlier row, cell by cell. `rows`: only among these."""
     import pandas as pd
-    codes = pd.DataFrame({j: pd.factorize(c, use_na_sentinel=False)[0] for j, c in enumerate(cells)})
-    again = codes.duplicated().to_numpy()
-    if again.any():
-        rows = tuple(np.flatnonzero(again).tolist())
+    at = np.arange(len(cells[0]) if cells else 0) if rows is None else np.array(rows, dtype=np.int64)
+    if len(at) < 2:
+        return ()
+    codes = pd.DataFrame({j: pd.factorize(c[at], use_na_sentinel=False)[0] for j, c in enumerate(cells)})
+    return tuple(at[codes.duplicated().to_numpy()].tolist())
+
+
+def _copies(s: _Sheet) -> None:
+    if rows := copies(s.table.cells):
         words = f"{len(rows):,} row{'s are' if len(rows) > 1 else ' is'} an exact copy of another one. They can be real: two equal sales."
-        if s.ask(Question("exact_copies", "", words, (Choice("drop", "Keep only the first of each"),), len(rows), rows[:5000])) == "drop":
+        if s.ask(Question("exact_copies", "", words, (Choice("drop", "Keep only the first of each"),), len(rows), rows)) == "drop":
             s.ops.append(Op("drop_copies"))
 
 
@@ -401,7 +429,7 @@ def _blank_tokens(s: _Sheet, name: str, tokens: list) -> None:
 def _numbers(s: _Sheet, j: int, name: str, rest: Counter, numbers: set, tokens: list, dashes: list, native) -> bool:
     """True when the column is settled: read, or waiting for an answer."""
     total = sum(rest.values())
-    if native != "number" and sum(rest[t] for t in numbers) >= 0.95 * total and (why := number_text.looks_like_codes(numbers)):
+    if native != "number" and (why := number_text.looks_like_codes(numbers)):
         s.ops.append(Op("keep_text", (name,)))
         s.say("codes", name, total, f"`{name}` holds codes and not quantities ({why}), so it stays text.")
         return True
@@ -433,13 +461,13 @@ def _numbers(s: _Sheet, j: int, name: str, rest: Counter, numbers: set, tokens: 
         return True
     percents = {t for t, c in cells.items() if c.percent}
     in_percent = sum(rest[t] for t in percents) > 0.4 * total
-    unsure = {t for t, c in cells.items() if not c.percent and 0 < abs(c.value(decimal) or 1) < 1} if in_percent else percents if percents else set()
+    unsure = {t for t, c in cells.items() if not c.percent and c.value(decimal)} if in_percent else percents if percents else set()
     n_unsure = sum(rest[t] for t in unsure | unread)
     lost = total - sum(rest[t] for t in cells)          # what no reading explains
     use_percent = in_percent
     if n_unsure:
         what = "percentages and plain numbers" if unsure else "both decimal signs"
-        options = (Choice("read", "0.15 means 0.15%" if in_percent else "Read 5% as 5"), Choice("blank", "Leave those cells blank"))[not unsure:]
+        options = (Choice("read", "They are percentages too: 0.15 means 0.15%" if in_percent else "Read 5% as 5"), Choice("blank", "Leave those cells blank"))[not unsure:]
         q = Question("percent_or_number" if unsure else "number_reading", name, f"`{name}` has {what}: {n_unsure:,} value{'s' if n_unsure > 1 else ''} can be read in two ways.", options, n_unsure, s.rows(name, unsure | unread), ("percent",) if unsure else ("sign",))
         answer = s.ask(q)
         if n_unsure > 0.2 * total and answer == "":
@@ -449,6 +477,19 @@ def _numbers(s: _Sheet, j: int, name: str, rest: Counter, numbers: set, tokens: 
             return True
         if answer == "read":
             unsure, use_percent = set(), True
+    plain = {t for t, c in cells.items() if not c.currency and c.value(decimal)} if coins else set()          # the amount next to a zero is no matter
+    if plain and 2 * named[""] <= total:
+        n = sum(rest[t] for t in plain)
+        q = Question("no_currency", name, f"{n:,} number{'s' if n > 1 else ''} in `{name}` {'have' if n > 1 else 'has'} no currency beside {'them' if n > 1 else 'it'}, the others have {coins[0]}.", (Choice("same", f"They are {coins[0]} too" if n > 1 else f"It is {coins[0]} too"), Choice("blank", "Leave those cells blank")), n, s.rows(name, plain), (coins[0],))
+        answer = s.ask(q)
+        if answer == "" and n > 0.2 * total:
+            return True
+        if answer == KEEP:
+            if n > UNREAD_SHARE * total:
+                s.ops.append(Op("keep_text", (name,)))
+                return True
+        if answer != "same":
+            unread |= plain
     params = {"decimal": decimal, "currency": coins[0] if coins else "", "percent": use_percent, "words": any(c.scale != 1 for c in cells.values()), "unread": sorted(unsure | unread)}
     if lost > UNREAD_SHARE * total:
         q = Question("unread_text", name, f"{lost:,} of {total:,} texts in `{name}` are not numbers. Read as numbers, they are blank with their text beside them.", (Choice("read", "Read the others as numbers"),), lost, s.rows(name, {t for t in rest if t not in cells}))
@@ -473,8 +514,8 @@ def _numbers(s: _Sheet, j: int, name: str, rest: Counter, numbers: set, tokens: 
     s.ops.append(Op("parse_number", (name,), params))
     if read.note == "thousands":
         s.say("thousands", name, total, f"1,200 in `{name}` was read as twelve hundred.")
-    if coins and named[""]:
-        s.say("no_currency", name, named[""], f"{named['']:,} number{'s' if named[''] > 1 else ''} in `{name}` {'have' if named[''] > 1 else 'has'} no currency beside {'them' if named[''] > 1 else 'it'}, the others have {coins[0]}.")
+    if read.note == "decimals" and native != "number":
+        s.say("thousands", name, total, f"1.200 in `{name}` was read as one and a fifth.")
     return True
 
 
@@ -500,7 +541,7 @@ def _dates(s: _Sheet, name: str, rest: Counter, dates: set, tokens: list, dashes
         answer = s.ask(Question("date_order", name, words, (Choice("day", f"Day first: 03/04 is the 3rd of April.{rest_blank}"), Choice("month", f"Month first: 03/04 is the 4th of March.{rest_blank}")), n, s.rows(name, set(parts) if first and second else both), ("mixed",) if first and second else ()))
         if answer == "" and n > UNREAD_SHARE * total or answer == KEEP:
             return True
-        order = answer or order
+        order = answer or "none"                          # while it waits, none of them is read
     kinds = {t: date_text.classify(" ".join(t.split()), (SMALL_WINDOW + 10, SMALL_WINDOW + 89)) for t in dates - set(parts)}
     short = {t: int(m[3]) for t, m in parts.items() if len(m[3]) == 2}
     short |= {t: int(re.findall(r"\d+", re.sub(r"[T ]+\d{1,2}:.*$", "", t))[-1]) for t in kinds if clean_apply._two_digits(" ".join(t.split()))}
@@ -528,7 +569,7 @@ def _dates(s: _Sheet, name: str, rest: Counter, dates: set, tokens: list, dashes
             window = int(answer) if answer not in ("", KEEP) else 0
     params = {"order": order, "first_year": window, "month_year": month_year}
     lost = total - sum(rest[t] for t in dates)
-    impossible = sum(rest[t] for t in dates if clean_apply.date(t, params) is None and t not in numbers and t not in months and t not in both)
+    impossible = sum(rest[t] for t in dates if clean_apply.date(t, params) is None and t not in numbers and t not in months and t not in (parts if first and second and order == "none" else both))
     agreed = sum(rest[t] for t, m in parts.items() if int(m[1 if order == "month" else 2]) > 12) if first and second and order != "none" else 0
     lost += impossible
     if lost - agreed > UNREAD_SHARE * total:
@@ -536,6 +577,9 @@ def _dates(s: _Sheet, name: str, rest: Counter, dates: set, tokens: list, dashes
             return True
     elif lost:
         s.say("unread_text", name, lost, f"{lost:,} text{'s' if lost > 1 else ''} in `{name}` {'are' if lost > 1 else 'is'} not a date: blank, with the text beside it.")
+    more = sum(rest[t] for t in dates if clean_apply.more_than_a_date(t) and clean_apply.date(t, params) is not None)
+    if more:
+        s.say("offset", name, more, f"{more:,} time{'s' if more > 1 else ''} in `{name}` {'are' if more > 1 else 'is'} the local time as written. What the text says about the time zone stays beside {'them' if more > 1 else 'it'}.")
     _blank_tokens(s, name, [*tokens, *dashes])          # a dash in a column of dates cannot be zero
     s.ops.append(Op("parse_date", (name,), params))
     return True
@@ -565,7 +609,7 @@ def _like_known(s: _Sheet, name: str, rest: Counter, forms: dict) -> dict:
         near = asked.get(t) or known.get(t.casefold()) or next((v for k, v in sorted(known.items()) if _near(t.casefold(), k)), None)
         by_ai = near is None and t in thought
         near = near or thought.get(t)
-        if near and len(told) + len(t) <= 200 and len(near) <= 300:
+        if near and len(told) + len(t) <= 190 and len(near) <= 300:
             words, same = (f"The AI thinks that two values of `{name}` mean the same. Nobody checked that.", f"It is the same as “{near}”") if by_ai else (f"A value of `{name}` is new and nearly the same as one of the files before.", "It is the same: write it as before")
             q = Question("spelling", name, words, (Choice(near, same),), rest[t], s.rows(name, {t}), ("like", t))
             if s.ask(q) not in ("", KEEP):

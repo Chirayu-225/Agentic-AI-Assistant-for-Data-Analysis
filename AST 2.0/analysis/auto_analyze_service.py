@@ -52,6 +52,7 @@ from llm import gate
 from llm.resilience import DeadlineExceeded, UserFacingError
 from security import sending
 from security.error_values import for_the_ai, without_private
+from ingestion import workbook
 from ingestion.file_reader import read_tabular_file
 
 UNREADABLE_FILE_ERROR = "This file could not be read as a table. Check that it is a valid CSV or Excel file."
@@ -339,7 +340,7 @@ def run_auto_analyze(csv_bytes: bytes, filename: str, session_id: str, table: pd
         df = _read_csv(csv_bytes, filename)
     except Exception as e:
         print(f"[auto-analyze] could not read file: {type(e).__name__}: {e}", flush=True)
-        return {"success": False, "error": UNREADABLE_FILE_ERROR}
+        return {"success": False, "error": workbook.reason(e, UNREADABLE_FILE_ERROR)}
 
     try:
         from data_cleaning.cleaning import detect_currencies
@@ -494,7 +495,7 @@ def answer_followup(
         df = _cleaned(df, csv_bytes, table)
     except Exception as e:
         _log(f"[auto-analyze followup] could not read file: {type(e).__name__}: {e}")
-        return {"success": False, "error": UNREADABLE_FILE_ERROR}
+        return {"success": False, "error": workbook.reason(e, UNREADABLE_FILE_ERROR)}
 
     try:
         from analysis.profiler import build_followup_decision_prompt, build_followup_answer_prompt

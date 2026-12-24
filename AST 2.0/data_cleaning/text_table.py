@@ -14,14 +14,18 @@ from __future__ import annotations
 
 import csv
 import datetime as dt
+import hashlib
 import io
-from dataclasses import dataclass
+import math
+from dataclasses import dataclass, replace
+from decimal import Decimal
 from typing import Optional
 
 import numpy as np
 
 from data_cleaning import clean_read
 from data_cleaning.clean_ops import Op, cell_text
+from ingestion import workbook
 
 EXTRA = "extra_value"
 MOST_UNNAMED = 50
@@ -48,10 +52,18 @@ class TextTable:
     records: int                # lines of the file with something in them, and without
     encoding: str
     renamed: bool               # two columns had the same name in the file
+    usual_sheet: str = ""       # the one that is used until somebody chooses
+    place: str = ""             # "" for the layout that is found here. Otherwise which other one somebody chose: an answer about one sheet says nothing about another
     day: object = None          # when it was uploaded, as far as that is known: the “today” of the checks
 
     def __len__(self) -> int:
         return len(self.lines)
+
+    @property
+    def sheet_place(self) -> str:
+        """The same for the sheet alone: the question about the line of the names is one of each sheet."""
+        sheet = self.layout.params["sheet"]
+        return "" if sheet == self.usual_sheet else of_sheet(sheet)
 
 
 def read(data: bytes, filename: str, layout: Optional[Op] = None, sheet: str = "") -> TextTable:
@@ -59,6 +71,18 @@ def read(data: bytes, filename: str, layout: Optional[Op] = None, sheet: str = "
     if filename.lower().endswith(EXCEL):
         return _excel(data, layout, sheet)
     return _delimited(data, layout)
+
+
+def of_sheet(name: str) -> str:
+    return hashlib.sha256(repr(name).encode()).hexdigest()[:8]
+
+
+def placed(table: TextTable, usual_header: int) -> str:
+    """The name of this layout for the questions about it."""
+    p = table.layout.params
+    if p["header"] == usual_header:
+        return table.sheet_place
+    return hashlib.sha256(repr((p["sheet"], p["header"])).encode()).hexdigest()[:8]
 
 
 def _with_names(read_it, how) -> dict:
@@ -95,6 +119,9 @@ def _cell(v) -> str:
         return cell_text(v) if not isinstance(v, dt.time) else v.isoformat()
     if isinstance(v, dt.timedelta):
         return str(v)
+    if isinstance(v, float) and math.isfinite(v):           # 0.00001 and not 1e-05, which looks like a code
+        text = format(Decimal(repr(v)), "f")
+        return text.rstrip("0").rstrip(".") if "." in text else text
     return v if isinstance(v, str) else cell_text(v)
 
 
@@ -108,6 +135,9 @@ def _kind(v) -> str:
 
 def _excel(data: bytes, layout: Optional[Op], chosen: str) -> TextTable:
     try:
+        seen = workbook.look(data, MOST_CELLS).sheets
+        if sum(s.rows * s.columns for s in seen.values()) > MOST_CELLS:
+            raise Unreadable(f"This workbook has over {MOST_CELLS // 1_000_000} million cells. Save the sheet as a CSV file and add that one.")
         from python_calamine import CalamineWorkbook
         book = CalamineWorkbook.from_filelike(io.BytesIO(data))
         found = {}
@@ -120,15 +150,22 @@ def _excel(data: bytes, layout: Optional[Op], chosen: str) -> TextTable:
             found[name] = (rows, filled)
     except Unreadable:
         raise
+    except workbook.TooLarge as e:
+        raise Unreadable(str(e)) from None
     except Exception as e:  # noqa: BLE001 - whatever the workbook does, the user gets a sentence
         raise Unreadable(f"The workbook could not be opened ({type(e).__name__}).") from None
     with_table = [n for n, (_, filled) in found.items() if filled >= 2]
     p = layout.params if layout else {}
-    sheet = p.get("sheet") or chosen or (max(with_table, key=lambda n: found[n][1]) if with_table else "")
+    usual = max(with_table, key=lambda n: found[n][1]) if with_table else ""
+    sheet = p.get("sheet") or chosen or usual
     if sheet not in found:
         raise Unreadable(f"There is no sheet “{sheet}” in the workbook." if sheet else "No sheet of the workbook holds a table.")
     rows = found[sheet][0]
     records = [(i, [_cell(v) for v in r]) for i, r in enumerate(rows, 1)]
+    hidden = seen.get(sheet) or workbook.Sheet(0, 0, {}, [])
+    for (r, c), text in hidden.errors.items():              # the reader gives an empty cell for #DIV/0!
+        if r <= len(records) and c <= len(records[r - 1][1]):
+            records[r - 1][1][c - 1] = text
     res = _with_names(lambda how: clean_read.read_records(records, how), clean_read.Layout(p.get("header")))
     if res["status"] != "ok":
         raise Unreadable(f"The sheet could not be read as a table: {res['reason']}.")
@@ -140,7 +177,9 @@ def _excel(data: bytes, layout: Optional[Op], chosen: str) -> TextTable:
             native[j] = kinds.pop()
     if len(with_table) > 1 and not p.get("sheet"):
         res["asks"].append({"kind": "sheet", "candidates": [{"name": n, "rows": found[n][1]} for n in with_table]})
-    return _table(res, native, with_table, sheet, "", "", len(records), lambda x: of_line[x["line"]], of_line.__getitem__)
+    if hidden.formulas:
+        res["asks"].append({"kind": "formulas", "count": len(hidden.formulas), "candidates": []})
+    return replace(_table(res, native, with_table, sheet, "", "", len(records), lambda x: of_line[x["line"]], of_line.__getitem__), usual_sheet=usual)
 
 
 def _records(data: bytes, encoding: str, delimiter: str) -> dict:

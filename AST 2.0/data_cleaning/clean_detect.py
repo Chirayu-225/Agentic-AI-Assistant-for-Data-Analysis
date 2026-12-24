@@ -23,7 +23,7 @@ LEAST = 20                      # filled cells, before anything is said about a 
 FEW = 0.05                      # of the cells: more than that is no mistake but how the data is
 SAMPLE, MOST_NUMBERS, MOST_DATES, MOST_TEXTS = 5000, 12, 6, 12
 AGREE = 0.95                    # of the rows, for a rule between columns. The rows that break it are the find
-MOST_ROWS = 2000                # in one question
+MOST_ROWS = 100_000             # in one question
 FAR_YEARS = 10
 _UNIT = re.compile(r"\s*([+-]?[0-9][0-9,.]*)\s*([A-Za-z]{1,3})\.?\s*")
 
@@ -39,6 +39,8 @@ class Asked(NamedTuple):
 
 def candidates(names: list, columns: dict, texts: dict, day=None, taken=()) -> tuple:
     f = _Found(names, columns, texts, day, taken)
+    if not any(len(c.values) for c in columns.values()):
+        return f.asked, f.said                              # names and no rows
     for rule in (_scale_ends, _negative, _future, _end_first, _percent, _units, _zeros, _rules, _magnitude, _swapped, _near, _same_key, _same_name, _outliers):
         rule(f)
     return f.asked, f.said

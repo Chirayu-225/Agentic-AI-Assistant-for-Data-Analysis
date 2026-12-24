@@ -16,6 +16,7 @@ from storage import database
 
 
 OPEN = "open"                   # not decided any more: after going back to a version from before the decision
+GONE = "gone"                   # the rule of a question that is not asked any more
 STOPPED = "stopped"             # the name of the row that says that the check stopped a cleaning
 
 
@@ -59,15 +60,17 @@ def last(space, dataset_id) -> dict:
     return {q: (who, when, by) for q, who, when, by in rows}
 
 
-def shown(space, dataset_id, cards: list, engine: int) -> None:
-    if not cards or not getattr(space, "may_change", False):
+def shown(space, dataset_id, cards: list, engine: int, every: bool = False) -> None:
+    """`every`: these are all cards that there are. A question that waited and is not among them does not wait any more."""
+    if not (cards or every) or not getattr(space, "may_change", False):
         return
     with database.transaction(space) as c:
         c.execute("SELECT 1 FROM datasets WHERE id = %s AND workspace_id = %s FOR UPDATE", (dataset_id, str(space)))          # two pages at once take turns
-        known = dict(c.execute("SELECT DISTINCT ON (question) question, digest FROM cleaning_proposals WHERE workspace_id = %s AND dataset_id = %s ORDER BY question, id DESC",
-                               (str(space), dataset_id)).fetchall())
-        for card in cards:
-            if known.get(card.question) != card.digest:
+        known = {q: tuple(x) for q, *x in c.execute("SELECT DISTINCT ON (question) question, digest, waits FROM cleaning_proposals WHERE workspace_id = %s AND dataset_id = %s ORDER BY question, id DESC",
+                               (str(space), dataset_id)).fetchall()}
+        gone = [Shown(q, GONE, "", 0, _of(GONE)) for q, (_, waited) in known.items() if waited and q not in {x.question for x in cards}] if every else []
+        for card in (*cards, *gone):
+            if known.get(card.question) != (card.digest, card.waits):
                 c.execute("INSERT INTO cleaning_proposals (workspace_id, dataset_id, question, rule, column_name, touched, waits, digest, engine) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)",
                           (str(space), dataset_id, card.question, card.rule, card.column[:1000], card.touched, card.waits, card.digest, engine))
 

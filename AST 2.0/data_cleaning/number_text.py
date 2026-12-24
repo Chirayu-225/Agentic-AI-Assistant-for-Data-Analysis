@@ -40,7 +40,8 @@ def _body(decimal: str, groups: str):
 
 
 _POINT, _COMMA = _body(".", ",' "), _body(",", ".' ")
-_CODE = re.compile(r"0\d+|\d{16,}", re.A)
+_CODE = re.compile(r"0\d[\d.,]*|\d{16,}", re.A)          # 0101.21 is a heading of a customs list, not a hundred and one
+_PHONE = re.compile(r"\+\d{1,3}[ \u00a0]\d[\d \u00a0]*", re.A)
 _PLAIN = re.compile(r"-?\d{1,15}(?:\.(?:\d\d?|\d{4,15}))?", re.A)          # not 1.200, which can be read in two ways
 _EXPONENT = re.compile(r"\d+[eE]\d+", re.A)
 _SCIENTIFIC = re.compile(r"\d+\.\d+[eE][+-]?\d{1,2}", re.A)          # 1.5E5. Without the point, 1E5 is more often a code
@@ -152,7 +153,15 @@ def read_column(texts: Iterable[str], comma_elsewhere: bool = False, known: Opti
     euro = "EUR" in currencies
     if comma_elsewhere or euro:
         return answer(None, "decimal")
-    return answer(".", note="thousands" if any("," in c.body for c in differ) else "")
+    return answer(".", note="thousands" if any("," in c.body for c in differ) else "decimals")
+
+
+def _too_long(t: str) -> bool:
+    """-1234567890123456789 and 1,234,567,890,123,456,789: with 16 digits before the decimal sign two different ones can become one number."""
+    c = read_cell(t)
+    if c is None or c.scale != 1 or "e" in c.body.lower():
+        return False
+    return any(v is not None and abs(v) >= 10 ** 15 for v in (c.point, c.comma))
 
 
 def looks_like_codes(texts: Iterable[str]) -> str:
@@ -162,6 +171,10 @@ def looks_like_codes(texts: Iterable[str]) -> str:
         t = str(t).strip()
         if _CODE.fullmatch(t):
             return "zeros in front" if t[0] == "0" else "16 digits or more"
+        if _PHONE.fullmatch(t):
+            return "a plus sign and groups, as telephone numbers have"
+        if len(t) >= 16 and _too_long(t):
+            return "16 digits or more"
         exponent = exponent or bool(_EXPONENT.fullmatch(t))
         plain = plain or "." in t
     return "a letter E between digits" if exponent and not plain else ""

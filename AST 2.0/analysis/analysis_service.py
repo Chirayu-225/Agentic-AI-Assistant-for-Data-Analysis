@@ -36,6 +36,7 @@ import numpy as np
 import pandas as pd
 
 from data_cleaning.cleaning import rule_based_clean
+from ingestion import workbook
 from ingestion.file_reader import read_tabular_file, should_use_large_csv_path, MAX_RESULT_ROWS
 from ingestion import file_reader as _file_reader
 from ingestion.date_display import plain_date, show_plain_dates
@@ -586,7 +587,7 @@ def run_analysis(csv_bytes: bytes, filename: str, query: str, session_id: str, f
         df = read_table(csv_bytes, filename)
     except Exception as e:
         print(f"[analysis] could not read {filename!r}: {type(e).__name__}: {e}", flush=True)
-        return {"success": False, "resultType": "error", "resultData": None, "error": UNREADABLE_FILE_ERROR}
+        return {"success": False, "resultType": "error", "resultData": None, "error": workbook.reason(e, UNREADABLE_FILE_ERROR)}
 
     if file_url:
         from storage import session_cache

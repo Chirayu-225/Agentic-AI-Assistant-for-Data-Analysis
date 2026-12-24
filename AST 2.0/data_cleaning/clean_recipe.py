@@ -44,7 +44,7 @@ def make(cleaned, answers: dict, private: Iterable[str] = ()) -> tuple:
             out.append({"rule": "date_order", "column": c["name"], "detail": [], "choice": c["order"]})
         if c.get("decimal") and ("decimal_sign", c["name"]) not in asked:
             out.append({"rule": "decimal_sign", "column": c["name"], "detail": ["decimal"], "choice": "comma" if c["decimal"] == "," else "point"})
-    out += [{"rule": "step", "column": "", "detail": [q], "choice": OFF} for q, c in sorted(answers.items()) if q.startswith("step:") and c == OFF]
+    out += [{"rule": "step", "column": "", "detail": [q], "choice": OFF} for q, c in sorted(clean_plan.here(answers, cleaned.table).items()) if q.startswith("step:") and c == OFF]
     return out, {"columns": columns}
 
 
@@ -113,6 +113,8 @@ def _read(data: bytes, filename: str, answers: dict, known: Known, day):
     """With the sheet and the line of the names that were chosen for a file before, when that gives more of the expected columns."""
     of = {clean_plan.SHEET: "sheet", clean_plan.HEADER: "structure"}
     told = {q: a["choice"] for q, rule in of.items() for a in known.answers if a["rule"] == rule and q not in answers and (rule == "sheet" or a["detail"] == ["header"])}
+    if clean_plan.HEADER in told and clean_plan.SHEET in told:         # the line was said about that sheet
+        told[clean_plan.at(clean_plan.HEADER, text_table.of_sheet(told[clean_plan.SHEET].removeprefix("sheet:")))] = told[clean_plan.HEADER]
     plain = clean_engine.read(data, filename, answers, day)
     if not told:
         return plain, known
@@ -137,18 +139,18 @@ def run(space, dataset, recipe: recipes.Recipe, used: Iterable[str] = ()) -> Opt
         return None
     own = cleaning_decisions.decided(space, dataset.id, by_people=True)          # what a recipe answered before is worked out again
     known = Known([a for a in recipe.answers if a["rule"] != "step"], recipe.expected.get("columns", []))
-    steps = {a["detail"][0]: OFF for a in recipe.answers if a["rule"] == "step" and a["detail"][0] not in own}
     try:
         table, known = _read(data, dataset.name, own, known, dataset.created_at)
     except text_table.Unreadable:
         return None
+    steps = {q: OFF for a in recipe.answers if a["rule"] == "step" and (q := clean_plan.at(a["detail"][0], table.place)) not in own}
     found = clean_plan.plan(table, {**own, **steps}, known=known)
     cleaned = clean_engine.with_plan(data, hashlib.sha256(data).hexdigest(), table, found)
     before = now.id if now is not None and not now.is_original else None
     if not cleaned.verdict.ok:
         cleaning_decisions.stop(space, dataset.id, before, clean_engine.ENGINE)
         return Ran(dataset, [{"code": "check"}], [])
-    carried = {**{q.id: c for q, c in found.carried}, **{q: OFF for q in steps if any(clean_plan.step_of(o) == q for o in clean_plan.plan(table, own, known=known).ops)}}
+    carried = {**{q.id: c for q, c in found.carried}, **{q: OFF for q in steps if any(clean_plan.step_of(o, table.place) == q for o in clean_plan.plan(table, own, known=known).ops)}}
     rules = {q.id: (q.rule, q.column, q.count) for q, _ in found.carried}
     # every decision names a card: here it is the recipe that was looked at, and by whom it was made is kept with the recipe
     seen = {q: hashlib.sha256(f"recipe {recipe.version} {q} {c}".encode()).hexdigest() for q, c in carried.items()}

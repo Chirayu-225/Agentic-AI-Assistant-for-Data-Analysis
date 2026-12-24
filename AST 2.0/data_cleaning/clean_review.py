@@ -129,8 +129,9 @@ def _preview(s: _State, q: clean_plan.Question, key: str) -> dict:
     out = {"kind": new.kind, "cells": int(other.sum()), "blank": int(((a == "") & (raw != "")).sum()), "examples": examples, "after": _hash(new, coded)}
     if more := [c for c in after.columns if c not in s.look.names]:
         out["more"] = more
-    if out["blank"] and name not in after.sides:
-        out["beside"] = False                           # the text is not in the table any more, only in the uploaded file
+    side = after.columns[after.sides[name]].values if name in after.sides else np.full(len(raw), "", dtype=object)
+    if ((a == "") & (raw != "") & (side == "")).any():
+        out["beside"] = False                           # not every text is in the table still, only in the uploaded file
     if new.kind == "number":
         out["sum"] = [clean_ops.total(v for v in old.values.tolist() if v == v) if old.kind == "number" else "", clean_ops.total(v for v in new.values.tolist() if v == v)]
     return out
@@ -150,7 +151,10 @@ def _of_rows(s: _State, q: clean_plan.Question, key: str) -> dict:
     if key == clean_plan.KEEP:
         return {"rows": 0}
     here = {int(r): i for i, r in enumerate(s.now.result.rows)}
+    chosen = s.answers.get(q.id, "") == key
     which = {r for o in _offered(s, q, key) if o.name == "set_aside_rows" for c in o.params["where"] for r in c["value"]} or set(q.rows)          # the first ones or the later ones
+    if q.rule == "exact_copies":                        # a row that something else takes out leaves its copy alone
+        which = set(clean_plan.copies(s.table.cells, sorted({*here, *(r for r, why in s.now.result.aside if why == "copy")})))
     at = [here[r] for r in sorted(which) if r in here]
     sums = []
     for name, c in s.now.result.columns.items():
@@ -161,7 +165,7 @@ def _of_rows(s: _State, q: clean_plan.Question, key: str) -> dict:
                 rest = np.delete(values, at)
                 sums.append({"column": name, "before": clean_ops.total(v for v in values.tolist() if v == v), "after": clean_ops.total(v for v in rest.tolist() if v == v)})
     examples = [{"line": int(s.table.lines[r]), "before": " | ".join(c[r] for c in s.table.cells)[:300], "after": ""} for r in sorted(which)[:EXAMPLES]]
-    return {"rows": len(which) if _offered(s, q, key) else q.count, "sums": sums[:5], "examples": examples}
+    return {"rows": sum(1 for r in which if chosen or r in here), "sums": sums[:5], "examples": examples}
 
 
 _ACROSS = ("swapped", "fill_by_rule")       # what is worked out from more than one column
@@ -177,14 +181,14 @@ def _card(s: _State, q: clean_plan.Question) -> dict:
         choices.append({"key": c.key, "words": c.words, "chosen": c.key == chosen, **does})
     said = [s.sha, clean_engine.ENGINE, q.rule, q.column, q.words, q.count, list(map(int, q.rows)), [{k: v for k, v in c.items() if k != "chosen"} for c in choices]]
     return {"question": q.id, "rule": q.rule, "column": q.column, "words": q.words, "count": q.count, "choices": [{k: v for k, v in c.items() if k != "after"} for c in choices],
-            "chosen": chosen, "seen": hashlib.sha256(json.dumps(said, ensure_ascii=False).encode()).hexdigest(), "_after": {c["key"]: c.get("after") for c in choices}}
+            "chosen": chosen, "seen": hashlib.sha256(json.dumps(said, ensure_ascii=False).encode()).hexdigest(), "_after": {c["key"]: c.get("after") for c in choices}, "_rows": {c["key"]: c.get("rows", 0) for c in choices}, "_aside": len(s.now.result.aside) if s.now.result else 0}
 
 
 def _step(s: _State, op: clean_ops.Op, on: bool, effect: Optional[clean_ops.Effect]) -> dict:
     e = effect or clean_ops.Effect()
     said = [s.sha, clean_engine.ENGINE, op.to_dict(), on, e.to_dict()]
     fixed = op.name in ("use_layout", "name_columns")
-    return {"question": clean_plan.step_of(op), "rule": op.name, "column": op.columns[0] if op.columns else "", "words": clean_ops.sentence(op), "count": e.changed + e.aside, "blank": e.blanks, "unread": e.unread,
+    return {"question": clean_plan.step_of(op, s.table.place), "rule": op.name, "column": op.columns[0] if op.columns else "", "words": clean_ops.sentence(op), "count": e.changed + e.aside, "blank": e.blanks, "unread": e.unread,
             "on": on, "fixed": fixed, "seen": hashlib.sha256(json.dumps(said, ensure_ascii=False).encode()).hexdigest()}
 
 
@@ -292,8 +296,10 @@ def raw_until_now(size: int, filename: str) -> bool:
 
 def remember(space, dataset, found: dict) -> None:
     """A decision can only name a card that was shown."""
-    rows = [cleaning_decisions.Shown(c["question"], c["rule"], c["column"], c["count"], c["seen"], waits) for part, waits in (("waits", True), ("done", False), ("steps", False)) for c in found[part] if not c.get("fixed")]
-    cleaning_decisions.shown(space, dataset.id, rows, clean_engine.ENGINE)
+    # as long as it is not known which line holds the names, a “name” can be a value of the first row: it is not kept
+    unsure = any(x["key"] == "header:0" for c in found["waits"] for x in c["choices"])
+    rows = [cleaning_decisions.Shown(c["question"], c["rule"], "" if unsure else c["column"], c["count"], c["seen"], waits) for part, waits in (("waits", True), ("done", False), ("steps", False)) for c in found[part] if not c.get("fixed")]
+    cleaning_decisions.shown(space, dataset.id, rows, clean_engine.ENGINE, every=True)
 
 
 def page(space, dataset) -> dict:
@@ -484,7 +490,7 @@ def _large_apply(space, dataset, answers: list) -> dict:
         raise Changed()
     there = _on_the_page(work.found["waits"], work.found["done"], work.found["steps"])
     _all_offered(answers, there)
-    started, ours = cleaning_work.start(space, dataset.id, about, [{**a, "card": {k: there[a["question"]].get(k) for k in ("column", "_after")}} for a in answers])
+    started, ours = cleaning_work.start(space, dataset.id, about, [{**a, "card": {k: v for k in ("column", "words", "chosen", "_after", "_rows", "_aside") if (v := there[a["question"]].get(k)) is not None}} for a in answers])
     if not ours:
         raise Changed()
     return {"applied": 0, "waiting": 0, "working": str(started.job)}
@@ -501,6 +507,8 @@ def _all_offered(answers: list, there: dict) -> None:
             raise Changed()
         if a["choice"] not in ({c["key"] for c in card["choices"]} if "choices" in card else {clean_plan.OFF, clean_plan.ON}):
             raise Refused("That choice is not offered.")
+    if len(answers) > 1 and any(a["choice"].startswith(("sheet:", "header:")) for a in answers):
+        raise Refused("Which sheet or line is used changes the other questions. Apply that answer alone, and then the others.")
 
 
 def apply(space, dataset, answers: list, agree: bool = False) -> dict:
@@ -554,16 +562,32 @@ def _versions(space, dataset) -> list:
 
 
 def as_shown(cleaned, answers: list, there: dict) -> None:
-    """The column that comes out is the one that the card promised. Only for a column with one answer: two answers together were not on one card."""
+    """What comes out is what the cards promised: every answer counts, no more rows go than were shown, and the column of a single answer is the one of its card."""
+    stop = lambda words: clean_versions.NotSaved(f"Cleaning was stopped and nothing was changed. {words}")
+    if cleaned.result is None or not answers:
+        return
+    known = {q.id for q in cleaned.plan.answered}
+    lost = [there[a["question"]] for a in answers if a["question"] not in known and not a["question"].startswith("step:")]
+    if lost:                                                # “pune” joined with “Pune”, and two rows are not nearly the same any more. No fault of the cleaning: nothing is recorded
+        raise Refused(f"Nothing was changed. With your other answers this question is not there any more: “{lost[0]['words'][:200]}” Leave it out, apply the others, and look again.")
+    if any(a["choice"].startswith(("sheet:", "header:")) for a in answers):
+        return                                              # another table: its own questions come next
+    cards = [there[a["question"]] for a in answers]
+    rows = [(c.get("_rows") or {}).get(a["choice"], 0) for c, a in zip(cards, answers)]
+    out, before = len(cleaned.result.aside), cards[0].get("_aside")
+    if before is not None and out > before + sum(rows):
+        raise stop("More rows would be set aside than were shown.")
+    if before is not None and len(answers) == 1 and rows[0] and not cards[0].get("chosen") and out != before + rows[0]:
+        raise stop("Not the rows that were shown would be set aside.")
     by_column = defaultdict(list)
-    for a in answers:
-        by_column[there[a["question"]]["column"]].append(a)
-    for name, given in by_column.items():
+    for a, c in zip(answers, cards):
+        by_column[c["column"]].append(a)
+    for name, given in by_column.items():                   # two answers about one column were not on one card
         want = (there[given[0]["question"]].get("_after") or {}).get(given[0]["choice"])      # a step that is switched off has no picture of after
-        if not name or len(given) > 1 or want is None or cleaned.result is None or len(cleaned.result.aside):
+        if not name or len(given) > 1 or want is None or len(cleaned.result.aside):
             continue
-        if _hash(cleaned.result.columns[name]) != want:
-            raise clean_versions.NotSaved(f"Cleaning was stopped and nothing was changed. `{name}` would not become what was shown.")
+        if name not in cleaned.result.columns or _hash(cleaned.result.columns[name]) != want:
+            raise stop(f"`{name}` would not become what was shown.")
 
 
 def start(space, dataset) -> bool:

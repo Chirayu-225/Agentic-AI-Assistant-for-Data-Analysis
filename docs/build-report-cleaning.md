@@ -216,3 +216,40 @@ One section for each step of section 19 of [the design](design/cleaning-engine.m
 - **Left:** `/clean/fill` and `/clean/scale` still work, but no page uses them any more.
 - **Exemption in a test:** the check that no value of the benchmark is written into the rules allows two words in `clean_plan.py`: `off` (the name of a switch) and `-999` (a usual stand-in for "missing").
 - **Risks:** no real model was used. How good the suggestions are is not measured.
+
+## First attack, after step 5
+
+A separate agent attacked the code of step 5: the cleaning itself, who decides, and the borders between workspaces. By the time it had finished, steps 6 to 9 were built. So its findings are fixed in one commit on top of them, and not between steps 5 and 6.
+
+- **Between workspaces: nothing found.** Strangers, former members and forged workspace ids got nothing, through the pages and directly against the database.
+- **Checks:** 207 of 209 test modules passed in the full run and 1 was skipped (as in step 1). 1 failed for a real reason: the new check of how many rows go did not expect the card of a step, so switching off a step of a large file failed, as before in step 8. It was fixed, and that module and the 19 others that use the corrected file passed after that. Eval gate PASS, type check and build clean.
+- **Benchmark:** no figure changed: precision 100%, 0 of 701,475 correct cells made wrong, right values 89.9% → 91.1%, look-alikes 88 right / 132 asked / 0 silent / 0 wrong. The benchmark held none of these faults, which shows its limits.
+- **Safeguards broken:** 44, all caught.
+- **Migration:** `0048_cleaning_rights.sql`.
+
+| Found | Now |
+|---|---|
+| **Values changed without a word** | |
+| `0101.21` became 101.21; long numbers with a sign or groups, and telephone numbers, became rounded numbers | They stay text |
+| The offset and the fraction of a second of a time were dropped | The fraction is kept. The text with its offset stays beside the time |
+| In a column in percent, plain amounts were read as percentages; amounts without a currency were taken for the others' | A question each |
+| Dates written in both orders were partly read while the question waited | None is read before the answer |
+| **Rows and answers** | |
+| "Copies" removed more rows than the card said (rows equal only after reading) | Copies are rows with the same text in the file, in the card and in the step |
+| Rows above the names were left out silently | A question with their number |
+| An answer about one sheet of a workbook was used for another one | Each sheet has its own questions |
+| An answer about more than 5,000 rows was called done and did nothing | It works up to 1,000,000 rows. An answer that cannot be applied is refused with a sentence |
+| A formula without a result, an Excel error or another alphabet gave wrong or blank cells silently | Each is said |
+| **The second computation agreed with wrong tables** | It reads the workbook again itself, tests that every line left out has a reason that fits it, and compares names, side texts and marks |
+| **Rights** | |
+| An owner got the 7-day right although nothing waited, or never after going back | Only while a question has waited for 7 days, and the uploader neither answered nor went back in that time |
+| Past the app, another editor could take the table in use away, or call a decision automatic | The database refuses both |
+| **Size and time** | |
+| A 5 KB workbook with one value in its last cell took all the memory, in the whole app | A sentence. The size is looked up before the file is opened |
+| Long runs of spaces, one very long cell or many waiting texts took minutes or gigabytes | Seconds |
+| **Smaller ones** | Long names are cut, and it is said. An answer that changes no cell is kept. The list of changes cannot run formulas in a spreadsheet. No value of a first row is stored as a name |
+
+- **Found while fixing:** a file with names and no rows made the value checks fail. 7,000 random files with random answers now give no difference between the card and the result.
+- **An answer can make another one pointless:** joining "pune" and "Pune" makes two nearly equal rows equal. Then nothing is applied, and the page names the question to leave out.
+- **Accepted, not changed:** somebody who already knows the id of a dataset can learn from a database error that it exists, but only with direct access to the database. An editor with such access can also store a proposal with a false digest; no decision can be made with it. `PEN 12` is read as twelve Peruvian sol.
+- **Not attacked:** joins, metrics, alerts, saved answers and what is sent to the AI. They are part of the second attack.

@@ -26,6 +26,7 @@ from data_cleaning.clean_ops import ROW, UNITS, Effect, Op, cell_text, cells_dig
 
 VERIFIED, DIFFERS, COULD_NOT = "verified", "differs", "could not check"
 D = decimal.Decimal
+csv.field_size_limit(1_000_000)
 
 
 class Verdict(NamedTuple):
@@ -41,6 +42,8 @@ class Verdict(NamedTuple):
 _CORE = re.compile(r"[0-9]+\.[0-9]+[eE][+-]?[0-9]{1,2}(?![0-9])|[.,]?[0-9](?:[0-9.,' ]*[0-9])?")
 _WRITTEN = {"US$": "USD", "A$": "AUD", "AU$": "AUD", "C$": "CAD", "CA$": "CAD", "S$": "SGD", "HK$": "HKD", "NZ$": "NZD", "R$": "BRL", "NT$": "TWD", "$": "$", "€": "EUR", "£": "GBP", "₹": "INR",
             "RS": "INR", "RS.": "INR", "¥": "¥", "₩": "KRW", "₺": "TRY", "₽": "RUB", "₦": "NGN", "฿": "THB", "₫": "VND", "₱": "PHP", "₪": "ILS"}
+_ISO = frozenset(("AED ARS AUD BDT BGN BHD BRL CAD CHF CLP CNY COP CZK DKK EGP EUR GBP GHS HKD HRK HUF IDR ILS INR ISK JOD JPY KES KRW KWD KZT LKR MAD MXN MYR NGN "
+                  "NOK NPR NZD OMR PEN PHP PKR PLN QAR RON RSD RUB SAR SEK SGD THB TND TRY TWD TZS UAH UGX USD UYU VND XAF XOF ZAR").split())
 _POWERS = {"thousand": 3, "lakh": 5, "lakhs": 5, "lac": 5, "lacs": 5, "crore": 7, "crores": 7, "million": 6, "millions": 6, "mn": 6, "billion": 9, "billions": 9, "bn": 9}
 _FIRST_LETTERS = {"january": 1, "february": 2, "march": 3, "april": 4, "may": 5, "june": 6, "july": 7, "august": 8, "september": 9, "october": 10, "november": 11, "december": 12}
 _MONTHS = {**_FIRST_LETTERS, **{k[:3]: v for k, v in _FIRST_LETTERS.items()}, "sept": 9}
@@ -91,7 +94,7 @@ def _around(before: str, after: str) -> Optional[tuple]:
             power = _POWERS[w.lower().rstrip(".")]
         else:
             coins.append(w.upper())
-    return bool(signs), {_WRITTEN.get(c, c if len(c) == 3 and c.isascii() and c.isalpha() else None) for c in coins}, bool(percent), power
+    return bool(signs), {_WRITTEN.get(c, c if c in _ISO else None) for c in coins}, bool(percent), power
 
 
 def _split(text: str) -> Optional[tuple]:
@@ -120,15 +123,21 @@ def number(text: str, p: dict) -> Optional[float]:
 
 
 def _clock(t: str) -> tuple:
-    """-> (the text without its time, (hour, minute, second), whether an offset was written). A time that does not exist gives None."""
-    m = re.search(r"(?:\s+|(?<=\d)[Tt])(\d{1,2}):(\d\d)(?::(\d\d)(?:\.\d+)?)?(?:\s*([AaPp])\.?[Mm]\.?)?(\s?(?:[Zz]|[+-]\d\d:?\d\d))?$", t)
+    """-> (the text without its time, (hour, minute, second, microsecond), whether an offset was written). A time that does not exist gives None."""
+    m = re.search(r"(?:\s+|(?<=\d)[Tt])(\d{1,2}):(\d\d)(?::(\d\d)(?:\.(\d+))?)?(?:\s*([AaPp])\.?[Mm]\.?)?(\s?(?:[Zz]|[+-]\d\d:?\d\d))?$", t)
     if not m:
-        return t, (0, 0, 0), False
-    h, half = int(m[1]), (m[4] or "").lower()
+        return t, (0, 0, 0, 0), False
+    h, half = int(m[1]), (m[5] or "").lower()
     if half and not 1 <= h <= 12:
         return t[:m.start()], None, False
     h = h % 12 + 12 * (half == "p") if half else h
-    return t[:m.start()], (h, int(m[2]), int(m[3] or 0)) if h < 24 and int(m[2]) < 60 and int(m[3] or 0) < 60 else None, bool(m[5])
+    return t[:m.start()], (h, int(m[2]), int(m[3] or 0), int(f"{m[4] or 0:0<6}"[:6])) if h < 24 and int(m[2]) < 60 and int(m[3] or 0) < 60 else None, bool(m[6])
+
+
+def says_more(text: str) -> bool:
+    """An offset, or digits after the sixth of a second: a date and time cannot hold them."""
+    t = " ".join(text.split())
+    return _clock(t)[2] or any(d[6:].strip("0") for d in re.findall(r":\d\d\.(\d+)", t))
 
 
 def date(text: str, p: dict) -> Optional[dt.datetime]:
@@ -200,6 +209,7 @@ class _Again:
     def __init__(self, names: list, cells: list):
         self.columns = {n: list(c) for n, c in zip(names, cells)}
         self.kinds = {n: "text" for n in names}
+        self.file, self.sides, self.marks = dict(self.columns), {}, []
         self.rows, self.aside, self.effects = list(range(len(cells[0]) if cells else 0)), [], {}
 
     def filled(self, name: str, i: int) -> bool:
@@ -232,18 +242,25 @@ class _Again:
         self.columns.update(new)
         self.kinds.update(kinds)
 
-    def beside(self, name: str, raw: list, after: list) -> int:
-        lost = [t if t.strip() and v is None else "" for t, v in zip(raw, after)]
-        n = sum(t != "" for t in lost)
-        if n:
-            side = side_name(name, self.columns)
-            self.late = (side, lost)
-        return n
+    def beside(self, name: str, raw: list, after: list, more=lambda t: False) -> int:
+        """The texts that were not read, and those that say more than their value. -> how many were not read"""
+        too = dict(zip(raw, _once(raw, more)))
+        lost = [t if t.strip() and (v is None or too[t]) else "" for t, v in zip(raw, after)]
+        if any(lost):
+            self.late = (side_name(name, self.columns), lost)
+            self.sides[name] = self.late[0]
+        return sum(1 for t, v in zip(raw, after) if t.strip() and v is None)
+
+    def named(self, rows: list) -> frozenset:
+        """The rows of a condition, looked up once for a whole table."""
+        if getattr(self, "_rows_of", None) is not rows:
+            self._rows_of, self._set = rows, frozenset(rows)
+        return self._set
 
     def is_true(self, parts: list, i: int) -> bool:
         for c in parts:
             if c["column"] == ROW:
-                if self.rows[i] not in c["value"]:
+                if self.rows[i] not in self.named(c["value"]):
                     return False
                 continue
             v, op, there = self.columns[c["column"]][i], c["op"], self.filled(c["column"], i)
@@ -281,10 +298,11 @@ def _again(s: _Again, op: Op) -> None:
     values = s.columns.get(name)
     s.late = None
     if op.name in ("parse_number", "parse_date", "parse_bool", "convert_unit"):
+        p = {k: frozenset(v) if k in ("zero", "unread") else v for k, v in p.items()}
         read = {"parse_number": lambda t: number(t, p), "parse_date": lambda t: date(t, p), "convert_unit": lambda t: measure(t, p),
                 "parse_bool": lambda t: {**dict.fromkeys(p["yes"], True), **dict.fromkeys(p["no"], False)}.get(t.strip())}[op.name]
         after = _once(values, read)
-        s.set(op, {name: after}, {name: {"parse_date": "date", "parse_bool": "yes_no"}.get(op.name, "number")}, s.beside(name, values, after))
+        s.set(op, {name: after}, {name: {"parse_date": "date", "parse_bool": "yes_no"}.get(op.name, "number")}, s.beside(name, values, after, says_more if op.name == "parse_date" else lambda t: False))
     elif op.name == "split_currency":
         def both(t):
             parts = _split(t)
@@ -315,15 +333,16 @@ def _again(s: _Again, op: Op) -> None:
         s.without(op, {i for i in range(n) if s.is_true(p["where"], i)}, p["reason"])
     elif op.name == "drop_copies":
         groups = defaultdict(list)
-        used = [s.columns[c] for c in (op.columns or s.columns)]
-        for i in range(n):
-            groups[tuple(c[i] for c in used)].append(i)
+        used = [s.file[c] for c in (op.columns or s.file)]          # the texts of the file, as the card says
+        for i, r in enumerate(s.rows):
+            groups[tuple(c[r] for c in used)].append(i)
         s.without(op, {i for g in groups.values() for i in (g[1:] if p["keep"] == "first" else g[:-1])}, "copy")
     elif op.name == "fill":
         s.set(op, {name: _filled(s, name, p)}, {name: s.kinds[name]})
     elif op.name == "flag":
         hit = [s.rows[i] for i in range(n) if s.is_true(p["where"], i)]
         s.effects[op.id] = Effect(cells=cells_digest([("", b"".join(r.to_bytes(8, "little", signed=True) for r in hit), b"")]))
+        s.marks += [(r, p["reason"]) for r in hit]
     if s.late:
         s.columns[s.late[0]], s.kinds[s.late[0]] = s.late[1], "text"
 
@@ -355,37 +374,93 @@ def _filled(s: _Again, name: str, p: dict) -> list:
 def _plain(column) -> list:
     """The values of a Column of the result as this file holds them."""
     if column.kind == "date":
-        return [None if v is None else v for v in column.values.astype("datetime64[us]").tolist()]
+        whole = column.values.astype("datetime64[us]")
+        exact = (whole.astype(column.values.dtype) == column.values) | (column.values != column.values)
+        return [v if ok else "not a whole microsecond" for v, ok in zip(whole.tolist(), exact.tolist())]
     values = column.values.tolist()
     return [None if v is None or v != v else v for v in values] if column.kind != "text" else values
+
+
+def _in_the_sheet(v) -> str:
+    """The text of a cell of a workbook, worked out here once more."""
+    if v is None or isinstance(v, str):
+        return v or ""
+    if isinstance(v, bool):
+        return str(v).lower()
+    if isinstance(v, (int, float)):
+        text = f"{D(repr(v)):f}"
+        return re.sub(r"\.0+$", "", text)
+    if isinstance(v, dt.datetime):
+        return v.isoformat()[:10] if v.time() == dt.time() else v.isoformat()
+    return str(v) if isinstance(v, dt.timedelta) else v.isoformat()
+
+
+def _records(data: bytes, p: dict):
+    """(line, cells) of the file as it is, read a second time. One line after the other, so that a large file is not in memory twice."""
+    if not p["delimiter"]:
+        from python_calamine import CalamineWorkbook
+        sheet = CalamineWorkbook.from_filelike(io.BytesIO(data)).get_sheet_by_name(p["sheet"])
+        yield from ((i, [_in_the_sheet(v) for v in row]) for i, row in enumerate(sheet.to_python(skip_empty_area=False), 1))
+        return
+    before = 0
+    reader = csv.reader(io.TextIOWrapper(io.BytesIO(data), "utf-8-sig" if p["encoding"] == "utf-8" else p["encoding"], newline=None), delimiter=p["delimiter"])
+    for row in reader:
+        yield before + 1, row
+        before = reader.line_num
+
+
+_SAYS_TOTAL = re.compile(r"(grand\s+)?(sub)?(total|sum)s?\s*:?", re.I)
+
+
+def _explained(reason: str, row: list, line: int, header: int, names: list) -> bool:
+    """Whether a line that is not in the table looks like what it was called. A good row under a wrong name is lost data."""
+    filled = [c.strip() for c in row if c.strip()]
+    if reason == "above_names":
+        return line < header
+    if reason == "total_row":
+        return any(_SAYS_TOTAL.fullmatch(c) for c in filled)
+    if reason == "footer_note":
+        return len(filled) <= 1
+    if reason == "repeated_header":
+        return [c.strip() for c in row[:len(names)]] == [c.strip() for c in names]
+    return len(row) != len(names) if reason in ("extra_field", "possible_shift") else False
 
 
 def _lines(data: bytes, table) -> list:
     """The raw lines read once more, and whether the text table holds each of them exactly."""
     p, out = table.layout.params, []
-    if not p["delimiter"]:
-        if len(table) + len(table.aside) + len(table.blank) + (p["header"] > 0) > table.records:
-            out.append("There are more rows than lines in the sheet.")
-        return out
     named = {line: i for i, line in enumerate(table.lines.tolist())}
-    others = {a[0] for a in table.aside} | set(table.blank)
-    if len(named) != len(table) or len(others) != len(table.aside) + len(table.blank) or others & named.keys():
+    aside, blank = {a[0]: a[1] for a in table.aside}, set(table.blank)
+    if len(named) != len(table) or len(aside) != len(table.aside) or len(blank) != len(table.blank) or aside.keys() & blank or (aside.keys() | blank) & named.keys():
         out.append("A line of the file is counted twice.")
-    width, seen, lost, wrong, before = len(table.names), 0, False, False, 0
-    # one line after the other, so that a large file is not in memory a second time
-    reader = csv.reader(io.TextIOWrapper(io.BytesIO(data), "utf-8-sig" if p["encoding"] == "utf-8" else p["encoding"], newline=None), delimiter=p["delimiter"])
-    for row in reader:
-        line, before = before + 1, reader.line_num
+    width, seen, lost, wrong, moved, header = len(table.names), 0, False, False, False, p["header"]
+    of_file, waits, there = [], [], set()
+    excel = not p["delimiter"]
+    for line, row in _records(data, p):
         i = named.get(line)
+        if line == header:
+            of_file = row
+            while of_file and not of_file[-1].strip():
+                of_file = of_file[:-1]
+            moved = any(h.strip() and (j >= width or not table.names[j].startswith(h.strip())) for j, h in enumerate(row))
         if i is None:
-            lost |= not (line in others or p["header"] and (line == p["header"] or line < p["header"] and any(c.strip() for c in row)))
+            there.add(line)
+            if line in blank:
+                lost |= any(c.strip() for c in row)
+            elif line in aside:
+                waits.append((aside[line], row, line))
+            else:
+                lost |= any(c.strip() for c in row) and not (header and line <= header)
             continue
         seen += 1
-        wrong |= any(c[i] != (row[j] if j < len(row) else "") for j, c in enumerate(table.cells)) or any(c.strip() for c in row[width:])
-    if lost:
-        out.append("A line of the file is neither in the table nor set aside.")
+        wrong |= any(c[i] != (x := row[j] if j < len(row) else "") and not (excel and not x and re.fullmatch(r"#[A-Z0-9/!?_]{2,18}", c[i])) for j, c in enumerate(table.cells)) or any(c.strip() for c in row[width:])
+    lost |= any(not _explained(reason, row, line, header, of_file or table.names) for reason, row, line in waits)
+    if lost or aside.keys() - there:
+        out.append("A line of the file is neither in the table nor set aside for a reason that fits it.")
     if wrong or seen != len(named):
         out.append("A row of the table is not what the file has in that line.")
+    if moved:
+        out.append("A column does not have the name that the file gives it.")
     return out
 
 
@@ -404,6 +479,10 @@ def check(data: bytes, table, ops: Iterable[Op], result, promised: Optional[dict
 def _check(data: bytes, table, ops: list, result, promised: Optional[dict]) -> list:
     problems = [("", t) for t in _lines(data, table)]
     names = next((o.params["names"] for o in ops if o.name == "name_columns"), None) or table.names
+    plain = lambda n: "".join(c for c in n.casefold() if c.isalnum())
+    whose = {plain(n): j for j, n in enumerate(table.names)}
+    if any(plain(n) != plain(table.names[j]) and whose.get(plain(n), j) != j for j, n in enumerate(names[:len(table.names)])):
+        problems.append(("", "The names of two columns are exchanged."))
     s = _Again(names, table.cells)
     for op in ops:
         if op.name == "use_layout":
@@ -423,6 +502,8 @@ def _check(data: bytes, table, ops: list, result, promised: Optional[dict]) -> l
         problems.append(("", "Rows are missing, or there are too many."))
     if sorted([*result.rows.tolist(), *(r for r, _ in result.aside)]) != list(range(len(table))):
         problems.append(("", "The rows that are kept and the rows that are set aside are not all rows of the file."))
+    if dict(result.sides) != s.sides or sorted(result.marks) != sorted(s.marks):
+        problems.append(("", "The texts beside a column, or the marks at rows, are not the ones that the list gives."))
     if list(result.columns) != list(s.columns):
         problems.append(("", "The columns are not the ones that the list gives."))
         return problems

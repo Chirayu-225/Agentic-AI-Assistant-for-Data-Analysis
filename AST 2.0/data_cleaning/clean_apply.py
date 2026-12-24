@@ -22,7 +22,7 @@ from data_cleaning.clean_ops import ROW, UNITS, Effect, Op, cell_text, cells_dig
 
 TEXT, NUMBER, DATE, YES_NO = "text", "number", "date", "yes_no"
 _NUMERIC_DATE = re.compile(r"(\d{1,2})[-/.](\d{1,2})[-/.](\d{4}|\d{2})(?:[ T]+(\d{1,2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?(?:\s*([AaPp])\.?[Mm]\.?)?)?")
-_STAMP = re.compile(r"(\d{4})-(\d{2})-(\d{2})[Tt ](\d{2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?\s?(?:[Zz]|[+-]\d{2}:?\d{2})?")
+_STAMP = re.compile(r"(\d{4})-(\d{2})-(\d{2})[Tt ](\d{2}):(\d{2})(?::(\d{2}))?\s?(?:[Zz]|[+-]\d{2}:?\d{2})?")
 _UNIT = re.compile(r"(.*?\d)\s*([A-Za-z]+)")
 
 
@@ -64,8 +64,22 @@ def number(text: str, p: dict) -> Optional[float]:
     return float(value) + 0.0               # never -0.0
 
 
-def date(text: str, p: dict) -> Optional[pd.Timestamp]:
+_OFFSET = re.compile(r"\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?\s?(?:[Zz]|[+-]\d{2}:?\d{2})")
+
+
+def more_than_a_date(text: str) -> bool:
+    """Whether the text says something that a column of dates cannot hold: an offset, or parts of a microsecond. It then stays beside the date."""
     t = " ".join(text.split())
+    return bool(_OFFSET.search(t)) or date_text.fraction(t)[2]
+
+
+def date(text: str, p: dict) -> Optional[pd.Timestamp]:
+    t, micro, _ = date_text.fraction(" ".join(text.split()))
+    found = _date(t, p)
+    return found + pd.Timedelta(microseconds=micro) if micro and found is not None else found
+
+
+def _date(t: str, p: dict) -> Optional[pd.Timestamp]:
     years = (p["first_year"] + date_text.MAX_YEAR_SPREAD, p["first_year"] + 99 - date_text.MAX_YEAR_SPREAD) if p["first_year"] else ()
     if m := _NUMERIC_DATE.fullmatch(t):
         a, b, y = int(m[1]), int(m[2]), int(m[3])
@@ -162,6 +176,7 @@ def _compared(before: Column, after: Column, rows: np.ndarray):
 class _State:
     def __init__(self, columns: dict):
         self.columns = columns
+        self.file = {n: c.values for n, c in columns.items()}               # the texts as they came, for what is about the rows of the file
         self.rows = np.arange(len(next(iter(columns.values())).values) if columns else 0, dtype=np.int64)
         self.sides, self.aside, self.marks, self.effects = {}, [], [], {}
         self.count = True               # work out the effect of each operation
@@ -243,14 +258,23 @@ def _test(c: Column, op: str, value) -> np.ndarray:
 
 # ── the operations ───────────────────────────────────────────────────────────
 
-def _typed(s: _State, op: Op, f, kind: str) -> None:
+def _filled(values: np.ndarray) -> np.ndarray:
+    codes, uniques = _distinct(values)
+    return np.array([bool(t.strip()) for t in uniques], dtype=bool)[codes] if len(uniques) else np.zeros(0, dtype=bool)
+
+
+def _typed(s: _State, op: Op, f, kind: str, more=None) -> None:
+    """`more(text)`: whether a text that was read says more than its value. It is kept beside the column, like one that was not read."""
     name, = op.columns
     raw = s.get(name)
     if raw.kind != TEXT:
         raise CannotRun(f"`{name}` is not text any more.")
     after = _mapped(raw.values, f, kind)
-    lost = (np.char.strip(raw.values.astype(str)) != "") & _blank(after) if len(raw.values) else np.zeros(0, dtype=bool)
+    lost = _filled(raw.values) & _blank(after)
     s.put(op, {name: after}, int(lost.sum()))
+    if more is not None:
+        codes, uniques = _distinct(raw.values)
+        lost |= np.array([more(t) for t in uniques], dtype=bool)[codes] if len(uniques) else lost
     if lost.any():
         side = side_name(name, s.columns)
         s.sides[name] = side
@@ -282,6 +306,11 @@ def _yes_no(s, op):
     _typed(s, op, lambda t: True if t.strip() in yes else False if t.strip() in no else None, YES_NO)
 
 
+def _numbers(s, op):
+    p = {**op.params, "zero": frozenset(op.params["zero"]), "unread": frozenset(op.params["unread"])}
+    _typed(s, op, lambda t: number(t, p), NUMBER)
+
+
 def _split_currency(s, op):
     name, = op.columns
     raw = _text_only(s, op)
@@ -292,7 +321,7 @@ def _split_currency(s, op):
     new, k = f"{name}_currency", 2
     while new in s.columns:
         new, k = f"{name}_currency_{k}", k + 1
-    lost = (np.char.strip(raw.values.astype(str)) != "") & np.isnan(amount.values)
+    lost = _filled(raw.values) & np.isnan(amount.values)
     s.put(op, {name: amount, new: code}, int(lost.sum()))
     if lost.any():
         s.sides[name] = side = side_name(name, s.columns)
@@ -339,8 +368,11 @@ def _set_aside(s, op):
 
 
 def _copies(s, op):
-    names = list(op.columns) or list(s.columns)
-    codes = pd.DataFrame({i: _distinct(s.get(n).values)[0] for i, n in enumerate(names)})
+    """Copies are rows with the same text in the file, as the card counted them. Two texts that are read as one number are two rows."""
+    names = list(op.columns) or list(s.file)
+    if missing := [n for n in names if n not in s.file]:
+        raise CannotRun(f"There is no column `{missing[0]}` in the file.")
+    codes = pd.DataFrame({i: _distinct(s.file[n][s.rows])[0] for i, n in enumerate(names)})
     s.take_out(op, codes.duplicated(keep=op.params["keep"]).to_numpy(), "copy")
 
 
@@ -381,8 +413,8 @@ def _flag(s, op):
     s.effects[op.id] = Effect(cells=cells_digest([("", hit.astype("<i8").tobytes(), b"")]))
 
 
-_RUN = {"trim": _trim, "set_blank": _set_blank, "keep_text": _keep_text, "parse_number": lambda s, op: _typed(s, op, lambda t: number(t, op.params), NUMBER),
-        "parse_date": lambda s, op: _typed(s, op, lambda t: date(t, op.params), DATE), "parse_bool": _yes_no, "split_currency": _split_currency,
+_RUN = {"trim": _trim, "set_blank": _set_blank, "keep_text": _keep_text, "parse_number": lambda s, op: _numbers(s, op),
+        "parse_date": lambda s, op: _typed(s, op, lambda t: date(t, op.params), DATE, more_than_a_date), "parse_bool": _yes_no, "split_currency": _split_currency,
         "convert_unit": lambda s, op: _typed(s, op, lambda t: measure(t, op.params), NUMBER), "pad_left": _pad, "map_values": _map, "scale": _scale, "swap_columns": _swap, "blank_cells": _blank_cells,
         "set_aside_rows": _set_aside, "drop_copies": _copies, "fill": _fill, "flag": _flag}
 

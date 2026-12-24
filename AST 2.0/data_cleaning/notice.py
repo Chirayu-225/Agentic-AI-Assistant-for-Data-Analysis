@@ -26,7 +26,7 @@ TOO_LARGE = "This file is over 50 MB. It was not cleaned, and the figure was not
 NOT_LOOKED = "It could not be looked up what is open in the cleaning of this data."
 
 # What a finding means for a figure, in the words of a list: "`amount`: several currencies".
-OPEN = {"date_reading": "dates that can be read in two ways", "date_order": "dates that can be read in two ways", "decimal_sign": "numbers that can be read in two ways", "currencies": "several currencies",
+OPEN = {"date_reading": "dates that can be read in two ways", "date_order": "dates that can be read in two ways", "decimal_sign": "numbers that can be read in two ways", "currencies": "several currencies", "no_currency": "amounts without a currency beside others with one",
         "percent_or_number": "percentages and plain numbers together", "placeholder_number": "numbers that may stand for “missing”", "total_label": "rows called “Total” that are not a sum",
         "exact_copies": "exact copies of rows", "same_key": "several rows for one key", "sheet": "more than one sheet with a table", "structure": "lines that could not be read safely",
         "units": "numbers with units", "off_scale": "values outside of a short scale", "lost_zeros": "codes that may have lost a zero in front", "broken_rule": "rows that break a rule between columns",

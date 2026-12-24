@@ -39,7 +39,9 @@ import warnings
 import pandas as pd
 
 from data_cleaning import findings
+from ingestion import workbook
 
+MOST_WORKBOOK_CELLS = 30_000_000        # of one sheet, from its first cell to its last one
 SUPPORTED_EXTENSIONS = (".csv", ".txt", ".xlsx", ".xls")
 
 # Above this, route CSV/TXT files through DuckDB's own CSV engine
@@ -407,6 +409,7 @@ def _read_tabular_file_uncached(file_bytes: bytes, filename: str, na_policy: str
         # an 80k-row sheet). python-calamine (a Rust reader, pandas >= 2.2) does
         # the same job 5-20x faster. Used when installed; any failure falls back
         # to openpyxl, so behaviour is identical and nothing new is required.
+        workbook.look(file_bytes, MOST_WORKBOOK_CELLS)              # one value in the last cell of a sheet would take all the memory
         engines = [e for e in (_fast_excel_engine(), None) if e is not None] + [None]
         last_exc = None
         for engine in engines:

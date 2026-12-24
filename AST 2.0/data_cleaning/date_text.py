@@ -73,6 +73,17 @@ def _clock(parts):
 clock_of = _clock
 
 
+_FRACTION = re.compile(r"(:\d{2})\.(\d+)")
+
+
+def fraction(t: str) -> tuple:
+    """-> (the text without the fraction of its second, that fraction in microseconds, what microseconds cannot hold)"""
+    m = _FRACTION.search(t)
+    if m is None:
+        return t, 0, False
+    return t[:m.start(2) - 1] + t[m.end():], int((m[2] + "000000")[:6]), bool(m[2][6:].strip("0"))
+
+
 def two_digit_year(yy: int, years=()) -> int | None:
     """The year that a number of two digits stands for. With the four-digit years of the file known, the one century that comes
     within ten years of them. Without that, 00 to 29 is this century, and anything higher is not guessed: 47 can be a person's
@@ -94,7 +105,12 @@ def low_years(numbers) -> frozenset:
 
 def classify(value: str, years=()):
     """-> (kind, Timestamp or None, month number or None, two-digit number or None)."""
-    t = " ".join(str(value).split())
+    t, micro, _ = fraction(" ".join(str(value).split()))
+    kind, ts, *more = _classify(t, years)
+    return kind, ts + pd.Timedelta(microseconds=micro) if micro and ts is not None else ts, *more
+
+
+def _classify(t: str, years):
     if (m := _ISO.match(t)):
         clock = _clock(m.groups()[3:])
         ts = _stamp(m.group(1), m.group(2), m.group(3), *clock) if clock else None

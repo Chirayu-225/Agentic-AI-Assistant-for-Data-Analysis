@@ -19,7 +19,7 @@ import pandas as pd
 from data_cleaning import clean_apply, clean_check, clean_ops, clean_plan, findings, text_table
 from data_cleaning.row_trace import SourceRows
 
-ENGINE = 3
+ENGINE = 4
 
 
 class Cleaned(NamedTuple):
@@ -54,11 +54,12 @@ def read(data: bytes, filename: str, answers: dict | None = None, day=None) -> t
     """The text table, with the answers about the sheet and the line of the names. The questions stay on it, as answered ones."""
     told = lambda q, kind: v[len(kind) + 1:] if (v := (answers or {}).get(q, "")).startswith(kind + ":") else ""
     table = text_table.read(data, filename, sheet=told(clean_plan.SHEET, "sheet"))
-    header = told(clean_plan.HEADER, "header")
+    first = table.layout.params["header"]
+    header = told(clean_plan.at(clean_plan.HEADER, table.sheet_place), "header")
     if header.isdigit() and any(str(c.get("line")) == header or header == "0" for a in table.asks if a["kind"] in clean_plan.HEADER_ASKS for c in a["candidates"]):
         layout = clean_ops.Op("use_layout", (), {**table.layout.params, "header": int(header)})
-        table = replace(text_table.read(data, filename, layout), asks=table.asks)
-    return replace(table, day=day)
+        table = replace(text_table.read(data, filename, layout), asks=table.asks, usual_sheet=table.usual_sheet)
+    return replace(table, day=day, place=text_table.placed(table, first))
 
 
 def clean(data: bytes, filename: str, answers: dict | None = None, known: clean_plan.Known = clean_plan.Known(), day=None) -> Cleaned:

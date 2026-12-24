@@ -23,10 +23,13 @@ class Kept(NamedTuple):
 
 
 def add(conn, space, dataset_id, version_id, kept: Kept, checked: str) -> None:
-    """Does nothing when the version is one that is there already: the same version has the same list."""
-    conn.execute("INSERT INTO cleaning_lists (version_id, dataset_id, workspace_id, raw_sha256, engine, digest, ops, effects, checked, decided, answers) "
-                 "VALUES (%s, %s, %s, %s, %s, %s, %s::jsonb, %s::jsonb, %s, %s, %s::jsonb) ON CONFLICT (version_id) DO NOTHING",
-                 (version_id, dataset_id, str(space), kept.raw_sha256, kept.engine, kept.digest, json.dumps(kept.ops, ensure_ascii=False), json.dumps(kept.effects), checked, kept.decided, json.dumps(kept.answers)))
+    """When the version is one that is there already, it has the same list. Only the answers can be more: one that changes no cell gives no new version."""
+    new = conn.execute("INSERT INTO cleaning_lists (version_id, dataset_id, workspace_id, raw_sha256, engine, digest, ops, effects, checked, decided, answers) "
+                 "VALUES (%s, %s, %s, %s, %s, %s, %s::jsonb, %s::jsonb, %s, %s, %s::jsonb) ON CONFLICT (version_id) DO NOTHING RETURNING 1",
+                 (version_id, dataset_id, str(space), kept.raw_sha256, kept.engine, kept.digest, json.dumps(kept.ops, ensure_ascii=False), json.dumps(kept.effects), checked, kept.decided, json.dumps(kept.answers))).fetchone()
+    if new is None:
+        conn.execute("UPDATE cleaning_lists SET answers = %s::jsonb WHERE workspace_id = %s AND version_id = %s AND digest = %s AND answers <> %s::jsonb",
+                     (json.dumps(kept.answers), str(space), version_id, kept.digest, json.dumps(kept.answers)))
 
 
 def get(space, dataset_id, version_id) -> Optional[Kept]:

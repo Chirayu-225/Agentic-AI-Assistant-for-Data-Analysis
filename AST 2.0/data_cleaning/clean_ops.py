@@ -24,14 +24,15 @@ from typing import Any, Iterable, Optional
 
 ROW = "#row"                    # the place of a row in the raw table, from 0, for a condition that is true for one file only
 SIDE = "_original"              # beside a column: the text that could not be read
-MAX_LIST = 5000                 # values in one parameter
+MAX_LIST = 100_000              # values in one parameter
+MAX_ROWS = 1_000_000            # rows named one by one
 MAX_TEXT = 1000
 
 # {name: (version, phase)}. The phases run in this order: layout, blanks, types, values, rows, fills, marks
 LAYOUT, BLANKS, TYPES, VALUES, ROWS, FILLS, MARKS = range(7)
 OPERATIONS = {"use_layout": (1, LAYOUT), "name_columns": (1, LAYOUT), "trim": (1, BLANKS), "set_blank": (1, BLANKS), "keep_text": (1, TYPES), "parse_number": (1, TYPES), "parse_date": (1, TYPES),
               "parse_bool": (1, TYPES), "split_currency": (1, TYPES), "convert_unit": (1, TYPES), "pad_left": (1, VALUES), "map_values": (1, VALUES), "scale": (1, VALUES), "swap_columns": (1, VALUES), "blank_cells": (1, VALUES),
-              "set_aside_rows": (1, ROWS), "drop_copies": (1, ROWS), "fill": (1, FILLS), "flag": (1, MARKS)}
+              "set_aside_rows": (1, ROWS), "drop_copies": (2, ROWS), "fill": (1, FILLS), "flag": (1, MARKS)}
 ONE_TYPE = {"keep_text", "parse_number", "parse_date", "parse_bool", "split_currency", "convert_unit"}      # a column gets one of them
 NEVER_ALONE = {"scale", "drop_copies", "swap_columns", "fill", "pad_left", "convert_unit", "blank_cells"}                  # these always need a person
 FACTORS = ("0.001", "0.01", "0.1", "10", "100", "1000")
@@ -102,7 +103,7 @@ def condition(where: Any) -> list:
             raise Invalid(f"'{op}' needs a value")
         value = part["value"]
         if column == ROW:
-            if op != "in" or not isinstance(value, (list, tuple)) or not value or len(value) > MAX_LIST:
+            if op != "in" or not isinstance(value, (list, tuple)) or not value or len(value) > MAX_ROWS:
                 raise Invalid("rows are named by a list")
             value = sorted({_whole(x, "a row", 0, 10 ** 9) for x in value})
         elif op == "in":

@@ -61,6 +61,7 @@ TRAILING_AGREEMENT = 0.70
 ID_SHARE = 0.90
 DELIMS = [",", ";", "\t", "|"]
 
+csv.field_size_limit(1_000_000)          # one text. With a quote that is never closed, a file ends here and says so
 _TOTAL = total_rows.LABEL
 _DATE = re.compile(r"^(\d{4}[-/.]\d{1,2}[-/.]\d{1,2}|\d{1,2}[-/.]\d{1,2}[-/.]\d{2,4}|\d{1,2}[ -][A-Za-z]{3,9}[ -,]*\d{2,4}"
                    r"|[A-Za-z]{3,9}\.? \d{1,2},? \d{2,4}|\d{8})(?:[ T]\d{1,2}:\d{2}(?::\d{2})?)?$")
@@ -68,10 +69,15 @@ _NUM = re.compile(r"^[\(\-+]?\s*(?:[$£€₹¥]|[A-Za-z]{2,3}\.?)?\s*\d[\d,.' \
 _UNNAMED = re.compile(r"^unnamed:?\s*\d+$", re.I)
 
 
+LONGEST = 60                # no number and no date is longer, and the patterns above need a time that grows with the square of the length
+
+
 def _cls(s: str):
     t = s.strip()
     if not t:
         return None
+    if len(t) > LONGEST:
+        return "text"
     if _DATE.match(t):
         return "date"
     if _NUM.match(t):
@@ -105,6 +111,23 @@ def _decode(data: bytes):
         return data.decode("cp1252"), {"value": "cp1252", "bom": False, "confidence": 0.7}
     except UnicodeDecodeError:
         return data.decode("latin-1"), {"value": "latin-1", "bom": False, "confidence": 0.4}
+
+
+_BESIDE = re.compile(r"[^\W\d_]*[^\x00-\x7f][^\W\d_]*")
+_SIGNS = set("\u2018\u2019\u201c\u201d\u2013\u2014\u2026\u20ac\u00a3\u00a5\u00b0\u00a9\u00ae\u2122\u00a0\u00ba\u00aa\u00b2\u00b3\u00b5\u00b7\u2022\u00ab\u00bb\u00bf\u00a1\u00bd\u00bc\u00be\u00d7\u00b1\u00a7\u00a4\u0192")
+
+
+def _looks_wrong(text: str) -> bool:
+    """Bytes of another alphabet read as Western European ones: \u00cc\u00ee\u00f1\u00ea\u00e2\u00e0 for a Russian word. In a Western word a letter with an accent stands among plain ones."""
+    odd = words = 0
+    for m in islice(_BESIDE.finditer(text), 2000):
+        w = m[0]
+        accents = sum(1 for c in w if c > "\x7f")
+        if accents == 1 and w.strip("".join(_SIGNS)).isascii() and len(w) - len(w.strip("".join(_SIGNS))) == 1:
+            continue                                            # 5\u20ac, \u201cword: a sign beside a word
+        words += 1
+        odd += accents >= 3 or 2 * accents > len(w) > 1 or any(c > "\x7f" and not c.isalpha() and c not in _SIGNS for c in w)
+    return words > 0 and odd >= 0.3 * words
 
 
 def _as(data: bytes, encoding: str):
@@ -284,11 +307,14 @@ def _read(data: bytes, res: dict, layout: Layout) -> None:
         _fail(res, "the file is empty")
         return
     text, enc = _decode(data) if not layout.encoding else _as(data, layout.encoding)
+    if "\x00" in text:
+        _fail(res, "it holds characters that are no text. Save it again as CSV (UTF-8)")
+        return
     text = text.replace("\r\n", "\n").replace("\r", "\n")
     raw = _Raw(text)
     st = res["structure"]
     st["encoding"] = enc
-    if enc["confidence"] < 0.5:
+    if enc["confidence"] < 0.5 or enc["value"] == "cp1252" and enc["confidence"] < 1 and _looks_wrong(text):
         res["asks"].append({"kind": "encoding", "reason": f"the file is not valid UTF-8; read as {enc['value']} with low confidence", "candidates": []})
     delim, dconf, dask = _sniff(text) if not layout.delimiter else (layout.delimiter, 1.0, False)
     st["delimiter"] = {"value": delim, "confidence": round(dconf, 3)}
@@ -304,6 +330,17 @@ def _read(data: bytes, res: dict, layout: Layout) -> None:
         res["asks"].append({"kind": "parse_error", "reason": f"parsing stopped near line {recs[-1][0] + 1}: {err}",
                             "candidates": [{"line": recs[-1][0] + 1, "text": raw(recs[-1][0] + 1)}]})
     _find(recs, raw, res, layout.header)
+
+
+def _like_rows(row: list, below: list) -> bool:
+    """A number or a date in every column that has them below. A line such as “Period, 2025” above a wider table is none."""
+    kinds = {}
+    for j in range(max((len(b) for b in below), default=0)):
+        seen = Counter(_cls(b[j]) for b in below if j < len(b) and b[j].strip())
+        if seen and seen.most_common(1)[0][0] in ("number", "date") and seen.most_common(1)[0][1] >= 0.8 * sum(seen.values()):
+            kinds[j] = seen.most_common(1)[0][0]
+    usual = sorted(map(_filled, below))[len(below) // 2] if below else 0
+    return bool(kinds) and len(row) == len(below[0]) and _filled(row) >= max(2, 0.9 * usual) and all(_cls(row[j]) == k for j, k in kinds.items() if row[j].strip()) and any(row[j].strip() for j in kinds)
 
 
 def _numbered(row: list) -> bool:
@@ -377,6 +414,15 @@ def _find(recs: list, raw, res: dict, given: Optional[int]) -> None:
                 st["header"]["decided"] = False
                 res["asks"].append({"kind": "two_level_header_suspected", "reason": "a sparse header is followed by a row of labels over numeric columns",
                                     "candidates": [{"line": nb[hidx][0], "text": raw(nb[hidx][0])}, {"line": nb[hidx + 1][0], "text": raw(nb[hidx + 1][0])}]})
+
+    # rows above the names that look like the rows below them ---------------
+    if not headerless and hidx:
+        below = [r for _, r in nb[hidx + 1:hidx + 1 + BELOW_ROWS]]
+        above = [ln for ln, r in nb[:hidx] if _like_rows(r, below)]
+        res["excluded"] += [{"line": ln, "reason": "above_names", "tags": [], "raw": raw(ln)} for ln in above]
+        if above and given is None and not any(a["kind"] in ("header", "two_level_header_suspected") for a in res["asks"]):
+            res["asks"].append({"kind": "header", "reason": "rows above the names look like data", "above": len(above),
+                                "candidates": [{"line": nb[hidx][0], "text": raw(nb[hidx][0])}]})
 
     # columns, trailing phantom fields ------------------------------------
     if headerless:

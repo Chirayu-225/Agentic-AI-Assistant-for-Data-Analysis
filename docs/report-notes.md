@@ -380,3 +380,13 @@ A test makes every allowed calculation on twelve made-up tables and shows that n
 **How it was tested.** A stand-in model counts the calls and tries to misbehave: it invents steps, columns and values, and sends broken text. A column name and a cell that contain an instruction change nothing. Planted emails, phone numbers and names of people are looked for in the text that is sent.
 
 **Limits.** No real model was used in the tests. The mark says "not checked" because nobody checked it.
+
+## Cleaning: what an attack found
+
+**What was done.** After step 5, a separate agent tried to make the cleaning lie, lose data or cross a border between workspaces. It found no way between workspaces. It found over twenty faults elsewhere, although all tests and the benchmark were green.
+
+**What they had in common.** Most were a rule that was right for the usual case and silent for the rare one. A time lost its offset, a customs code became a number, a row above the names was left out. The second computation agreed, because it trusted the same text table. It now reads the file again and tests the table itself.
+
+**How it was tested.** Each finding is a test, and each fix was broken on purpose to see that the test notices. A program also made 7,000 random files, answered questions at random and compared each card with what then happened.
+
+**Limits.** An attack finds what its author thinks of. The benchmark did not show any of these faults, so its perfect precision holds for the defects that it contains, and not for every file.
