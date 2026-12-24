@@ -137,8 +137,19 @@ One section for each step of section 13 in [the design](design/phase-2.md), in t
 
 ## R2: investigations
 
+- **Commit:** `cec9a1f`
 - **Checks:** suite 189 of 189; the eval gate (56 of 56 correct), the type check and the build passed.
 - **Safeguards broken:** 10, all caught. One was caught only after a test was made stricter.
 - **Migration:** none.
 - **Changes from the design:** the question is understood before the job begins, so that the job holds no text. It is about one saved metric, and about one day, week or month. The page says which stage the job is in, not which specialist is at work.
 - **Risks:** a real model was not tried.
+
+## After the attack
+
+- **Checks:** suite 190 of 190; the eval gate (56 of 56 correct), the type check and the build passed.
+- **Safeguards broken:** 17, all caught.
+- **Migration:** `0040_after_the_attack.sql`
+- **Changes from the design:** an addition: a separate agent attacked the finished steps, and this corrects what it found. A private column stays private in newer data. A column that is marked later is in no new explanation, brief or answer. Names of metrics and notes for every table are checked for personal data, and the AI that writes sentences is told no names. A waiting check goes to an owner when its person leaves. An editor does not delete a colleague's note, paragraph or daily sheet by deleting what it hangs on.
+- **The attack again:** its scripts were run once more on this version. What they still report is named under the risks, or is small: with direct access to the database and a known id, a unique key tells whether an item of another workspace exists; and an editor who deletes a metric also takes its tile off a colleague's dashboard, as the design says.
+- **Pages:** they were looked at in a browser with made-up data. The text of the charts on dashboards was too small, and the chosen period was not marked. Both are corrected here.
+- **Risks:** a first name in small letters is not recognised. Explanations and briefs from before a column was marked keep what they say. Somebody who can run SQL as the app can set off schedules early, and as a viewer can read the link of a daily sheet; the app itself allows neither.

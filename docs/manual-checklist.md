@@ -95,6 +95,7 @@ Make two small files with the columns `day`, `region` and `amount`. *Week 1* hol
 | On **Monitor**, watch Net revenue by week with a target and a rule for each kind: limit, change, unusual | The value beside its target |
 | Upload *Week 2* as newer data of Orders | Within a minute there is an alert for the last week, with a correct sentence. No AI call was used |
 | Upload a file without `region` as newer data | It is held, with the reason. The figures stay as they were |
+| On **Privacy**, mark `region` of *Week 2* as private, look at the page of the metric, then take the mark off | The groups are not shown while it is marked, with the reason |
 | On the page of the metric, look at **Why did it change** and the forecast | Your region is first. A forecast with a range, or a reason why there is none |
 | Under **Investigate** ask *Why did net revenue fall last week?* | The steps appear with what each found, and the answer is in the History |
 | Ask the same about *last quarter* | It says that it knows days, weeks and months only |

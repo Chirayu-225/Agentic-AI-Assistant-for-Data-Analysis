@@ -108,7 +108,7 @@ def main():
     ai = [line["text"] for line in b["lines"] if line["ai"]]
     check("the usable sentences come first, with the figures of the code; the false one is dropped", ai == ["Net revenue fell by 27.5% against the week before.", "Net revenue is ₹30 below the target of ₹320."] and [line["ai"] for line in b["lines"]][:3] == [True, True, False], b["lines"])
     check("one call for one draft", len(sent) == 1 and b["callsLeft"] == 3)
-    check("the AI got names and slots, and no figure, group or value", "Net revenue" in sent[0] and "{f1.change}" in sent[0] and not any(x in sent[0] for x in ("290", "400", "27.5", "320", "Northtown", "Quillon", "₹")), sent[0])
+    check("the AI got slots, and no name, figure, group or value", "Net revenue" not in sent[0] and "{f1.name}" in sent[0] and "{f1.change}" in sent[0] and not any(x in sent[0] for x in ("290", "400", "27.5", "320", "Northtown", "Quillon", "₹")), sent[0])
     check("a second call by itself is refused by the database", brief_rows.note_call(mine, b["id"], False) is False and one("SELECT ai_calls FROM briefs WHERE id = %s", b["id"]) == 1)
     b = make("Everything went very well because of 3 things.")
     template = [line["text"] for line in b["lines"]]

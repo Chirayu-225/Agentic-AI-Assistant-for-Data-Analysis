@@ -29,7 +29,7 @@ export function MetricTile({ tile }: { tile: Tile }) {
             {now.name}
             {before && change(before.value, now.value, unit) && `, ${change(before.value, now.value, unit)} against ${before.name}`}. Complete up to {dayWords(series.completeTo)}.
           </p>
-          <SeriesChart points={[...values, ...(forecast?.steps ?? []).map((s) => ({ ...s, expected: true }))]} unit={unit} title={tile.title} />
+          <SeriesChart narrow points={[...values, ...(forecast?.steps ?? []).map((s) => ({ ...s, expected: true }))]} unit={unit} title={tile.title} />
           {forecast?.why && <p className="text-sm text-muted">No forecast. {forecast.why}</p>}
           {forecast?.steps && <p className="text-sm text-muted">Dashed: a forecast, with a range that holds about 8 of 10 values. {forecast.assumes}</p>}
         </>

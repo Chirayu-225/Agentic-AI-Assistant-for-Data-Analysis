@@ -118,7 +118,7 @@ export default function MetricPage({ id }: { id: string }) {
           {editing && <MetricForm key={shown.metric.version} feeds={[]} metric={shown.metric} onCancel={() => setEditing(false)} onSaved={() => (setEditing(false), void read())} />}
           <div role="group" aria-label="Period" className="flex gap-2">
             {PERIODS.map((p) => (
-              <Button key={p} aria-pressed={period === p} onClick={() => setPeriod(p)} className={period === p ? "border-accent" : ""}>
+              <Button key={p} aria-pressed={period === p} onClick={() => setPeriod(p)} className={period === p ? "!border-accent" : ""}>
                 {p === "day" ? "Days" : p === "week" ? "Weeks" : "Months"}
               </Button>
             ))}

@@ -23,6 +23,7 @@ from storage import feeds, metric_rows, versions
 
 SHOWN = 8                           # groups of a split; the others are one line
 BEFORE, YEAR = "before", "year"
+PRIVATE = "This column holds personal data, so its groups are not shown."
 NOTE = "This shows where the change is, not what caused it."
 MOST_SPELLINGS = 5
 
@@ -55,8 +56,9 @@ def where(space, feed: feeds.Feed, metric: metric_rows.Metric, period: str, star
     d = defs.read(metric.definition)
     dataset, _ = catalogue.current(space, feed)
     table = source.read(space, dataset)
+    private = catalogue.personal(space, dataset, table.columns)         # marked since the metric was made, perhaps
     out = {"period": period, "against": against, "before": _side(before, period), "after": _side(after, period), "unit": d.unit, "name": metric.name, "version": metric.version_no,
-           "data": _data(space, dataset, metric, d, table, found, before, after, period), "splits": [_split(table, d, period, column, before, after) for column in d.splits] if splits else [], "note": NOTE}
+           "data": _data(space, dataset, metric, d, table, found, before, after, period, private), "splits": [{"column": column, "withheld": PRIVATE} if column in private else _split(table, d, period, column, before, after) for column in d.splits] if splits else [], "note": NOTE}
     out["splits"].sort(key=lambda s: ("withheld" in s, -s.get("share", 0.0)))
     out["sentence"] = words.changed(metric.name, before.value, after.value, d.unit, before.start, after.start, period)
     return out
@@ -101,7 +103,7 @@ def _split(table: pd.DataFrame, d: defs.Definition, period: str, column: str, be
 
 # ── is it the data ───────────────────────────────────────────────────────────
 
-def _data(space, dataset, metric, d: defs.Definition, table: pd.DataFrame, found: catalogue.Series, before: values.Value, after: values.Value, period: str) -> list[dict]:
+def _data(space, dataset, metric, d: defs.Definition, table: pd.DataFrame, found: catalogue.Series, before: values.Value, after: values.Value, period: str, private: set) -> list[dict]:
     out = []
     say = lambda code, text: out.append({"code": code, "text": text})
     n = lambda count, one, many: f"{count:,} {one if count == 1 else many}"
@@ -132,6 +134,8 @@ def _data(space, dataset, metric, d: defs.Definition, table: pd.DataFrame, found
     if found.without_date:
         say("no_date", f"{n(found.without_date, 'row has no date and is', 'rows have no date and are')} in no {period}.")
     for column in dict.fromkeys([*d.splits, *(c for c, op, v in d.filters if isinstance(v, (str, tuple)))]):
+        if column in private:
+            continue
         for text in _spellings(table[column], starts < pd.Timestamp(after.start), starts == pd.Timestamp(after.start)):
             say("spelling", f"{column} has a new spelling: {text}. They count as different values.")
     if metric.version_no > 1:

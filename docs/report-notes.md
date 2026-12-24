@@ -231,6 +231,13 @@ Short sections for the project report, one for each feature. "Tested" means an a
 **How it was tested.** `test_memory.py` and `test_investigation.py`: a planted instruction in a note, a role that is taken away in the middle, each limit, newer data in the middle, and the whole answer without AI.
 **Limits.** Rules count for questions only, not for metric pages. An investigation is about one saved metric. If a colleague saves a false note, answers can be misled by it, but each answer shows what was used.
 
+## Attack on the finished work
+
+**What was done.** A separate agent that had not written the code attacked the separation of workspaces, the roles, the jobs, deletion and the privacy rules, on a copy with throwaway databases.
+**What it found.** No way through the app to read, change, count or notice another workspace's items. It did find weaknesses inside one workspace: the private mark of a column was lost with newer data, a column that was marked later was still shown in explanations, a person's name in the name of a metric could reach the AI, a waiting check was lost when its person left, and an editor's deletion could take a colleague's note with it. All were corrected, together with three gaps that only somebody with direct access to the database could have used.
+**How it was tested.** `test_after_attack.py` repeats each case. `test_bi_isolation.py` finds every address of these pages by itself and tries another person's id in each place.
+**Limits.** A first name in small letters is not recognised as a name. If an owner says that a column is not private, that counts for one file only and must be said again for newer data.
+
 ## Clean-up of old data
 
 **What it does.** A command lists data left from before accounts and removes it only when asked.

@@ -1256,7 +1256,7 @@ def _job_state(space, job: job_queue.Found | None) -> dict:
         return {"success": True, **about, "stage": state.stage or "reading", **({"aiCalls": state.done} if state.done else {})}
     if state.status in ("interrupted", "cancelled"):
         words = STOPPED_WORK if state.status == "interrupted" else CANCELLED_WORK
-        return {"success": False, **about, "status": "interrupted", "cancelled": state.status == "cancelled", "canRunAgain": True, "error": words[job.kind]}
+        return {"success": False, **about, "status": "interrupted", "cancelled": state.status == "cancelled", "canRunAgain": True, "error": words.get(job.kind, "This was stopped before it was finished.")}
     answer, changed = _job_answer(space, job)
     if answer is None:
         return JOB_GONE

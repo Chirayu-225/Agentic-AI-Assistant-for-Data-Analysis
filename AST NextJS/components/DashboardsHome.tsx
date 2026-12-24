@@ -77,7 +77,7 @@ export default function DashboardsHome() {
       {pages && (
         <div className="flex flex-wrap items-center gap-3">
           {pages.map((p) => (
-            <Button key={p.id} aria-pressed={open === p.id} onClick={() => setOpen(p.id)} className={open === p.id ? "border-accent" : ""}>
+            <Button key={p.id} aria-pressed={open === p.id} onClick={() => setOpen(p.id)} className={open === p.id ? "!border-accent" : ""}>
               {p.name}
             </Button>
           ))}

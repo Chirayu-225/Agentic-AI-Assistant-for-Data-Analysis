@@ -11,15 +11,15 @@ export interface Point {
   high?: number;
 }
 
-const W = 760;
-const H = 240;
 const LEFT = 64;
 const RIGHT = 16;
 const TOP = 16;
 const BOTTOM = 28;
 
-/** One figure over time as a line, with a table of the same numbers. A period without a value is a gap, never 0. */
-export default function SeriesChart({ points, unit, title }: { points: Point[]; unit: string; title: string }) {
+/** One figure over time as a line, with a table of the same numbers. A period without a value is a gap, never 0. `narrow` is for a
+ * place of half the width: the drawing is scaled to its place, and its text would become too small to read. */
+export default function SeriesChart({ points, unit, title, narrow = false }: { points: Point[]; unit: string; title: string; narrow?: boolean }) {
+  const [W, H] = narrow ? [400, 200] : [760, 240];
   const [at, setAt] = useState<number | null>(null);
   const [table, setTable] = useState(false);
   const all = points.flatMap((p) => [p.value, p.low, p.high]).filter((v): v is number => typeof v === "number");
@@ -47,7 +47,7 @@ export default function SeriesChart({ points, unit, title }: { points: Point[]; 
   const band = ranged.length > 0 ? `M${ranged.map((p) => `${x(p.i).toFixed(1)} ${y(p.high!).toFixed(1)}`).join("L")}L${[...ranged].reverse().map((p) => `${x(p.i).toFixed(1)} ${y(p.low!).toFixed(1)}`).join("L")}Z` : "";
   const last = points.reduce((found, p, i) => (p.value !== null && !p.expected ? i : found), -1);
   const shown = at === null ? null : points[at];
-  const labels = [...new Set([0, Math.floor((points.length - 1) / 2), points.length - 1])];
+  const labels = [...new Set(narrow ? [0, points.length - 1] : [0, Math.floor((points.length - 1) / 2), points.length - 1])];
   const move = (clientX: number, box: DOMRect) => {
     const part = ((clientX - box.left) / box.width) * W;
     setAt(Math.max(0, Math.min(points.length - 1, Math.round(((part - LEFT) / (W - LEFT - RIGHT)) * (points.length - 1)))));

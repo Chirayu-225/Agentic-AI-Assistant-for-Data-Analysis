@@ -22,6 +22,7 @@ from metrics import definition as defs
 from metrics import periods, source, values
 from metrics.definition import Definition, Unusable
 from security import pii_redaction, sending
+from security.question_mask import QuestionMask
 from storage import datasets, feeds, metric_rows, policy
 
 PERIODS = (periods.DAY, periods.WEEK, periods.MONTH)
@@ -47,6 +48,17 @@ def personal(space, dataset: datasets.Dataset, columns) -> set:
     marks = policy.column_rules(space, [dataset.id]).get(str(dataset.id), {})
     with sending.rules(sending.Rules(private=frozenset(n for n, p in marks.items() if p), public=frozenset(n for n, p in marks.items() if not p))):
         return set(pii_redaction.personal_columns(columns))
+
+
+PERSONAL = "This holds personal data, such as a name, an email or a number of a person. Write it without that."
+
+
+def refuse_personal(space, text: str, dataset: Optional[datasets.Dataset] = None, table: Optional[pd.DataFrame] = None) -> None:
+    """For a text that is kept and that the AI may get to see. With a table, its personal values are looked for too."""
+    held = personal(space, dataset, table.columns) if dataset is not None else set()
+    with sending.rules(sending.Rules(private=frozenset(map(str, held)))):
+        if pii_redaction.redact_pii(text)[1] or (table is not None and QuestionMask(text, {"": table})):
+            raise Refused(PERSONAL)
 
 
 def current(space, feed: feeds.Feed) -> tuple[datasets.Dataset, feeds.File]:
@@ -119,6 +131,7 @@ def make(space, feed: feeds.Feed, name: str, description: str, raw) -> Optional[
     dataset, _ = current(space, feed)
     table = source.read(space, dataset)
     wanted = checked(space, feed, raw, table, dataset)
+    refuse_personal(space, f"{name}\n{description}", dataset, table)
     made = metric_rows.make(space, feed.id, name, description, wanted.to_dict(), defs.types(wanted, table))
     if made is None:
         return None
@@ -132,10 +145,11 @@ def change(space, feed: feeds.Feed, metric: metric_rows.Metric, seen: int, name:
     """`seen`: the number of the version the person looked at. `raw` None: only the name and the description."""
     if seen != metric.version_no:
         raise feeds.Refused(metric_rows.CHANGED)
-    if raw is None:
-        return metric_rows.get(space, metric.id) if metric_rows.change(space, metric, name, description, None, None) else None
     dataset, _ = current(space, feed)
     table = source.read(space, dataset)
+    refuse_personal(space, f"{name}\n{description}", dataset, table)
+    if raw is None:
+        return metric_rows.get(space, metric.id) if metric_rows.change(space, metric, name, description, None, None) else None
     wanted = checked(space, feed, raw, table, dataset)
     new = wanted.to_dict() != metric.definition
     if not metric_rows.change(space, metric, name, description, wanted.to_dict() if new else None, defs.types(wanted, table)):

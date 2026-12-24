@@ -5,9 +5,9 @@ writer.py - lets the AI put computed facts into sentences, without ever giving i
     accepted(sentence, facts)     the finished sentence, or None
 
 A fact is a key and its slots, each with the words that code made: {"f1": {"name": "Net revenue", "change": "fell by 27.5% against the week
-before"}}. The AI gets the names of the facts and of the slots, and writes "{f1.name} {f1.change}." Everything else in a sentence must be one
+before"}}. The AI gets the keys and the names of the slots, never what they hold, and writes "{f1.name} {f1.change}." Everything else in a sentence must be one
 of WORDS, a short list without any direction, size, number, cause, comparison or "not". So a sentence cannot say anything that code did
-not compute, whatever a metric is called and whatever the model was told in its name. A sentence that breaks a rule is dropped, never
+not compute. A sentence that breaks a rule is dropped, never
 repaired. The caller sets the privacy rules, and writes down that a call is made (jobs/brief_job.py).
 """
 from __future__ import annotations
@@ -46,13 +46,13 @@ def accepted(sentence: str, facts: dict[str, dict[str, str]]) -> str | None:
 
 
 def _prompt(facts: dict[str, dict[str, str]], what: str) -> str:
-    lines = [f"{key}: slots {', '.join('{' + key + '.' + slot + '}' for slot in slots)}" + (f". Its name is: {slots['name']}" if "name" in slots else "") for key, slots in facts.items()]
+    lines = [f"{key}: slots {', '.join('{' + key + '.' + slot + '}' for slot in slots)}" for key, slots in facts.items()]
     used = {slot for slots in facts.values() for slot in slots}
     return f"""You write a short summary of {what}. The figures are computed already. You do not see them, and you never write one: you write SLOTS, and the
 app puts the figures in.
 
 The facts, the most important first:
-{wrap_untrusted(chr(10).join(lines), source_label="names of facts")}
+{wrap_untrusted(chr(10).join(lines), source_label="facts")}
 
 What each slot says:
 {chr(10).join(f"- {slot}: {_MEANS[slot]}" for slot in _MEANS if slot in used)}

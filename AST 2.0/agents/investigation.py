@@ -168,7 +168,7 @@ def understand(space, question: str, asks_ai: Callable) -> Asked:
 
 def _pick(question: str, metrics: list, tables: dict, space) -> Optional[tuple]:
     """One choice from each list, or None. A reply with anything else in it counts as none."""
-    mask = QuestionMask(question, tables)
+    mask = QuestionMask(question, tables, earlier=[m.name for m in metrics])
     listed = {f"m{i}": m for i, m in enumerate(metrics[:60], 1)}
     prompt = f"""A person asks about one saved metric. Pick what they mean. You do not answer the question.
 

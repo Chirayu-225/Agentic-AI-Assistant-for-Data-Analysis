@@ -60,7 +60,7 @@ class NotYours(RuntimeError):
     """str(e) is written for the user."""
 
     def __init__(self, used_by_others: bool = False):
-        super().__init__("Other people in the team have saved answers, results, cleaned versions, a regular table or a weekly brief of this, which would go too. Only an owner can delete it. Nothing was deleted."
+        super().__init__("Other people in the team have saved answers, results, cleaned versions, notes, a regular table or a weekly brief of this, which would go too. Only an owner can delete it. Nothing was deleted."
                          if used_by_others else "Only the person who added this, or an owner of the workspace, can delete it. Nothing was deleted.")
 
 

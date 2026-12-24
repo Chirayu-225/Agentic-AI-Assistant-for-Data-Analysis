@@ -21,11 +21,11 @@ from typing import Optional
 
 import pandas as pd
 
-from metrics import catalogue, definition as defs, values
+from metrics import catalogue, definition as defs, source, values
 from security import pii_redaction, sending
 from security.prompt_injection_guard import wrap_untrusted
 from security.question_mask import QuestionMask
-from storage import memory_rows, metric_rows
+from storage import feeds, memory_rows, metric_rows
 from storage.memory_rows import NOTE, RULE, WORD, Entry
 
 MOST_NOTES = 1500                       # characters of notes with one question
@@ -35,9 +35,6 @@ over per show some than that the their them then there these they this those tot
 
 class Refused(ValueError):
     """str(e) is written for the user."""
-
-
-PERSONAL = "This holds personal data, such as a name, an email or a number of a person. Write it without that."
 
 
 def condition(entry: Entry) -> tuple:
@@ -60,7 +57,7 @@ class Checked:
 
 def _refuse_personal(text: str, table: Optional[pd.DataFrame] = None) -> None:
     if pii_redaction.redact_pii(text)[1] or (table is not None and QuestionMask(text, {"": table})):
-        raise Refused(PERSONAL)
+        raise Refused(catalogue.PERSONAL)
 
 
 def checked(space, kind: str, text: str = "", feed=None, metric=None, rule: Optional[dict] = None) -> Checked:
@@ -87,6 +84,13 @@ def checked(space, kind: str, text: str = "", feed=None, metric=None, rule: Opti
             raise Refused(f"{'A word' if kind == WORD else 'A note'} can have up to {80 if kind == WORD else memory_rows.LONGEST} characters.")
         _refuse_personal(content, table)
         if kind == NOTE:
+            if table is None:                   # it is used for every table, so it is compared with all that are known
+                for other in feeds.list_all(space):
+                    try:
+                        known = catalogue.opened(space, other)
+                    except (catalogue.Refused, source.NotReadable):
+                        continue                # no file, or one that cannot be read
+                    catalogue.refuse_personal(space, content, *known)
             return Checked(content, content)
         if metric is None:
             raise Refused("Choose the metric that this word means.")

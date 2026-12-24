@@ -115,6 +115,8 @@ def put(space, feed_id, dataset_id, state: str, complete_to: date, reasons: list
                            (feed_id, str(space))).fetchone()
         if (tuple(now) if now else None) != seen:
             return False
+        if now and now[0] != dataset_id:        # a column that is private stays it in newer data
+            conn.execute("SELECT ast_carry_private_columns(%s, %s)", (now[0], dataset_id))
         if state == CURRENT:                    # what waited for an answer is older than this one
             conn.execute("UPDATE feed_files SET state = 'replaced' WHERE feed_id = %s AND workspace_id = %s AND dataset_id <> %s", (feed_id, str(space), dataset_id))
         conn.execute("INSERT INTO feed_files (feed_id, dataset_id, workspace_id, state, complete_to, reasons) VALUES (%s, %s, %s, %s, %s, %s) "
