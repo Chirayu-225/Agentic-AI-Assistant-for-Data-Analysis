@@ -1,7 +1,7 @@
 """
 notices.py - what is still open in the cleaning of the data behind a metric (data_cleaning/notice.py).
 
-    of_feed(space, feed, definition)             for the page: a list with nothing in it or one notice, with the name of the table
+    of_feed(space, feed, definition)             for the page: a list of notices with the name of the table, also that newer data waits
     of_dataset(space, dataset id, name, definition)   the same for a file that may not be the current one any more
     why_no_dates(space, dataset, date column)    a waiting question about the dates stops every value over time: the sentence, or ""
 
@@ -29,7 +29,13 @@ def of_dataset(space, dataset_id, name: str, definition: Optional[dict] = None) 
 
 
 def of_feed(space, feed: Optional[feeds.Feed], definition: Optional[dict] = None) -> list[dict]:
-    return of_dataset(space, feed.current.dataset_id, feed.name, definition) if feed is not None and feed.current is not None else []
+    if feed is None or feed.current is None:
+        return []
+    out = of_dataset(space, feed.current.dataset_id, feed.name, definition)
+    if feed.held:                                       # said in grey: the figure is right for the file it is made from
+        last = max(f.complete_to for f in feed.held)
+        out.append({"name": feed.name, **notice.plain(f"Newer data up to {last.day} {last:%B} waits for the person who added it. This uses the file before.")})
+    return out
 
 
 def why_no_dates(space, dataset: datasets.Dataset, column: str) -> str:

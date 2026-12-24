@@ -20,7 +20,7 @@ from typing import NamedTuple, Optional
 
 import numpy as np
 
-from data_cleaning import clean_apply, clean_engine, clean_ops, clean_plan, clean_versions, text_table
+from data_cleaning import clean_apply, clean_engine, clean_ops, clean_plan, clean_recipe, clean_versions, text_table
 from data_cleaning.clean_apply import Column
 from storage import cleaning_decisions, cleaning_lists, local_store, versions
 
@@ -47,6 +47,7 @@ class _State(NamedTuple):
     look: clean_plan.Look
     answers: dict
     now: clean_engine.Cleaned
+    known: clean_plan.Known
 
     @property
     def table(self):
@@ -64,9 +65,10 @@ def _state(space, dataset) -> _State:
         table = clean_engine.read(data, dataset.name, answers)
     except text_table.Unreadable as e:
         raise Refused(str(e)) from None
-    look = clean_plan.Look(table)
+    look = clean_plan.Look(table, answers)
+    known = clean_recipe.context(space, dataset) or clean_plan.Known()
     sha = hashlib.sha256(data).hexdigest()
-    return _State(data, sha, look, answers, clean_engine.with_plan(data, sha, table, clean_plan.plan(table, answers, look)))
+    return _State(data, sha, look, answers, clean_engine.with_plan(data, sha, table, clean_plan.plan(table, answers, look, known=known)), known)
 
 
 def too_large(data: bytes, filename: str) -> bool:
@@ -98,7 +100,7 @@ def _text(column: Column, i: int) -> str:
 def _preview(s: _State, q: clean_plan.Question, key: str) -> dict:
     """What this choice does to the column, against the table as it is now."""
     name = q.column
-    ops = clean_plan.plan(s.table, {**s.answers, q.id: key}, s.look, name).ops
+    ops = clean_plan.plan(s.table, {**s.answers, q.id: key}, s.look, name, s.known).ops
     after, before = _column(s, name, ops), _column(s, name, s.now.ops)
     new, old, raw = after.columns[name], before.columns[name], s.table.cells[s.look.names.index(name)]
     (nc, nt), (oc, ot) = clean_apply._texts(new), clean_apply._texts(old)
@@ -138,14 +140,14 @@ def _of_rows(s: _State, q: clean_plan.Question, key: str) -> dict:
     return {"rows": q.count, "sums": sums[:5], "examples": examples}
 
 
-_FILE = ("sheet", "structure")
+_FILE = ("sheet", "structure", "renamed")
 
 
 def _card(s: _State, q: clean_plan.Question) -> dict:
     chosen = s.answers.get(q.id, "")
     choices = []
     for c in q.choices:
-        does = {} if q.rule in _FILE and not q.rows else _of_rows(s, q, c.key) if not q.column else _preview(s, q, c.key)
+        does = {} if q.rule in _FILE and not q.rows else _of_rows(s, q, c.key) if not q.column or q.rule == "renamed" else _preview(s, q, c.key)
         choices.append({"key": c.key, "words": c.words, "chosen": c.key == chosen, **does})
     said = [s.sha, clean_engine.ENGINE, q.rule, q.column, q.words, q.count, list(map(int, q.rows)), [{k: v for k, v in c.items() if k != "chosen"} for c in choices]]
     return {"question": q.id, "rule": q.rule, "column": q.column, "words": q.words, "count": q.count, "choices": [{k: v for k, v in c.items() if k != "after"} for c in choices],
@@ -164,11 +166,11 @@ def _cards(s: _State) -> tuple:
     """-> (cards that wait, cards that were answered, automatic steps)"""
     found = s.now.plan
     waits, done = [_card(s, q) for q in found.questions], [_card(s, q) for q in found.answered]
-    all_ops = clean_plan.plan(s.table, {k: v for k, v in s.answers.items() if not k.startswith("step:")}, s.look).ops
+    all_ops = clean_plan.plan(s.table, {k: v for k, v in s.answers.items() if not k.startswith("step:")}, s.look, known=s.known).ops
     running = {o.id for o in s.now.ops}
     by_answer = set()
     for q in found.answered:                    # an operation that is there only because of an answer is taken back with the answer
-        without = {o.id for o in clean_plan.plan(s.table, {**s.answers, q.id: clean_plan.KEEP}, s.look, q.column or None).ops}
+        without = {o.id for o in clean_plan.plan(s.table, {**s.answers, q.id: clean_plan.KEEP}, s.look, (q.column or None) if q.rule != "renamed" else None, s.known).ops}
         mine = {o.id for o in s.now.ops if (o.columns[:1] == (q.column,) if q.column else not o.columns)}
         by_answer |= mine - without
     steps = [_step(s, o, o.id in running, s.now.result.effects.get(o.id) if s.now.result else None) for o in all_ops if o.id not in by_answer]
@@ -269,7 +271,7 @@ def apply(space, dataset, answers: list, agree: bool = False) -> dict:
         if a["choice"] not in ({c["key"] for c in card["choices"]} if "choices" in card else {clean_plan.OFF, clean_plan.ON}):
             raise Refused("That choice is not offered.")
     given = {**s.answers, **{a["question"]: a["choice"] for a in answers}}
-    cleaned = clean_engine.clean(s.data, dataset.name, given)
+    cleaned = clean_engine.clean(s.data, dataset.name, given, s.known)
     kept = lambda conn: cleaning_decisions.decide(conn, space, dataset.id, [(a["question"], a["choice"], a["seen"]) for a in answers], right)
     before = dataset.version.id if dataset.version is not None and not dataset.version.is_original else None
     try:

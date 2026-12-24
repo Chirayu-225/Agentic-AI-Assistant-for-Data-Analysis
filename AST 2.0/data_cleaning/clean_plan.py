@@ -55,6 +55,11 @@ class Question(NamedTuple):
 
     @property
     def id(self) -> str:
+        """Two questions compare with a file from before, which may be gone one day. Their id and the key of the choice say all that is needed."""
+        if self.rule == "renamed":
+            return f"rename:{self.column}"
+        if self.rule == "spelling" and self.detail[:1] == ("like",):
+            return f"like:{self.column}:{self.detail[1]}"
         return hashlib.sha256(repr((self.rule, self.column, self.detail)).encode()).hexdigest()[:16]
 
 
@@ -62,11 +67,18 @@ HEADER_ASKS = ("header", "two_level_header_suspected", "headerless")
 SHEET, HEADER = Question("sheet", "", "", (), 1).id, Question("structure", "", "", (), 1, detail=("header",)).id
 
 
+class Known(NamedTuple):
+    """What is known from the files before, of a regular table (data_cleaning/clean_recipe.py)."""
+    answers: list = []          # of {"rule", "column", "detail", "choice"}
+    columns: list = []          # of dicts: how each column looks when nothing is wrong
+
+
 class Plan(NamedTuple):
     ops: list
     questions: list             # that wait
     findings: list              # that are only said, and rules that failed
     answered: list              # questions with an answer
+    carried: list = []          # [(question, choice)] of these: the answer was given for a file before
 
     def as_findings(self) -> list:
         """For the notice beside every figure."""
@@ -76,8 +88,9 @@ class Plan(NamedTuple):
 class Look:
     """What is known of the whole file before any question is asked. It does not depend on answers, so many plans can use it."""
 
-    def __init__(self, table):
-        self.table, self.names = table, names_of(table)
+    def __init__(self, table, answers: dict | None = None):
+        self.table, self.found = table, names_of(table)
+        self.names = _renamed(self.found, answers or {})
         self.counts = [clean_apply.counted(c) for c in table.cells]
         years = {int(y) for counts in self.counts for t in list(counts)[:5000] if _as_date(t) for y in _FOUR.findall(t)}
         self.years = tuple(sorted(years))
@@ -89,7 +102,9 @@ class Look:
 class _Sheet:
     """One plan in the making."""
 
-    def __init__(self, look: Look, answers: dict):
+    def __init__(self, look: Look, answers: dict, known: Known):
+        self.found, self.known, self.carried = look.found, known, []
+        self.usual = {c["name"]: c for c in known.columns}
         self.table, self.names, self.counts, self.cells, self.years, self.comma, self.answers = look.table, look.names, look.counts, look.cells, look.years, look.comma, answers
         self.ops, self.questions, self.findings, self.answered = [], [], [], []
 
@@ -97,11 +112,24 @@ class _Sheet:
         """The key of the answer, or "" while it waits."""
         q = q._replace(choices=(*q.choices, Choice(KEEP, "Keep as it is")) if all(c.key != KEEP for c in q.choices) else q.choices)
         given = self.answers.get(q.id, "")
+        if not given and (given := self._before(q)):
+            self.carried.append((q, given))
         if given and given in {c.key for c in q.choices}:
             self.answered.append(q)
             return given
         self.questions.append(q)
         return ""
+
+    def _before(self, q: Question) -> str:
+        """The answer to the same question about a file before. Values have to be among those it was given for; anything else has to be equal."""
+        for a in self.known.answers:
+            if (a["rule"], a["column"]) == (q.rule, q.column) and _same(q, a["detail"]) and a["choice"] in {c.key for c in q.choices} and self._as_many(q, a):
+                return a["choice"]
+        return ""
+
+    def _as_many(self, q: Question, a: dict) -> bool:
+        """Taking rows out was agreed for a share of the rows. For many more of them a person is asked again."""
+        return q.rule != "exact_copies" or q.count <= max(UNREAD_SHARE, 3 * a.get("share", 0)) * len(self.table)
 
     def rows(self, name: str, texts) -> tuple:
         """The raw rows whose cell in this column holds one of these texts."""
@@ -111,6 +139,30 @@ class _Sheet:
 
     def say(self, rule: str, column: str, count: int, words: str) -> None:
         self.findings.append(Finding(rule, FOUND, column, count, words))
+
+
+def general(q: Question) -> list | None:
+    """What makes it the same question in another file. None: it is about rows of this file only."""
+    if q.rule == "structure" and q.detail[:1] != ("header",) or q.rule == "renamed" or q.detail[:1] == ("like",):
+        return None
+    if q.rule == "total_label":
+        return [q.detail[0]]
+    return [list(d) if isinstance(d, tuple) else d for d in q.detail]
+
+
+def _same(q: Question, detail: list) -> bool:
+    if (mine := general(q)) is None:
+        return False
+    if q.rule == "spelling":
+        flat = lambda pairs: {t for p in pairs for t in p}
+        return flat(mine) <= flat(detail)
+    return set(mine) <= set(detail) if q.rule in ("placeholder_number", "placeholder_text") else mine == detail
+
+
+def _renamed(names: list, answers: dict) -> list:
+    """With the answers “yes, that is the old column”. A name that would be there twice is not given."""
+    out = [a if (a := answers.get(f"rename:{n}", KEEP)) != KEEP else n for n in names]
+    return out if len({n.casefold() for n in out}) == len(out) else names
 
 
 def names_of(table) -> list:
@@ -130,27 +182,28 @@ def step_of(op: Op) -> str:
     return f"step:{op.name}:{hashlib.sha256(repr(op.columns).encode()).hexdigest()[:16]}"
 
 
-def plan(table, answers: dict | None = None, look: Look | None = None, column: str | None = None) -> Plan:
-    """`look`: the one of this table, when it is there already. `column`: only what is about this column."""
-    s = _Sheet(look or Look(table), answers or {})
+def plan(table, answers: dict | None = None, look: Look | None = None, column: str | None = None, known: Known = Known()) -> Plan:
+    """`look`: the one of this table, when it is there already. `column`: only what is about this column. `known`: from the files before."""
+    s = _Sheet(look or Look(table, answers), answers or {}, known)
     s.ops += [table.layout, Op("name_columns", (), {"names": s.names})]
     done = []
 
     def rule(name, f, *args):
-        before = (len(s.ops), len(s.questions), len(s.answered))
+        before = (len(s.ops), len(s.questions), len(s.answered), len(s.carried))
         out = findings.run(name, lambda: f(s, *args) or ())
         if any(x.result == findings.FAILED for x in out):       # what it left behind half done is taken back
-            del s.ops[before[0]:], s.questions[before[1]:], s.answered[before[2]:]
+            del s.ops[before[0]:], s.questions[before[1]:], s.answered[before[2]:], s.carried[before[3]:]
             done.extend(x._replace(column=s.names[args[0]] if args else "") for x in out if x.result == findings.FAILED)
         return out
     if column is None:
         rule("structure", _structure)
+        rule("renamed", _renames)
     for j in range(len(s.names)) if column is None else [s.names.index(column)]:
         rule("spaces", _spaces, j)
         rule("types", _types, j)
     if column is None:
         rule("exact_copies", _copies)
-    return Plan([o for o in s.ops if s.answers.get(step_of(o)) != OFF or o.name in ("use_layout", "name_columns")], s.questions, [*s.findings, *{(f.rule, f.column): f for f in done}.values()], s.answered)
+    return Plan([o for o in s.ops if s.answers.get(step_of(o)) != OFF or o.name in ("use_layout", "name_columns")], s.questions, [*s.findings, *{(f.rule, f.column): f for f in done}.values()], s.answered, s.carried)
 
 
 # ── the file ─────────────────────────────────────────────────────────────────
@@ -186,8 +239,45 @@ def _structure(s: _Sheet) -> None:
     wrong = sum(1 for _, reason, adds in t.aside if reason == "total_row" and adds is False)
     if wrong:
         s.say("total_sum", "", wrong, f"{wrong} total row{'s' if wrong > 1 else ''} set aside {'are' if wrong > 1 else 'is'} not the sum of the rows above.")
-    if t.renamed or s.names != clean_names(t.names):
+    if t.renamed or s.found != clean_names(t.names):
         s.say("names", "", 1, "Several columns had the same name, so a number was added.")
+
+
+def _shape(s: _Sheet, j: int) -> tuple:
+    """(number, date or text, the usual size or the values) of a column as it is in the file."""
+    counts = s.counts[j]
+    rest = {t: n for t, n in counts.items() if t.lower() not in MISSING and t not in DASHES}
+    total = sum(rest.values())
+    sizes = sorted(abs(float(v)) for t in rest if s.cells[j][t] is not None and (v := s.cells[j][t].point if s.cells[j][t].point is not None else s.cells[j][t].comma) is not None for _ in range(rest[t]))
+    if sizes and len(sizes) > MOST * total:
+        return "number", sizes[len(sizes) // 2]
+    if total and sum(n for t, n in rest.items() if _as_date(t)) > MOST * total:
+        return "date", None
+    return "text", {t.casefold() for t in rest}
+
+
+def _renames(s: _Sheet) -> None:
+    """A column is gone, and a new one looks like it. Never taken for the same without an answer."""
+    for name in s.found:                                # answered before: also when the files before are gone
+        old = s.answers.get(f"rename:{name}", KEEP)
+        if old != KEEP and old in s.names:
+            s.ask(Question("renamed", name, f"`{name}` is the old `{old}`.", (Choice(old, f"Yes, it is `{old}`"),), len(s.table)))
+    gone = [c for c in s.known.columns if c["name"] not in s.names]
+    new = [n for n in s.names if n in s.found and n not in s.usual and f"rename:{n}" not in s.answers and len(n) <= 190]
+    if not gone or not new or not s.usual:
+        return
+    shapes = {n: _shape(s, s.names.index(n)) for n in new}
+    for n in new:
+        kind, what = shapes[n]
+        fits = []
+        for c in gone:
+            if kind != c["kind"] or len(c["name"]) > 300:
+                continue
+            values = {v.casefold() for v in c.get("values") or ()}
+            if kind == "date" or kind == "number" and c.get("median") and what and 1 / 3 <= what / c["median"] <= 3 or kind == "text" and values and len(values & what) >= 0.5 * len(what):
+                fits.append(c["name"])
+        if fits:
+            s.ask(Question("renamed", n, f"{' and '.join(f'`{f}`' for f in fits)} {'is' if len(fits) == 1 else 'are'} not in this file, and `{n}` is new and looks alike.", tuple(Choice(f, f"It is the old `{f}`") for f in fits), len(s.table)))
 
 
 def _copies(s: _Sheet) -> None:
@@ -269,7 +359,7 @@ def _numbers(s: _Sheet, j: int, name: str, rest: Counter, numbers: set, tokens: 
         s.ops.append(Op("keep_text", (name,)))
         s.say("codes", name, total, f"`{name}` holds codes and not quantities ({why}), so it stays text.")
         return True
-    read = number_text.read_column(Counter({t: rest[t] for t in numbers}), s.comma[j] and native != "number", s.cells[j])
+    read = number_text.read_column(Counter({t: rest[t] for t in numbers}), (s.comma[j] or s.usual.get(name, {}).get("decimal") == ",") and native != "number", s.cells[j])
     decimal, unread = "." if native == "number" else read.decimal, set()
     if read.question == "mixed" and native != "number":
         only = {d: {t for t in numbers if read.cells[t].value(d) is None} for d in ".,"}
@@ -416,6 +506,35 @@ def _window(two: set, years: tuple) -> int:
     return SMALL_WINDOW if max(two) < SMALL_WINDOW - 1900 else 0
 
 
+def _like_known(s: _Sheet, name: str, rest: Counter, forms: dict) -> dict:
+    """A value that is new in this regular table and nearly the same as a known one: Bengalooru and Bengaluru."""
+    known = {v.casefold(): v for v in (s.usual.get(name) or {}).get("values") or ()}
+    told = f"like:{name}:"
+    asked = {q[len(told):]: v for q, v in s.answers.items() if q.startswith(told) and v != KEEP}
+    out = {}
+    for t in sorted(rest):
+        if t in forms or t in known.values():
+            continue
+        near = asked.get(t) or known.get(t.casefold()) or next((v for k, v in sorted(known.items()) if _near(t.casefold(), k)), None)
+        if near and len(told) + len(t) <= 200 and len(near) <= 300:
+            q = Question("spelling", name, f"A value of `{name}` is new and nearly the same as one of the files before.", (Choice(near, "It is the same: write it as before"),), rest[t], s.rows(name, {t}), ("like", t))
+            if s.ask(q) not in ("", KEEP):
+                out[t] = near
+    return out
+
+
+def _near(a: str, b: str) -> bool:
+    """One letter apart, or two in a long word. Never when a digit is in it: A-1001 and A-1002 are two things."""
+    if a == b or min(len(a), len(b)) < 5 or abs(len(a) - len(b)) > 2 or any(c.isdigit() for c in a + b):
+        return False
+    row = list(range(len(b) + 1))
+    for i, x in enumerate(a, 1):
+        last, row[0] = row[0], i
+        for j, y in enumerate(b, 1):
+            last, row[j] = row[j], min(row[j] + 1, row[j - 1] + 1, last + (x != y))
+    return row[-1] <= (2 if min(len(a), len(b)) >= 8 else 1)
+
+
 def _yes_no(s: _Sheet, name: str, rest: Counter) -> bool:
     seen = {t.lower() for t in rest}
     if seen == {"true", "false"} or seen in ({"true"}, {"false"}):
@@ -467,6 +586,11 @@ def _text(s: _Sheet, name: str, rest: Counter, tokens: list) -> None:
             q = Question("spelling", name, f"{words:,} value{'s' if words > 1 else ''} of `{name}` differ{'' if words > 1 else 's'} from another one only in capital letters, spaces or a full stop.",
                          (Choice("join", "Write them the same way"),), n, s.rows(name, set(joined)), tuple(sorted(joined.items())))
             if s.ask(q) == "join":
+                earlier = [b for a in s.known.answers if (a["rule"], a["column"], a["choice"]) == ("spelling", name, "join") and _same(q, a["detail"]) for _, b in a["detail"] if b in joined or b in joined.values()]
+                if earlier:                             # written as in the files before, also when the other way is more frequent here
+                    every = {*joined, *joined.values()}
+                    joined = {t: earlier[0] for t in every if t != earlier[0]}
                 forms = {**{t: joined.get(best, best) for t, best in forms.items()}, **joined}
+        forms |= _like_known(s, name, rest, forms)
     if forms:
         s.ops.append(Op("map_values", (name,), {"mapping": forms}))

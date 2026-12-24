@@ -23,7 +23,8 @@ from llm.resilience import UserFacingError
 from metrics import catalogue, definition, notices, periods, remembered, source, values
 from monitoring import arrivals, rules, sheet, why, words
 from auth import workspaces
-from storage import brief_rows, checks, dashboards, datasets, feeds, job_queue, kpi_rows, memory_rows, metric_rows, policy, saved, schedules
+from data_cleaning import notice
+from storage import brief_rows, checks, dashboards, datasets, feeds, job_queue, kpi_rows, memory_rows, metric_rows, policy, recipes, saved, schedules
 
 NO_SUCH_FEED = {"success": False, "error": "This regular table is not available. Reload the page to see your list."}
 NO_SUCH_METRIC = {"success": False, "error": "This metric is not available. Reload the page to see your list."}
@@ -266,7 +267,11 @@ def _open_points(space, a: kpi_rows.Alert, watched: dict) -> list[dict]:
     if metric is None:
         return []
     found = notices.of_dataset(space, a.dataset_id, a.facts.get("feed", ""), metric.definition)
-    return [{**n, "text": "This may be the data. " + n["text"]} if n["strong"] else n for n in found]
+    out = [{**n, "text": "This may be the data. " + n["text"]} if n["strong"] else n for n in found]
+    feed = feeds.get(space, metric.feed_id)
+    if feed is not None and feed.current is not None and str(feed.current.dataset_id) == str(a.dataset_id) and recipes.changed(space, feed.id):
+        out.append({"name": feed.name, **notice.plain("The cleaning of this regular table was changed after the file before, so a part of this may come from that.", strong=True)})
+    return out
 
 
 def _tile(space, t: dashboards.Tile, tables: dict, all_metrics: dict) -> dict:
@@ -385,7 +390,7 @@ def add(app, tools: SimpleNamespace) -> None:
             if done is None:
                 return NO_SUCH_FEED
             audit_log.record("feed_data", kind=done.state)
-            return {"success": True, "state": done.state, "reasons": reasons(done.reasons), "feed": _feed(feeds.get(space, feed_id))}
+            return {"success": True, "state": done.state, "reasons": reasons(done.reasons), "said": done.said, "feed": _feed(feeds.get(space, feed_id))}
         return answer(work)
 
     @app.post("/feeds/{feed_id}/leave-out")

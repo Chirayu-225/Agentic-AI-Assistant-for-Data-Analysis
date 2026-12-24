@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Button, Problem, Waiting } from "@/components/BiParts";
 import CleaningCards from "@/components/CleaningCards";
+import { HeldNotice } from "@/components/NewerData";
 import { ask } from "@/lib/ask";
 import type { CleaningAnswer, CleaningDone, CleaningPage } from "@/lib/cleaning";
 import { plainError } from "@/lib/plainError";
@@ -12,6 +13,7 @@ export default function CleaningReview({ datasetId, onApplied }: { datasetId: st
   const [page, setPage] = useState<CleaningPage | null>(null);
   const [problem, setProblem] = useState("");
   const [busy, setBusy] = useState(false);
+  const [arrived, setArrived] = useState<CleaningDone["feeds"]>([]);
   const [opened, setOpened] = useState(0); // new cards start without old ticks
   const address = `/api/datasets/${encodeURIComponent(datasetId)}/cleaning`;
 
@@ -40,6 +42,7 @@ export default function CleaningReview({ datasetId, onApplied }: { datasetId: st
         setPage(done.page);
         setOpened((n) => n + 1);
       }
+      setArrived(done.feeds ?? []);
       if (done.success) onApplied();
       else setProblem(done.error ?? "Nothing was applied.");
     } catch (err) {
@@ -53,6 +56,9 @@ export default function CleaningReview({ datasetId, onApplied }: { datasetId: st
     <section aria-label="Cleaning" className="border border-border rounded-lg bg-panel p-5 flex flex-col gap-4">
       <p className="font-mono text-sm text-accent tracking-widest">// CLEANING</p>
       <Problem>{problem}</Problem>
+      {(arrived ?? []).map((f) =>
+        f.state === "held" ? <HeldNotice key={f.name} name={f.name} reasons={f.reasons} /> : <p key={f.name} role="status" className="text-base text-text">{f.name} uses this file now.</p>,
+      )}
       {!page && !problem && <Waiting>Looking at the file...</Waiting>}
       {!page && problem && (
         <div>

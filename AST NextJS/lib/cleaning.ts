@@ -1,3 +1,4 @@
+import type { HeldReason } from "@/lib/bi";
 /** What a person sees and decides about the cleaning of a dataset. Made by the service (data_cleaning/clean_review.py). */
 export const MOST_ANSWERS = 300;
 
@@ -72,6 +73,7 @@ export interface CleaningAnswer {
 export interface CleaningDone {
   success: boolean;
   applied?: number;
+  feeds?: { name: string; state: "current" | "held"; reasons: HeldReason[] }[]; // regular tables where this file was held
   changed?: boolean; // the cards were not the ones on the screen
   error?: string;
   page?: CleaningPage;

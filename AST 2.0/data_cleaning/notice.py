@@ -101,6 +101,11 @@ class Notice:
                 "strong": bool(touching or self.failed or self.not_cleaned or self.unknown or self.stopped), "text": " ".join(lines)}
 
 
+def plain(text: str, strong: bool = False) -> dict:
+    """A sentence that belongs to the notices and is about no open point."""
+    return {"version": 0, "recipe": None, "open": 0, "touching": 0, "columns": [], "points": [], "failed": [], "notCleaned": "", "stopped": False, "who": "", "strong": strong, "text": text}
+
+
 def _list(names: list) -> str:
     shown = [f"`{n}`" for n in names[:3]]
     return ", ".join(shown) + (f" and {len(names) - 3} more" if len(names) > 3 else "")
@@ -143,11 +148,12 @@ def _still_open(found: Iterable[findings.Finding], table: pd.DataFrame, removed:
 
 def _look_new(space, dataset: datasets.Dataset, version: versions.Version, content: bytes) -> dict:
     """A version of the new cleaning: its open questions follow from the file and the answers it was made with."""
-    from data_cleaning import clean_engine
+    from data_cleaning import clean_engine, clean_plan, clean_recipe
     record = cleaning_lists.get(space, dataset.id, version.id)
-    done = clean_engine.clean(content, dataset.name, record.answers if record else {})
+    done = clean_engine.clean(content, dataset.name, record.answers if record else {}, clean_recipe.context(space, dataset) or clean_plan.Known())
     out = _packed(done.plan.findings)
     out["open"] = [[q.rule, q.column, q.count, q.id] for q in done.plan.questions]
+    out["recipe"] = cleaning_decisions.recipe_of(space, dataset.id)
     if not done.verdict.ok:
         raise RuntimeError("the check did not agree")
     return out
@@ -211,7 +217,7 @@ def of_version(space, dataset: datasets.Dataset, version: Optional[versions.Vers
     for rule, column, count, *_ in opened:
         counted[rule, column] = counted.get((rule, column), 0) + count
     return Notice(number, tuple(Open(*key, count) for key, count in counted.items()), tuple(state.get("failed", ())), state.get("notCleaned", ""), tuple(state.get("limited", ())),
-                  stopped=stopped, who="the person who added this data" if version is not None and version.kind == "cleaning" else "")
+                  stopped=stopped, recipe=state.get("recipe"), who="the person who added this data" if version is not None and version.kind == "cleaning" else "")
 
 
 def of(space, dataset: datasets.Dataset) -> Notice:

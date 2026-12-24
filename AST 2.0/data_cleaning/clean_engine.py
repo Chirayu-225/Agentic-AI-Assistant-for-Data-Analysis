@@ -31,6 +31,11 @@ class Cleaned(NamedTuple):
     verdict: clean_check.Verdict
 
     @property
+    def plan_names(self) -> list:
+        """The columns of the file, under the names they have in the result. Not those that the cleaning put beside them."""
+        return next((o.params["names"] for o in self.ops if o.name == "name_columns"), None) or list(self.table.names)
+
+    @property
     def digest(self) -> str:
         return clean_ops.digest(self.ops)
 
@@ -56,10 +61,10 @@ def read(data: bytes, filename: str, answers: dict | None = None) -> text_table.
     return table
 
 
-def clean(data: bytes, filename: str, answers: dict | None = None) -> Cleaned:
+def clean(data: bytes, filename: str, answers: dict | None = None, known: clean_plan.Known = clean_plan.Known()) -> Cleaned:
     sha = hashlib.sha256(data).hexdigest()
     table = read(data, filename, answers)
-    return with_plan(data, sha, table, clean_plan.plan(table, answers))
+    return with_plan(data, sha, table, clean_plan.plan(table, answers, known=known))
 
 
 def with_plan(data: bytes, sha: str, table, found: clean_plan.Plan) -> Cleaned:

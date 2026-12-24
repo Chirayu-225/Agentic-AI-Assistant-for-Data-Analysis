@@ -202,6 +202,15 @@ Use a file with a column of dates such as 03/04/2026, one text among the amounts
 | Open the versions and use version 1 | The table from before is back. The later version is still listed |
 | In a team, open the file as another editor | The same cards, locked, with the name of who decides |
 
+## Newer data with a recipe
+
+| Do | Expect |
+|---|---|
+| Make a regular table from the file you decided about above | It is used |
+| Add a file of the next month, written in the same way | "Sales uses this file now", and "1 question was answered as for the file before" |
+| Add one where the dates begin with the month | It is held, and the reason is in words. The metric says that newer data waits |
+| Add one where `amount` is called `net amt`, with a metric on `amount` | It is held. **Look at the cleaning** asks whether it is the old column. After the answer it is used |
+
 ## Delete
 
 | Do | Expect |

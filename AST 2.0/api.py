@@ -71,6 +71,7 @@ from analysis.auto_analyze_service import run_auto_analyze, answer_followup, red
 from analysis.multi_table_service import run_multi_table_query
 from analysis.join_export import export_result
 import bi_routes
+from monitoring import arrivals
 from metrics import catalogue, in_questions, remembered, values
 from storage import added_by
 from storage import versions
@@ -2208,7 +2209,8 @@ def cleaning_apply(dataset_id: str, req: CleaningAnswers, space: Changes):
         except (clean_review.Refused, clean_versions.NotSaved, versions.Gone) as e:
             return {"success": False, "error": str(e)}
         audit_log.record("cleaning_decided", decisions=done["applied"], waiting=done["waiting"])
-        return {"success": True, "applied": done["applied"], "page": _cleaning_page(space, datasets.get(space, dataset_id))}
+        again = [{"name": name, "state": o.state, "reasons": bi_routes.reasons(o.reasons)} for name, o in arrivals.decided(space, datasets.get(space, dataset_id)) if o is not None]
+        return {"success": True, "applied": done["applied"], "feeds": again, "page": _cleaning_page(space, datasets.get(space, dataset_id))}
     return _dataset_route(work)
 
 
@@ -2232,6 +2234,7 @@ def cleaning_back(dataset_id: str, req: CleaningBack, space: Changes):
             return {"success": False, "error": str(e)}
         audit_log.bind(dataset_id=str(d.id), filename=d.name[:80])
         audit_log.record("cleaning_went_back", version=req.version)
+        arrivals.decided(space, datasets.get(space, dataset_id))              # the next file does not repeat what was taken back
         return {"success": True, "page": _cleaning_page(space, datasets.get(space, dataset_id))}
     return _dataset_route(work)
 

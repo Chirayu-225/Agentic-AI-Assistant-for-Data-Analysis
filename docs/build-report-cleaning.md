@@ -130,3 +130,21 @@ One section for each step of section 19 of [the design](design/cleaning-engine.m
   - "Set aside" and "Leave blank" are offered where they fit, not on every card.
 - **Not switched on:** a file gets the new cleaning only when a person presses **Use the new cleaning**. Whether new files get it at once is decided after step 7, when it is as good as the old one for every kind of defect.
 - **Risks:** the examples show values of the file to members of the workspace. They are not kept and not logged.
+
+## Step 6: a recipe for each regular table
+
+- **Checks:** 212 of 213 test modules pass on the committed code and 1 is skipped (as in step 1). Eval gate PASS, type check and build clean. Three tests were added to `test_recipes` after that run, and the module passes with them.
+- **Benchmark:** unchanged on all three measures. A recipe repeats what was decided and finds nothing new in a first file.
+- **Safeguards broken:** 21 of 21 are caught. In the first round 3 were not: a held file that is tried a second time, the words of a private column in a recipe, and words that nobody decided about. Each has a test now.
+- **Migration:** `0045_cleaning_recipes.sql`: `feed_recipes`, one row for each version. Only the person who made the regular table, or an owner, can add one, also past the app. `cleaning_decisions.recipe` says which version of a recipe gave an answer.
+- **What is new:** a newer file is cleaned with the answers of the file before, checked as always and used at once when it fits. It needs no person and no AI call. `tests/monitoring/test_recipes.py` has a pair of files for each line of the table in section 12.
+- **A file is held** when a column that is used has another name, when the order of the dates, the decimal sign or the currency changed, when many more texts cannot be read, when the usual size is 50 times another one, or when most values of a column are new.
+- **An answer of the recipe never releases a held file.** Only a person does, for that file.
+- **Said:** the metric says that newer data waits. An alert says when the cleaning was changed after the current file came.
+- **Changes from the design:**
+  - A recipe gets its first version when a file is decided with the new cleaning. Regular tables without one work as before, with the reason `cleaned`.
+  - "Keep only the first of each copy" is repeated only up to three times the share of rows it was agreed for, or 5%. For more, a person is asked again.
+  - A currency sign that appears or goes also holds the file.
+  - Sentences about waiting data say "the person who added it" and give no name, because briefs and AI programs can read them.
+  - There is no question about a changed size yet. A person says yes with "Use it as it is".
+- **Risks:** the limits 50 times, 50% and 5% are start values. The recipe keeps the known values of category columns until the regular table is deleted, also when the file they came from is deleted.

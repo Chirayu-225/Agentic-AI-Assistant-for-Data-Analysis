@@ -87,7 +87,7 @@ export default function NewerData({ fileUrl, filename }: { fileUrl: string; file
   const [offer, setOffer] = useState<FeedOffer | null>(null);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
-  const [done, setDone] = useState<{ state: string; name: string; reasons: HeldReason[] } | null>(null);
+  const [done, setDone] = useState<{ state: string; name: string; reasons: HeldReason[]; said: string[] } | null>(null);
 
   useEffect(() => {
     let stale = false;
@@ -118,15 +118,24 @@ export default function NewerData({ fileUrl, filename }: { fileUrl: string; file
     work(async () => {
       const datasetId = offer!.datasetId;
       const r = feedId
-        ? await askBi<{ state: string; reasons: HeldReason[]; feed: Feed }>(`feeds/${feedId}/files`, "POST", { datasetId, completeTo })
-        : { ...(await askBi<{ feed: Feed }>("feeds", "POST", { name, datasetId, dateColumn, completeTo })), state: "current", reasons: [] };
-      setDone({ state: r.state, name: r.feed.name, reasons: r.reasons });
+        ? await askBi<{ state: string; reasons: HeldReason[]; said: string[]; feed: Feed }>(`feeds/${feedId}/files`, "POST", { datasetId, completeTo })
+        : { ...(await askBi<{ feed: Feed }>("feeds", "POST", { name, datasetId, dateColumn, completeTo })), state: "current", reasons: [], said: [] };
+      setDone({ state: r.state, name: r.feed.name, reasons: r.reasons, said: r.said });
     });
 
   return (
     <section aria-label="Regular table" className="border border-border rounded-lg bg-panel p-5 flex flex-col gap-4">
       {done ? (
-        done.state === "held" ? <HeldNotice name={done.name} reasons={done.reasons} /> : <p role="status" className="text-base text-text">{done.name} uses this file now.</p>
+        <>
+          {done.state === "held" ? <HeldNotice name={done.name} reasons={done.reasons} /> : <p role="status" className="text-base text-text">{done.name} uses this file now.</p>}
+          {done.said.length > 0 && (
+            <ul className="list-disc pl-5 text-base text-muted">
+              {done.said.map((s) => (
+                <li key={s} className="break-words">{s}</li>
+              ))}
+            </ul>
+          )}
+        </>
       ) : (
         <>
           <div className="flex flex-wrap items-center justify-between gap-3">

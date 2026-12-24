@@ -340,3 +340,13 @@ A test makes every allowed calculation on twelve made-up tables and shows that n
 **How it was tested.** With an owner, an editor, a viewer and a stranger, through the pages and directly against the database. Two approvals at the same moment give one version and one message.
 
 **Limits.** The check proves that the choice was carried out exactly. Whether it was the right choice is up to the person.
+
+## Cleaning, step 6: recipes for regular tables
+
+**What it does.** The answers given for one file hold for the next files of the same regular table. A file that is not what was decided about is held, and the file before stays in use.
+
+**How it works.** The recipe keeps rules and what the columns usually look like, never numbers of rows. A saved answer is used only for the same question. For words it has to be about words that the answer was given for.
+
+**How it was tested.** One pair of files for each kind of change: order and names of columns, new columns, new and similar categories, dates, decimal signs, currencies, sizes, texts and copies. Also the shared sheet that is read while nobody is there.
+
+**Limits.** The recipe knows only what the file before showed. A change that looks normal in every column is not noticed.

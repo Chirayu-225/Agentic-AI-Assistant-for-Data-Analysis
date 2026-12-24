@@ -37,11 +37,18 @@ def right(conn, space, dataset_id) -> str:
         return c.execute("SELECT ast_cleaning_right(%s)", (dataset_id,)).fetchone()[0]
 
 
-def decided(space, dataset_id, conn=None) -> dict:
+def decided(space, dataset_id, conn=None, by_people: bool = False) -> dict:
+    """`by_people`: without the answers that a recipe gave."""
     with _in(conn, space) as c:
-        rows = c.execute("SELECT DISTINCT ON (question) question, choice FROM cleaning_decisions WHERE workspace_id = %s AND dataset_id = %s ORDER BY question, id DESC",
+        rows = c.execute("SELECT DISTINCT ON (question) question, choice, recipe FROM cleaning_decisions WHERE workspace_id = %s AND dataset_id = %s ORDER BY question, id DESC",
                          (str(space), dataset_id)).fetchall()
-    return {q: c for q, c in rows if c != OPEN}
+    return {q: c for q, c, recipe in rows if c != OPEN and not (by_people and recipe)}
+
+
+def recipe_of(space, dataset_id) -> int | None:
+    """The version of the recipe that cleaned this file, if one did."""
+    with database.transaction(space) as c:
+        return c.execute("SELECT max(recipe) FROM cleaning_decisions WHERE workspace_id = %s AND dataset_id = %s", (str(space), dataset_id)).fetchone()[0]
 
 
 def last(space, dataset_id) -> dict:
@@ -93,8 +100,8 @@ def restore(conn, space, dataset_id, answers: dict, by: str) -> None:
     decide(conn, space, dataset_id, [(q, c, cards[q]) for q, c in sorted(wanted.items())], by)
 
 
-def decide(conn, space, dataset_id, answers: list, by: str) -> None:
-    """answers: [(question, choice, the digest that was on the screen)]"""
+def decide(conn, space, dataset_id, answers: list, by: str, recipe: int | None = None) -> None:
+    """answers: [(question, choice, the digest that was on the screen)]. `recipe`: the version of the recipe that gave them."""
     for question, choice, seen in answers:
-        conn.execute("INSERT INTO cleaning_decisions (workspace_id, dataset_id, question, choice, seen, right_of) VALUES (%s, %s, %s, %s, %s, %s)",
-                     (str(space), dataset_id, question, choice, seen, by))
+        conn.execute("INSERT INTO cleaning_decisions (workspace_id, dataset_id, question, choice, seen, right_of, recipe) VALUES (%s, %s, %s, %s, %s, %s, %s)",
+                     (str(space), dataset_id, question, choice, seen, by, recipe))
