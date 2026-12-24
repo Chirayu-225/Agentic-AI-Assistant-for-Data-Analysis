@@ -410,3 +410,13 @@ A test makes every allowed calculation on twelve made-up tables and shows that n
 **How it was tested.** Each finding that was fixed has a test, and each fix was broken on purpose to see that the test notices.
 
 **Limits.** An AI program outside of the app now gets no new figures from a file about people after a cleaning decision. That is safe, and it means that the person has to look in the app.
+
+## Cleaning: the test on files that nobody had seen
+
+**What was done.** One part of the benchmark was locked away while the cleaning was built, and used once at the end. It has 19 files with 1.5 million cells.
+
+**What came out.** The cleaning made 333,888 changes there and none of them was wrong. No correct cell was changed. None of 216 questions got a wrong answer without a warning; with the uncleaned files, 45 of the 85 answers were wrong like that.
+
+**What was weaker.** On these files it found fewer of the mistakes. The clearest case: a word written in two ways was found every time in the files used for building, and never in the locked files. Such a cell stays as it is, and nobody is asked.
+
+**Limits.** This shows that the cleaning is careful, not that it finds everything. The files are made by a program, so real files can be different again.

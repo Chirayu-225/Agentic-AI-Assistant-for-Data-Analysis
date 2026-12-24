@@ -4,7 +4,7 @@ One section for each step of section 19 of [the design](design/cleaning-engine.m
 
 "Checks" are the full backend suite, the eval gate, the type check and the build, on a copy of exactly what was committed. "Safeguards broken" means: one safeguard was taken out in a throwaway copy, and a test had to fail.
 
-"Benchmark" is `evaluation.clean_score` on the dev split, full profile: 15 files, 795,906 cells. The frozen split is run once, at the very end.
+"Benchmark" is `evaluation.clean_score` on the dev split, full profile: 15 files, 795,906 cells. The frozen split was run once, at the very end; see the last section.
 
 ## Scores before the first step
 
@@ -307,3 +307,37 @@ A separate agent attacked what the first attack left out: recipes and regular ta
   - A file of 5 to 50 MB that arrives for a regular table with a recipe is cleaned while the page waits. The agent measured 47 seconds for 7 MB.
   - While a file waits for the question which line holds its names, the ordinary questions to the AI still send the names as they are.
 - **Not reached by either attack:** dashboards and alerts with real figures, a file deleted during a job, and a systematic search of the logs for values.
+
+## The frozen split, run once at the end
+
+Run on 25 December 2026 at commit `a3b265e`, with the adapter `engine` and nobody answering a question. The log is `AST 2.0/eval_data/clean_bench/FROZEN_RUNS.jsonl`. Nothing was changed after it, and single cases were not looked at.
+
+| Measure | Before the work, old cleaner, dev | Final engine, dev (15 files) | Final engine, frozen (19 files) |
+|---|---|---|---|
+| Files that crashed | 5 | 0 | 0 |
+| Precision of all changes | 33.4% | 100% | 100% (333,888 changes) |
+| Correct cells made wrong | 8,722 of 701,475 | 0 of 701,475 | 0 of 1,049,683 |
+| Good rows removed | see the first table | 0 | 0 of 127,510 |
+| Cells that match the truth, before → after | → 89.2% | 89.9% → 91.1% | 70.7% → 92.2% |
+| Unclear date columns that were asked about | | 5 of 5 | 7 of 7 |
+| Look-alikes: right / asked / silent / wrong | | 88 / 132 / 0 / 0 of 220 | 88 / 132 / 0 / 0 of 220 |
+| False questions at correct look-alikes | | 0 of 198 | 0 of 198 |
+| Answers that are wrong with no warning, raw data → engine | | 39.7% → 0% | 52.9% → 0% |
+
+**What holds:** no damage, and no wrong answer without a warning, also on files that nobody had looked at.
+
+**What does not hold as well as on the dev split:** some defects are found less often. They are neither changed nor asked about.
+
+| Defect | Found, dev | Found, frozen |
+|---|---|---|
+| A word written in two ways (`category_variant`) | 103 of 103 | **0 of 242** |
+| Yes and no written in several ways | 4 of 4 | 0 of 4 |
+| A percent on another scale | 32 of 32 | 43 of 99 |
+| A stand-in for "missing" (999, N/A) | 100 of 104 | 145 of 243 |
+| A unit that differs | 36 of 36 | 54 of 72 |
+| An amount that is 100 times too large | 86 of 103 | 179 of 243 |
+| A key that is in no other table | 0 of 68 | 0 of 171 |
+
+- The reason is not known. To look for it in the frozen files would mean tuning on them. The next step is new dev files of other kinds, and the frozen split stays as it is.
+- A key without a partner is not looked for by design: one file does not show it.
+- "Wrong" answers of the engine (72.5% of those it gave) all come with the sentence that a question about these columns is open. They become right when somebody answers, which this run does not do.
