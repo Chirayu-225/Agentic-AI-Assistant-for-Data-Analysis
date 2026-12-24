@@ -41,7 +41,9 @@ def _body(decimal: str, groups: str):
 
 _POINT, _COMMA = _body(".", ",' "), _body(",", ".' ")
 _CODE = re.compile(r"0\d+|\d{16,}", re.A)
+_PLAIN = re.compile(r"-?\d{1,15}(?:\.(?:\d\d?|\d{4,15}))?", re.A)          # not 1.200, which can be read in two ways
 _EXPONENT = re.compile(r"\d+[eE]\d+", re.A)
+_SCIENTIFIC = re.compile(r"\d+\.\d+[eE][+-]?\d{1,2}", re.A)          # 1.5E5. Without the point, 1E5 is more often a code
 
 
 class Cell(NamedTuple):
@@ -58,6 +60,8 @@ class Cell(NamedTuple):
 
 
 def _number(body: str, decimal: str) -> Optional[Decimal]:
+    if decimal == "." and _SCIENTIFIC.fullmatch(body):
+        return Decimal(body)
     if not (_POINT if decimal == "." else _COMMA).fullmatch(body):
         return None
     whole, _, rest = body.partition(decimal)
@@ -74,12 +78,15 @@ def _currency(mark: str) -> Optional[str]:
 
 def read_cell(text) -> Optional[Cell]:
     t = str(text).strip()
+    if _PLAIN.fullmatch(t):                         # most numbers of a large file: the same answer, in a tenth of the time
+        value, negative = Decimal(t), t[0] == "-"
+        return Cell(t[negative:], negative, "", False, 1, value, value if "." not in t else None)
     for s in _SPACES:
         t = t.replace(s, " ")
     t = t.replace("\u2212", "-").replace("\u2019", "'")
     if not t or len(t) > 60 or not any("0" <= c <= "9" for c in t):
         return None
-    signs, currencies, percent, scale = 0, [], False, 1
+    signs, plus, currencies, percent, scale = 0, 0, [], False, 1
     for _ in range(4):                              # from the outside in: a currency, a sign, a percent sign, a word
         before = t
         if (m := _FRONT.match(t)) and (c := _currency(m.group(1))):
@@ -91,7 +98,7 @@ def read_cell(text) -> Optional[Cell]:
         elif t[:1] == "(" and t[-1:] == ")":
             signs, t = signs + 1, t[1:-1].strip()
         elif t[:1] in "+-" and t[:1]:
-            signs += t[0] == "-"
+            signs, plus = signs + (t[0] == "-"), plus + (t[0] == "+")
             if t[1:2] in ("+", "-"):
                 return None
             t = t[1:].lstrip()
@@ -103,7 +110,7 @@ def read_cell(text) -> Optional[Cell]:
             scale, t = SCALES[m.group(1).lower()], t[:m.start()]
         if t == before:
             break
-    if signs > 1 or len(set(currencies)) > 1:
+    if signs + plus > 1 or len(set(currencies)) > 1:
         return None
     point, comma = _number(t, "."), _number(t, ",")
     if point is None and comma is None:
@@ -121,10 +128,11 @@ class Column(NamedTuple):
     note: str = ""
 
 
-def read_column(texts: Iterable[str], comma_elsewhere: bool = False) -> Column:
-    """`comma_elsewhere`: something else in the file speaks for a comma as decimal sign (semicolons, another column)."""
+def read_column(texts: Iterable[str], comma_elsewhere: bool = False, known: Optional[dict] = None) -> Column:
+    """`comma_elsewhere`: something else in the file speaks for a comma as decimal sign (semicolons, another column).
+    `known`: {text: read_cell(text)} for all of them, when they were read before."""
     counts = texts if isinstance(texts, Counter) else Counter(map(str, texts))
-    cells = {t: c for t in counts if (c := read_cell(t)) is not None}
+    cells = {t: c for t in counts if (c := read_cell(t) if known is None else known[t]) is not None}
     currencies = Counter()
     for t, c in cells.items():
         currencies[c.currency] += counts[t]

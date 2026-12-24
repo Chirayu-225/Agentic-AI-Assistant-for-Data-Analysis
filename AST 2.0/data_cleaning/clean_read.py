@@ -40,6 +40,7 @@ import io
 import re
 import sys
 from collections import Counter
+from typing import NamedTuple, Optional
 
 from data_cleaning import number_text, total_rows
 
@@ -103,6 +104,11 @@ def _decode(data: bytes):
         return data.decode("cp1252"), {"value": "cp1252", "bom": False, "confidence": 0.7}
     except UnicodeDecodeError:
         return data.decode("latin-1"), {"value": "latin-1", "bom": False, "confidence": 0.4}
+
+
+def _as(data: bytes, encoding: str):
+    bom = encoding == "utf-8" and data.startswith(b"\xef\xbb\xbf")
+    return data.decode("utf-8-sig" if bom else encoding), {"value": encoding, "bom": bom, "confidence": 1.0}
 
 
 def _sniff(text: str):
@@ -196,11 +202,34 @@ def _totals(rows, w: int) -> dict:
 
 
 # ── the reader ───────────────────────────────────────────────────────────────
-def read(data: bytes) -> dict:
-    res = {"status": "ok", "reason": "", "lines_parsed": 0, "structure": {}, "columns": [], "rows": [], "excluded": [],
-           "flags": [], "blanks": [], "asks": [], "hints": {"identifier_columns": []}}
+class Layout(NamedTuple):
+    """What a person or an earlier run decided about the file (the operation use_layout). None: found here."""
+    header: Optional[int] = None    # the line of the names. 0: there is none
+    delimiter: str = ""
+    encoding: str = ""
+
+
+def _empty() -> dict:
+    return {"status": "ok", "reason": "", "lines_parsed": 0, "structure": {}, "columns": [], "rows": [], "excluded": [],
+            "flags": [], "blanks": [], "asks": [], "hints": {"identifier_columns": []}}
+
+
+def read_records(records: list, layout: Layout = Layout()) -> dict:
+    """The same for rows that are cells already, such as a sheet: [(line, texts)]."""
+    res = _empty()
     try:
-        _read(data, res)
+        raw = {ln: " | ".join(c for c in r if c) for ln, r in records}
+        res["structure"].update(encoding={"value": "", "bom": False, "confidence": 1.0}, delimiter={"value": "", "confidence": 1.0})
+        _find(records, lambda ln: raw.get(ln, ""), res, layout.header)
+    except Exception as e:  # noqa: BLE001 — a failure is a result
+        _fail(res, f"internal error: {type(e).__name__}: {e}")
+    return res
+
+
+def read(data: bytes, layout: Layout = Layout()) -> dict:
+    res = _empty()
+    try:
+        _read(data, res, layout)
     except Exception as e:  # noqa: BLE001 — the reader never crashes; a failure is a result
         res["status"], res["reason"] = "unreadable", f"internal error: {type(e).__name__}: {e}"
     return res
@@ -211,11 +240,11 @@ def _fail(res, reason):
     return res
 
 
-def _read(data: bytes, res: dict) -> None:
+def _read(data: bytes, res: dict, layout: Layout) -> None:
     if not data or not data.strip():
         _fail(res, "the file is empty")
         return
-    text, enc = _decode(data)
+    text, enc = _decode(data) if not layout.encoding else _as(data, layout.encoding)
     text = text.replace("\r\n", "\n").replace("\r", "\n")
     raw_lines = text.split("\n")
     raw = lambda ln: raw_lines[ln - 1] if 0 < ln <= len(raw_lines) else ""
@@ -223,7 +252,7 @@ def _read(data: bytes, res: dict) -> None:
     st["encoding"] = enc
     if enc["confidence"] < 0.5:
         res["asks"].append({"kind": "encoding", "reason": f"the file is not valid UTF-8; read as {enc['value']} with low confidence", "candidates": []})
-    delim, dconf, dask = _sniff(text)
+    delim, dconf, dask = _sniff(text) if not layout.delimiter else (layout.delimiter, 1.0, False)
     st["delimiter"] = {"value": delim, "confidence": round(dconf, 3)}
     if dask:
         res["asks"].append({"kind": "delimiter", "reason": "the delimiter is a close call", "candidates": [{"line": 1, "text": raw(1)}]})
@@ -236,6 +265,12 @@ def _read(data: bytes, res: dict) -> None:
     if err:
         res["asks"].append({"kind": "parse_error", "reason": f"parsing stopped near line {recs[-1][0] + 1}: {err}",
                             "candidates": [{"line": recs[-1][0] + 1, "text": raw(recs[-1][0] + 1)}]})
+    _find(recs, raw, res, layout.header)
+
+
+def _find(recs: list, raw, res: dict, given: Optional[int]) -> None:
+    """The header, the rows and what is no data. `given`: the line of the header, when somebody decided it."""
+    st = res["structure"]
     nb = [(ln, r) for ln, r in recs if _filled(r)]
     res["blanks"] = [ln for ln, r in recs if not _filled(r)]
     if not nb:
@@ -254,7 +289,14 @@ def _read(data: bytes, res: dict) -> None:
                        key=lambda c: -c["score"])
     headerless = not plausible
     hidx = None
-    if headerless:
+    if given is not None:
+        headerless = given == 0
+        hidx = None if headerless else next((i for i, (ln, _) in enumerate(nb) if ln == given), None)
+        if hidx is None and not headerless:
+            _fail(res, f"line {given} is not in the file, so it cannot hold the column names")
+            return
+        st["header"] = {"decided": True, "line": given or None, "generated_names": headerless}
+    elif headerless:
         first = next((c for c in cands if c["fill"] >= DENSE_FILL), cands[0])
         res["asks"].append({"kind": "headerless", "reason": "no line looks like a header: the first rows look like data",
                             "candidates": [{"line": first["line"], "text": raw(first["line"]), "score": round(first["score"], 3)}]})
@@ -277,7 +319,7 @@ def _read(data: bytes, res: dict) -> None:
 
     # a sparse header followed by a row of text labels over numeric columns is a two-level header:
     # detected and asked about, not solved in Stage 0
-    if hidx is not None and st["header"]["decided"] and hidx + 2 < len(nb):
+    if given is None and hidx is not None and st["header"]["decided"] and hidx + 2 < len(nb):
         hrow, row1, rest = nb[hidx][1], nb[hidx + 1][1], [r for _, r in nb[hidx + 2:hidx + 2 + BELOW_ROWS]]
         if _filled(hrow) / max(len(hrow), 1) <= 0.75 and _filled(row1):
             over = 0

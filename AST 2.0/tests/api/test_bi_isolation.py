@@ -22,7 +22,7 @@ H = {"x-service-secret": signing.SERVICE_SECRET}
 NEVER = "00000000-0000-4000-8000-000000000000"
 MARK = "Quillon"                    # is in every name and cell of Ben's, and nowhere else
 TABLES = ["datasets", "history", "results", "feeds", "feed_files", "metrics", "metric_versions", "metric_runs", "metric_values", "kpis", "alert_rules", "alerts", "schedules", "dashboards", "dashboard_tiles",
-          "briefs", "brief_sources", "brief_writers", "memory_entries", "cleaning_states"]
+          "briefs", "brief_sources", "brief_writers", "memory_entries", "cleaning_states", "cleaning_lists"]
 
 
 def check(label, cond, detail=""):

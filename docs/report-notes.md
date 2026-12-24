@@ -320,3 +320,13 @@ A test makes every allowed calculation on twelve made-up tables and shows that n
 - **How it works:** each defect has a twin that looks alike and is right. A tool that "solves" everything also spoils the twin. The answers come from closed plans, so no AI takes part.
 - **How it was tested:** with hand-made results whose scores are known: the truth, the file as it is, every value spoiled, a question about everything, a crash.
 - **Limits:** made-up files, 11 of each kind. Zero false questions among 198 means at most 1.9%, not zero.
+
+## Cleaning, step 4: two computations and a list
+
+**What it does.** A cleaning is a list of small operations on the uploaded file, such as "read `amount` as numbers". The file itself is never changed. The same file and the same list always give the same table.
+
+**How it works.** The file is read as text, so nothing is lost before anybody looked. Fixed rules sort what they find: one reading, nothing lost and undoable is done, everything else is a question. The list is then carried out twice, by two parts of the code that share nothing but the list. When one cell differs, nothing is saved. To undo a step, it is taken off the list, and the rest is done again from the uploaded file.
+
+**How it was tested.** Each operation has examples worked out by hand. The two computations were compared on more than 1.8 million made-up texts. Each safeguard was broken on purpose to see that a test notices.
+
+**Limits.** The check shows that a step was done exactly. It cannot show that the step was a good idea.

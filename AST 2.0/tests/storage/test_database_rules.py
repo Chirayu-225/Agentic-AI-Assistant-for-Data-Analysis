@@ -17,7 +17,7 @@ from tests.support import postgres as pg
 
 FAIL = []
 OWNED = ["datasets", "dataset_versions", "documents", "history", "results", "result_sources", "usage_daily", "jobs", "job_results", "feeds", "feed_files", "metrics", "metric_versions",
-         "metric_runs", "metric_values", "kpis", "alert_rules", "alerts", "schedules", "dashboards", "dashboard_tiles", "briefs", "brief_sources", "brief_writers", "memory_entries", "cleaning_states"]
+         "metric_runs", "metric_values", "kpis", "alert_rules", "alerts", "schedules", "dashboards", "dashboard_tiles", "briefs", "brief_sources", "brief_writers", "memory_entries", "cleaning_states", "cleaning_lists"]
 SHA = "a" * 64
 
 
@@ -46,7 +46,7 @@ def fill(u):
                   (i["dataset"], u, SHA))
         for n, v, parent in ((1, "version", None), (2, "version2", i["version"])):
             c.execute("INSERT INTO dataset_versions (id, dataset_id, workspace_id, version_no, parent_version_id, kind, content_sha256, file_path) "
-                      "VALUES (%s,%s,%s,%s,%s,'upload',%s,%s)", (i[v], i["dataset"], u, n, parent, SHA, f"users/{u}/versions/{i[v]}.parquet"))
+                      "VALUES (%s,%s,%s,%s,%s,%s,%s,%s)", (i[v], i["dataset"], u, n, parent, "cleaning" if parent else "upload", SHA, f"users/{u}/versions/{i[v]}.parquet"))
         c.execute("UPDATE datasets SET current_version_id = %s WHERE id = %s", (i["version2"], i["dataset"]))
         c.execute("INSERT INTO documents (id, workspace_id, name, file_sha256, file_type, status) VALUES (%s,%s,'r.pdf',%s,'.pdf','ready')",
                   (i["document"], u, SHA))
@@ -78,6 +78,7 @@ def fill(u):
         c.execute("INSERT INTO brief_writers (brief_id, no, workspace_id) VALUES (%s,1,%s)", (i["brief"], u))
         c.execute("INSERT INTO memory_entries (id, workspace_id, kind, feed_id, content) VALUES (%s,%s,'note',%s,'n')", (i["entry"], u, i["feed"]))
         c.execute("INSERT INTO cleaning_states (workspace_id, dataset_id, version_id, engine, state) VALUES (%s,%s,%s,1,'{}')", (u, i["dataset"], i["version2"]))
+        c.execute("INSERT INTO cleaning_lists (version_id, dataset_id, workspace_id, raw_sha256, engine, digest, ops, effects, checked) VALUES (%s,%s,%s,%s,1,%s,'[]','{}','verified')", (i["version2"], i["dataset"], u, SHA, SHA))
         c.execute("INSERT INTO usage_daily (user_id, day, calls) VALUES (%s, current_date, 3)", (u,))
         c.execute("INSERT INTO jobs (workspace_id, kind, document_id) VALUES (%s, 'index_document', %s)", (u, i["document"]))
         for thing, answer in (("dataset", "'x', NULL"), ("derived", f"NULL, '{i['result']}'")):         # an answer, and a saved report
@@ -295,7 +296,7 @@ def erasing(db, a, b, mine, theirs, want, actors):
     got = counts(a)
     check("... while the document and the dataset made from the join stay", got == {
         "datasets": 1, "dataset_versions": 0, "documents": 1, "history": 1, "results": 0, "result_sources": 0, "usage_daily": 1, "jobs": 2, "job_results": 0,
-        "feeds": 1, "feed_files": 1, "metrics": 1, "metric_versions": 1, "metric_runs": 0, "metric_values": 0, "kpis": 1, "alert_rules": 1, "alerts": 0, "schedules": 1, "dashboards": 1, "dashboard_tiles": 1, "briefs": 0, "brief_sources": 0, "brief_writers": 0, "memory_entries": 1, "cleaning_states": 0}, got)
+        "feeds": 1, "feed_files": 1, "metrics": 1, "metric_versions": 1, "metric_runs": 0, "metric_values": 0, "kpis": 1, "alert_rules": 1, "alerts": 0, "schedules": 1, "dashboards": 1, "dashboard_tiles": 1, "briefs": 0, "brief_sources": 0, "brief_writers": 0, "memory_entries": 1, "cleaning_states": 0, "cleaning_lists": 0}, got)
     with database.transaction() as c:
         paths = {r[0] for r in c.execute("SELECT path FROM erasures")}
     check("... and its files are noted for removal", paths == {
@@ -333,7 +334,7 @@ def main():
             for u, mail in ((a, "a@example.com"), (b, "b@example.com")):
                 c.execute("INSERT INTO users (id, email) VALUES (%s, %s)", (u, mail))
         mine, theirs = fill(a), fill(b)
-        want = {"datasets": 2, "dataset_versions": 2, "documents": 1, "history": 2, "results": 1, "result_sources": 1, "usage_daily": 1, "jobs": 3, "job_results": 2, "feeds": 1, "feed_files": 2, "metrics": 1, "metric_versions": 1, "metric_runs": 1, "metric_values": 1, "kpis": 1, "alert_rules": 1, "alerts": 1, "schedules": 1, "dashboards": 1, "dashboard_tiles": 2, "briefs": 1, "brief_sources": 1, "brief_writers": 1, "memory_entries": 1, "cleaning_states": 1}
+        want = {"datasets": 2, "dataset_versions": 2, "documents": 1, "history": 2, "results": 1, "result_sources": 1, "usage_daily": 1, "jobs": 3, "job_results": 2, "feeds": 1, "feed_files": 2, "metrics": 1, "metric_versions": 1, "metric_runs": 1, "metric_values": 1, "kpis": 1, "alert_rules": 1, "alerts": 1, "schedules": 1, "dashboards": 1, "dashboard_tiles": 2, "briefs": 1, "brief_sources": 1, "brief_writers": 1, "memory_entries": 1, "cleaning_states": 1, "cleaning_lists": 1}
         row_rules(a, b, mine, theirs, want)
         rights(db, a)
         actors = never_changed(db, a, b, mine, theirs)

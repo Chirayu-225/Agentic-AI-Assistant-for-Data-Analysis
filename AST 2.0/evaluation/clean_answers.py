@@ -132,7 +132,14 @@ def app(data: bytes, truth):
     return out, found
 
 
-VARIANTS: dict[str, Callable] = {"raw": raw, "app": app}
+def engine(data: bytes, truth):
+    """3. The new pipeline with automatic fixes only."""
+    from evaluation.clean_adapter_engine import cleaned
+    done = cleaned(data)
+    return done.frame(), done.plan.as_findings()
+
+
+VARIANTS: dict[str, Callable] = {"raw": raw, "app": app, "engine": engine}
 
 
 def score(split: str, variants: Optional[list] = None, all_cases: Optional[list] = None) -> dict:

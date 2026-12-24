@@ -579,6 +579,9 @@ def make_pipeline(name: str, cases: list) -> Callable:
     if name == "app":
         from evaluation.clean_adapter_app import run
         return run
+    if name == "engine":
+        from evaluation.clean_adapter_engine import run
+        return run
     raise SystemExit(f"unknown adapter '{name}'")
 
 
@@ -629,7 +632,7 @@ def frozen_preflight(log_path: str, now: dt.datetime, git: Callable, manifest_ok
     return True, L, commit
 
 
-WITH_MORE = {"app"}             # ways through the app itself, which can also be scored on the look-alikes and the 40 questions
+WITH_MORE = {"app", "engine"}             # ways through the app itself, which can also be scored on the look-alikes and the 40 questions
 
 
 def more(adapter: str, split: str) -> tuple:
@@ -656,7 +659,7 @@ def append_log(log_path: str, now: dt.datetime, commit: str, adapter: str, resul
 def main(argv=None, git: Callable = git_state, log_path: str = RUN_LOG, now: Optional[dt.datetime] = None,
          manifest_check: Optional[Callable] = None) -> int:
     ap = argparse.ArgumentParser(description="Score a cleaning pipeline against the clean_bench ground truth")
-    ap.add_argument("--adapter", required=True, help="app | legacy | stage0 | oracle | null | flag_all | corrupter | dropper")
+    ap.add_argument("--adapter", required=True, help="engine | app | legacy | stage0 | oracle | null | flag_all | corrupter | dropper")
     ap.add_argument("--frozen", action="store_true", help="score the frozen split (guarded; aggregates only)")
     ap.add_argument("--profile", default="full", choices=sorted(cb.PROFILES))
     ap.add_argument("--json", help="also write the full metrics to this file (dev only)")

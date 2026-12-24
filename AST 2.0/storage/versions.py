@@ -34,7 +34,7 @@ from storage import checks, database, in_use, local_store
 ORIGINAL = "upload"
 ENDING = ".parquet"
 WORDS = {ORIGINAL: "Original file", "agent": "Data Quality Agent", "fill": "Blanks filled", "scale": "Values divided by 1000",
-         "duplicates": "Repeated rows removed"}
+         "duplicates": "Repeated rows removed", "cleaning": "Cleaned"}
 
 
 class Damaged(RuntimeError):
@@ -115,6 +115,7 @@ def _write(df: pd.DataFrame, out) -> None:
     import pyarrow.parquet as pq
     plain = df.copy(deep=False)
     plain.attrs = {}
+    ours = df.attrs.get("cleaning")                               # JSON text: the digest of the list of operations, and which rows of the file are not there
     names = [c if isinstance(c, (str, int)) else str(c) for c in df.columns]
     plain.columns = [f"c{i}" for i in range(len(names))]          # names may repeat or be numbers: they travel beside the table
     packed, mixed = [], []
@@ -131,7 +132,7 @@ def _write(df: pd.DataFrame, out) -> None:
             plain[c] = pd.Series([_pack(v) for v in plain[c]], index=plain.index, dtype=object)
             packed.append(i)
     table = pa.Table.from_pandas(plain)
-    table = table.replace_schema_metadata({**(table.schema.metadata or {}), b"ast": json.dumps({"names": names, "packed": packed, "objects": mixed}).encode()})
+    table = table.replace_schema_metadata({**(table.schema.metadata or {}), b"ast": json.dumps({"names": names, "packed": packed, "objects": mixed, **({"cleaning": ours} if ours else {})}).encode()})
     pq.write_table(table, out, compression="zstd")
 
 
@@ -145,7 +146,7 @@ def _read(data: bytes) -> pd.DataFrame:
     for i in ours["objects"]:
         df[f"c{i}"] = df[f"c{i}"].astype(object)
     df.columns = ours["names"]
-    df.attrs = {}
+    df.attrs = {"cleaning": ours["cleaning"]} if ours.get("cleaning") else {}
     return df
 
 
@@ -208,6 +209,7 @@ def _first_and_current(conn, owner, dataset_id, rows=None, columns=None) -> tupl
         now = uuid.uuid4()
         path = f"{owner.folder}/uploads/{local_store.content_id(file_sha)}.bin"
         _insert(conn, owner, dataset_id, now, 1, None, ORIGINAL, file_sha, rows, columns, path)
+        _make_current(conn, owner, dataset_id, now)
     first = conn.execute("SELECT id FROM dataset_versions WHERE dataset_id = %s AND workspace_id = %s AND version_no = 1", (dataset_id, str(owner))).fetchone()[0]
     return first, now
 
@@ -216,17 +218,18 @@ def _insert(conn, owner, dataset_id, version_id, number, parent, kind, sha, rows
     conn.execute("INSERT INTO dataset_versions (id, dataset_id, workspace_id, version_no, parent_version_id, kind, content_sha256, row_count, col_count, file_path) "
                  "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
                  (version_id, dataset_id, str(owner), number, parent, kind, sha, rows, columns, path))
-    _make_current(conn, owner, dataset_id, version_id)
 
 
 def _make_current(conn, owner, dataset_id, version_id) -> None:
     conn.execute("UPDATE datasets SET current_version_id = %s WHERE id = %s AND workspace_id = %s", (version_id, dataset_id, str(owner)))
 
 
-def add(owner, dataset_id, df: pd.DataFrame, kind: str, from_original: bool = False, also: Callable = lambda conn: None) -> uuid.UUID:
+def add(owner, dataset_id, df: pd.DataFrame, kind: str, from_original: bool = False, also: Callable = lambda conn: None,
+        record: Callable = lambda conn, version_id: None) -> uuid.UUID:
     """Saves `df` as a new version, makes it the current one and returns its id. It comes from the version before it, or from the original
     when the step started there. The same step with the same result again goes back to the version it made.
-    `also(conn)` runs in the same transaction, after that: when it raises, there is no new version."""
+    `also(conn)` runs in the same transaction, after that: when it raises, there is no new version. So does `record(conn, version id)`, for
+    what belongs to the version."""
     in_use.refuse_if_stopped(owner)
     version_id = uuid.uuid4()
     sha, path = store_table(folder(owner), version_id, df), f"{owner.folder}/versions/{version_id}{ENDING}"
@@ -241,7 +244,9 @@ def add(owner, dataset_id, df: pd.DataFrame, kind: str, from_original: bool = Fa
                 _insert(conn, owner, dataset_id, version_id, number, parent, kind, sha, len(df), len(df.columns), path)
             else:
                 _repair(owner, known[0], version_id, sha)
-                _make_current(conn, owner, dataset_id, known[0])
+            now = known[0] if known else version_id
+            record(conn, now)                                       # first: the database looks at it before the version becomes the current one
+            _make_current(conn, owner, dataset_id, now)
             checks.soon(conn, owner, dataset_id=dataset_id)         # metrics of a regular table are computed from this
             also(conn)
     except (Gone, Refused):

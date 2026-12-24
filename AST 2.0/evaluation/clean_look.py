@@ -1,7 +1,7 @@
 """
 clean_look.py - defects that clean_bench.py does not have, each beside correct data that only looks like it (section 16 of docs/design/cleaning-engine.md).
 
-    python -m evaluation.clean_look [--adapter app]        the dev split; clean_score --frozen has the other one
+    python -m evaluation.clean_look [--adapter app|engine]        the dev split; clean_score --frozen has the other one
 
 A case is a small file with the truth of every cell. It is either a defect or a look-alike:
     defect       right      every cell that has the defect ends as the truth
@@ -440,7 +440,13 @@ def app(case: Case) -> Result:
     return as_result(out, found, rows)
 
 
-WAYS = {"app": app}
+def engine(case: Case) -> Result:
+    from evaluation.clean_adapter_engine import cleaned
+    done = cleaned(case.data, case.file)
+    return as_result(done.frame(), done.plan.as_findings(), done.result.rows.tolist())
+
+
+WAYS = {"app": app, "engine": engine}
 
 
 def main(argv=None) -> int:

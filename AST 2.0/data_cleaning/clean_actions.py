@@ -15,6 +15,8 @@ import re
 
 import pandas as pd
 
+from data_cleaning import row_trace
+
 _QUOTED = re.compile(r"'([^']+)'")
 _NUMBER = re.compile(r"(?<![\w.])(\d[\d,]*)(?![\w.])")
 
@@ -44,7 +46,7 @@ def _dropped_columns(raw: pd.DataFrame, cleaned: pd.DataFrame) -> list:
 
 def _changed_cells(raw: pd.DataFrame, cleaned: pd.DataFrame, col: str) -> int | None:
     """Cells of `col` whose text differs from the raw cell of the same row (rows matched through source_rows)."""
-    src = cleaned.attrs.get("source_rows")
+    src = row_trace.of(cleaned)
     by_norm = {_norm(c): c for c in raw.columns}
     if src is None or col not in cleaned.columns or col not in by_norm or len(src) != len(cleaned):
         return None

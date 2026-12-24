@@ -89,3 +89,28 @@ One section for each step of section 19 of [the design](design/cleaning-engine.m
 - **Frozen split:** the look-alikes and the answers have a frozen part of their own. It is scored in the same single run, after the same checks, and only sums are shown and logged.
 - **Changes from the design:** two look-alikes may be asked about without counting as a false question, a decimal comma beside other numbers and a row called Total, because the design itself asks there. Variants 3 to 5 of the answers (new pipeline automatic, approved, clean) come with the pipeline.
 - **Risks:** the files are made up. They show that a rule works, not how often a defect is met in real files.
+
+## Step 4: operations, the check, versions, undo
+
+- **Checks:** 209 of 210 test modules pass and 1 is skipped (outside.test_bridge, whose own environment is not installed). In the full run 5 failed: 4 went over their time limit on a busy computer and passed alone, and `test_versions` found that a function had got another shape, which was corrected. Eval gate PASS, type check and build clean.
+- **Benchmark:** the new pipeline with automatic steps only (`engine`), on the dev split.
+
+  | Measure | `app` | `engine` |
+  |---|---|---|
+  | Precision of all changes | 100% (10,276) | 100% (31,416) |
+  | Correct cells made wrong | 0 of 701,475 | 0 of 701,475 |
+  | Cells equal to the truth | 91.1% | 91.1% |
+  | Look-alikes, 220 defects: right, asked, silent, wrong | 88, 22, 110, 0 | 88, 33, 99, 0 |
+  | Look-alikes, 198 correct ones: false questions | 0 | 0 |
+  | 160 answers: right, refused, wrong with a notice, silent | 71, 15, 71, 3 | 68, 15, 74, 3 |
+
+  Three answers fewer are right, because spelling variants are now a question and no longer merged unasked. They are said to be open.
+- **Safeguards broken:** 33 of 33 are caught. In the first round 2 were not: a check that only the row numbers fail, and a list of operations from a viewer. Both have a test now.
+- **Migration:** `0043_cleaning_lists.sql`, table `cleaning_lists`: the list of operations of a version, its digest, the digest of the raw file and the exact effects. The database refuses a list for another file, for a version that something else made, and one that was not verified. Nobody changes a row.
+- **What is new:** `clean_ops.py` is the closed list of operations. `text_table.py` reads the file as text and accounts for every line. `clean_plan.py` decides what is certain and what is a question. `clean_apply.py` does the operations, and `clean_check.py` does them a second time with code of its own, straight from the bytes of the file. It may import only the list of operations, and a test holds that. `clean_versions.py` saves, replays and undoes.
+- **How the two computations were compared:** 623,124 made-up texts for each of three starting numbers. The first runs found a two-digit year with "PM" that was guessed, "+5 -" read as a number, "Rs.5" and minus zero. All are fixed, and the last runs have no difference.
+- **Changes from the design:**
+  - The mark of a cleaning is kept inside the Parquet file, so another list gives another SHA-256 even when the cells are the same.
+  - `audit_ledger.py` stays as it is, because `audit` may import nothing of the app. The trail is made from the operations in step 5, and that closes both gaps.
+- **Not there yet:** the app does not use this pipeline before step 5. "Several rows for one key" needs the roles of columns, which come with step 7.
+- **Risks:** a large file is read into memory as text. Until step 8, files over 50 MB stay uncleaned, as before.
