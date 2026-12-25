@@ -202,6 +202,30 @@ if have:
     d3 = a0.run("t3", b"name,city\nAlice,Paris\nBob,Rome\nCara,Oslo\nDan,Lima\n", {})
     check("pipeline: an ambiguous header is reported as ASKED, with the candidate lines", d3["gate"]["asked"] and d3["gate"]["asks"][0]["candidates"][0]["text"] == "name,city")
 
+print("\n-- whole lines between two quotation marks --")
+from data_cleaning import stage0_bridge
+table = ["id,note,amount"] + [f"{i},ok,{i}" for i in range(1, 101)]
+
+
+def swallowed(changes: dict) -> tuple:
+    lines = list(table)
+    for at, text in changes.items():
+        lines[at] = text
+    data = ("\n".join(lines) + "\n").encode()
+    asked = [a for a in cr.read(data)["asks"] if a["kind"] == "quotes"]
+    return (asked[0]["count"], asked[0]["candidates"][0]["line"]) if asked else None, " ".join(stage0_bridge.repair(data)[1])
+
+
+got, note = swallowed({50: '50,"5 inch,50', 80: '80,6" pipe,80'})
+check("30 lines between a mark in line 51 and one in line 81: counted, and the first line named", got == (30, 51), got)
+check("... and the profile of the file says so too", "Whole lines of the file stand inside one value" in note, note)
+check("the same when the second mark ends its value", swallowed({50: '50,"5 inch,50', 80: '80,6",80'})[0] == (30, 51))
+check("one line is enough when something stands behind the mark", swallowed({50: '50,"5 inch,50', 51: '51,6" pipe,51'})[0] == (1, 51))
+for name, changes in {"an address of three lines": {50: '50,"12 Mill Road\nPune, India\n411001",50'}, "a note with marks of its own": {50: '50,"he said ""no""\nand went",50'},
+                      "a mark inside a value": {50: '50,5" pipe,50', 80: '80,6" pipe,80'}, "nothing special": {}}.items():
+    got, note = swallowed(changes)
+    check(f"{name}: nothing is said", got is None and "quotation" not in note, (got, note))
+
 print()
 if FAIL:
     print(f"{len(FAIL)} check(s) failed: {FAIL}")

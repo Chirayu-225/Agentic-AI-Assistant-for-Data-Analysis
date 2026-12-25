@@ -256,6 +256,10 @@ def _structure(s: _Sheet) -> None:
         elif a["kind"] == "formulas":
             n = a["count"]
             s.ask(Question("structure", "", f"{n:,} cell{'s hold formulas whose results are' if n > 1 else ' holds a formula whose result is'} not in the file: blank. Open it in Excel, save it, and add it again.", (), n, detail=("formulas",)))
+        elif a["kind"] == "quotes":
+            n, first = a["count"], a["candidates"][0]["line"]
+            s.ask(Question("structure", "", f"{n:,} line{'s of the file stand' if n > 1 else ' of the file stands'} inside one value, because of a single quotation mark in line {first:,}: not counted as rows. "
+                           "Take the mark out of the file and add it again.", (), n, detail=("quotes",)))
         elif a["kind"] in HEADER_ASKS:
             lines = [c["line"] for c in a["candidates"]]
             words = f"{a['above']:,} row{'s' if a['above'] > 1 else ''} above the names of the columns look{'' if a['above'] > 1 else 's'} like data and {'are' if a['above'] > 1 else 'is'} not counted." if a.get("above") else "It is not clear which line holds the names of the columns."

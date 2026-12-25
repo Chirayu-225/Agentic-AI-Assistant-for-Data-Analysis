@@ -38,6 +38,7 @@ EXTRA = "extra_value"       # the column for the values that stood behind the la
 _ASKS = {"header": "Two lines fit as the header, or none does: check the names of the columns",
          "ragged_breaker": "Many rows have more or fewer values than the header: check that the columns are right",
          "headerless": "No line looks like a header: check the names of the columns",
+         "quotes": "Whole lines of the file stand inside one value, because of a single quotation mark: they are not counted as rows",
          "encoding": "The file is not UTF-8: check letters with accents. Lines that are not data were not looked for",
          "": "The structure of the file has two readings: check the names and the columns"}
 
@@ -108,13 +109,13 @@ def _looks_clean(data: bytes) -> bool:
     """A cheap pre-screen: True only if the file is plainly a well-formed table, so the full reader can be skipped.
     Clean means: comma-separated with at least 2 columns, every row the same width, a label-like first row, no row whose
     first cell says Total/Subtotal/Sum, and a tail whose rows are mostly filled. Anything else goes to the reader."""
-    from data_cleaning.clean_read import _TOTAL, _cls
+    from data_cleaning.clean_read import _TOTAL, _Raw, _cls, _parse, between_quotes
     try:
         text = data.decode("utf-8-sig")
     except UnicodeDecodeError:
         text = data.decode("latin-1")
     widths = collections.Counter()
-    first = None
+    first, spans = None, False
     tail = collections.deque(maxlen=8)
     for row in csv.reader(io.StringIO(text)):
         if not row or (len(row) == 1 and not row[0].strip()):
@@ -122,11 +123,16 @@ def _looks_clean(data: bytes) -> bool:
         if first is None:
             first = row
         widths[len(row)] += 1
+        spans = spans or any("\n" in c for c in row)
         if _TOTAL.fullmatch(row[0].strip()):
             return False
         tail.append(row)
     if first is None or len(widths) != 1:
         return False
+    if spans:
+        text = text.replace("\r\n", "\n").replace("\r", "\n")
+        if between_quotes(_parse(text, ",")[0], ",", _Raw(text)):
+            return False
     width = next(iter(widths))
     if width < 2:
         return False                                         # a single column: probably another delimiter, let the reader look

@@ -195,6 +195,27 @@ def _parse(text: str, delim: str):
     return recs, err
 
 
+def between_quotes(recs: list, delim: str, raw) -> list:
+    """[(first line, last line)] of the values that hold whole lines of the table: a quotation mark that is only a sign (5" pipe) opened
+    them, and the next one closed them. By the rules of CSV that is one value, so nothing else notices it. An address or a note of
+    several lines is not meant: its lines do not have as many values as the table, and nothing stands behind its closing mark."""
+    if len(recs) < 2:
+        return []
+    width, found = Counter(len(row) for _, row in recs).most_common(1)[0][0], []
+    for start, row in recs:
+        end = start + sum(c.count("\n") for c in row)
+        if end == start or width < 2:
+            continue
+        try:
+            next(csv.reader([raw(k) + "\n" for k in range(start, end + 1)], delimiter=delim, strict=True), None)
+            inside = [len(next(csv.reader([raw(k)], delimiter=delim), [])) for k in range(start + 1, end)]
+            if width >= 3 and len(inside) >= 2 and all(w == width for w in inside):
+                found.append((start, end))
+        except csv.Error:                       # something stands behind the closing mark
+            found.append((start, end))
+    return found
+
+
 # ── header scoring ───────────────────────────────────────────────────────────
 def _score(row, below, wmode: int, dense_before: int) -> dict:
     same = [c.strip() for c in row]
@@ -329,6 +350,9 @@ def _read(data: bytes, res: dict, layout: Layout) -> None:
     if err:
         res["asks"].append({"kind": "parse_error", "reason": f"parsing stopped near line {recs[-1][0] + 1}: {err}",
                             "candidates": [{"line": recs[-1][0] + 1, "text": raw(recs[-1][0] + 1)}]})
+    if lost := between_quotes(recs, delim, raw):
+        res["asks"].append({"kind": "quotes", "reason": "whole lines stand inside one value, between two quotation marks", "count": sum(b - a for a, b in lost),
+                            "candidates": [{"line": a, "text": raw(a)} for a, _ in lost[:6]]})
     _find(recs, raw, res, layout.header)
 
 
