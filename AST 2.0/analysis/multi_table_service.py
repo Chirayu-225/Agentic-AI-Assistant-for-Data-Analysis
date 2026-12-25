@@ -52,9 +52,9 @@ import os
 import re
 import tempfile
 
-import numpy as np
 import pandas as pd
 
+from analysis.analysis_service import _json_safe_scalar
 from data_cleaning.cleaning import rule_based_clean
 from ingestion import workbook
 from ingestion.file_reader import read_tabular_file, should_use_large_csv_path, MAX_RESULT_ROWS
@@ -65,20 +65,6 @@ from llm.resilience import UserFacingError
 from security import sending
 from security.error_scrub import plain_run_error
 from security.error_values import for_the_ai
-
-
-def _json_safe(value):
-    if isinstance(value, np.integer):
-        return int(value)
-    if isinstance(value, np.floating):
-        return float(value) if not np.isnan(value) else None
-    if isinstance(value, np.bool_):
-        return bool(value)
-    if isinstance(value, pd.Timestamp):
-        return value.isoformat()
-    if isinstance(value, float) and np.isnan(value):
-        return None
-    return value
 
 
 def _records(df: pd.DataFrame, max_rows: int = MAX_RESULT_ROWS) -> tuple[list[dict], int, bool]:
@@ -92,7 +78,7 @@ def _records(df: pd.DataFrame, max_rows: int = MAX_RESULT_ROWS) -> tuple[list[di
     if truncated:
         df = df.head(max_rows)
     df = df.where(pd.notnull(df), None)
-    records = [{k: _json_safe(v) for k, v in row.items()} for row in df.to_dict(orient="records")]
+    records = [{k: _json_safe_scalar(v) for k, v in row.items()} for row in df.to_dict(orient="records")]
     return records, total, truncated
 
 

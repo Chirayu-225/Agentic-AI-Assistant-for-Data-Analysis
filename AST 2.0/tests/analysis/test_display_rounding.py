@@ -52,6 +52,27 @@ def main():
     check("integer columns stay integers", [r["n"] for r in out["resultData"]] == [3, 4]
           and all(isinstance(r["n"], int) for r in out["resultData"]))
 
+    print("\n-- sums that are off by more than their last digit, and numbers that are not --")
+    for shown, true in ((49150.6499999999, 49150.65), (89753.8500000001, 89753.85), (14414.759999999998, 14414.76), (5506897.63999999, 5506897.64), (5495556.21000001, 5495556.21), (-49150.6499999999, -49150.65)):
+        check(f"{shown} is shown as {true}", _json_safe_scalar(shown) == true, repr(_json_safe_scalar(shown)))
+    for real in (0.333333333333333, 2 / 3, 1234567.891234, 98765432109.87, 0.123456789012345, 1e-9, 1.5e300, 12345678.0001):
+        check(f"{real!r} keeps its digits", _json_safe_scalar(real) == float(f"{real:.15g}"), repr(_json_safe_scalar(real)))
+    import random
+    draw = random.Random(1)
+    wrong = []
+    for size in (400, 5_000, 200_000):
+        cents = [draw.randrange(1, 100_000) for _ in range(size)]
+        total = 0.0
+        for c in cents:
+            total += c / 100
+        if _json_safe_scalar(total) != sum(cents) / 100:
+            wrong.append((size, total))
+    check("sums of 400 to 200,000 amounts are shown to the cent as counted in whole cents", not wrong, str(wrong))
+
+    from analysis.multi_table_service import _records
+    joined, total, _ = _records(pd.DataFrame({"country": ["India", None], "total": [14414.759999999998, float("nan")]}))
+    check("a join is shown the same way", joined == [{"country": "India", "total": 14414.76}, {"country": None, "total": None}], repr(joined))
+
     print("\n" + "=" * 70)
     if FAIL:
         print(f"DONE - {len(FAIL)} FAILURE(S): {FAIL}")

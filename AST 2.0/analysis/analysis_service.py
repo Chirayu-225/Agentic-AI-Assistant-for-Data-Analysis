@@ -96,14 +96,20 @@ def _json_safe_scalar(value: Any) -> Any:
     return value
 
 
+SUM_NOISE = 5e-14       # of the number itself. 330,000 amounts were off by 5e-15
+
+
 def _tidy_float(x: float) -> float:
-    """Round to 15 significant digits so float noise (4853917.909999996 for
-    4853917.91) never reaches the user. 15 digits is what a double can hold
-    exactly, so no real digit is lost; verification compares the unrounded
-    values before this runs."""
+    """Take float noise (4853917.909999996 for 4853917.91) off a number before
+    the user sees it; verification compares the unrounded values before this
+    runs. A sum of some hundred amounts is wrong in its 15th digit already
+    (49150.6499999999): a number that is as near to one of 12 digits as such a
+    sum can be off is that number. Any other keeps the 15 digits that a
+    double can hold."""
     if math.isnan(x) or math.isinf(x):
         return x
-    return float(f"{x:.15g}")
+    short = float(f"{x:.12g}")
+    return short if abs(short - x) <= SUM_NOISE * abs(x) else float(f"{x:.15g}")
 
 
 def _dataframe_to_records(df: pd.DataFrame, max_rows: int = MAX_RESULT_ROWS) -> tuple[list[dict], int, bool]:
