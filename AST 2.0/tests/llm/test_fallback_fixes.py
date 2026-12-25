@@ -99,6 +99,7 @@ def main():
     print("   Groq daily + Gemini 503 ->", msg)
     check("both fail (Groq daily quota, Gemini 503): one clean RuntimeError", isinstance(e, RuntimeError) and clean(msg), msg)
     check("... the main model's own cause is named as Groq's quota", "main model has used up its daily quota" in msg, msg)
+    check("... and nobody is told to try again in a minute", msg.endswith("Please try again later.") and "in a minute" not in msg, msg)
     check("... the backup model is described as busy, NOT as out of quota", "backup model is busy or temporarily unavailable" in msg, msg)
     check("Groq's quota sentence is never shown for a backup failure", "daily usage quota has been used up" not in msg)
 
@@ -122,6 +123,7 @@ def main():
 
     reset(fp.error(500, "boom"), groq_mode="500")
     e, _ = fails()
+    check("... no quota here, so a minute is said", str(e).endswith("Please try again in a minute."), str(e))
     check("Groq 500 + Gemini 500: both causes named, nothing raw",
           "main model is busy or temporarily unavailable" in str(e) and "backup model is busy" in str(e) and clean(str(e)), str(e))
 

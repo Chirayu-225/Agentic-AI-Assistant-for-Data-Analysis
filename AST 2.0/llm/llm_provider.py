@@ -669,10 +669,15 @@ _FAILURE_PHRASE = {
 }
 
 
+def _when_again(*errors: BaseException) -> str:
+    """A daily quota does not come back within a minute, so a minute is not promised when one is used up."""
+    return "later" if any(_failure_kind(e) == "quota" for e in errors) else "in a minute"
+
+
 def _main_failed_message(error: BaseException) -> str:
     """The same sentence when no backup provider is set up."""
     return ("The AI service could not answer right now: the model "
-            f"{_FAILURE_PHRASE[_failure_kind(error)]}. Please try again in a minute.")
+            f"{_FAILURE_PHRASE[_failure_kind(error)]}. Please try again {_when_again(error)}.")
 
 
 def _both_failed_message(primary_error: BaseException, fallback_error: BaseException) -> str:
@@ -680,7 +685,7 @@ def _both_failed_message(primary_error: BaseException, fallback_error: BaseExcep
     only for Groq; the backup provider's own failure is described as its own."""
     return ("The AI service could not answer right now: the main model "
             f"{_FAILURE_PHRASE[_failure_kind(primary_error)]}, and the backup model "
-            f"{_FAILURE_PHRASE[_failure_kind(fallback_error)]}. Please try again in a minute.")
+            f"{_FAILURE_PHRASE[_failure_kind(fallback_error)]}. Please try again {_when_again(primary_error, fallback_error)}.")
 
 
 def _call_primary(prompt: str, temperature: float, model: str, max_tokens: int) -> str:

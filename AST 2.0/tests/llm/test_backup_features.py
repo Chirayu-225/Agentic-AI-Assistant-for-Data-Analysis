@@ -103,7 +103,7 @@ CASES = [
         "query": "total amount by customer name"}),
 ]
 PLAIN = re.compile(r"^The AI service could not answer right now: the main model [a-z ,'-]+, and the backup model "
-                   r"[a-z ,'-]+\. Please try again in a minute\.$")
+                   r"[a-z ,'-]+\. Please try again later\.$")           # the main model's daily quota is used up in every case here
 LEAKS = ("http", "googleapis", "org_", "quotaId", "RESOURCE_EXHAUSTED", "Error code", "Traceback", "failed:", "{", "429", "test-key")
 
 HARNESS = r"""
