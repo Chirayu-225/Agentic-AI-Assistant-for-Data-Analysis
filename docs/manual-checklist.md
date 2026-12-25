@@ -75,7 +75,7 @@ Use a small made-up spreadsheet with the columns `region`, `project`, `email`, `
 | Press that button and ask again | An answer |
 | Under *Show exactly what is sent* press *Mark as private* next to `project` | The line now also says without the values of project, and they are gone from the text |
 | Ask for the total of one project by its name | The right number, although the name was masked for the AI. Check it by hand |
-| Account menu, **Privacy**: choose *Strict* and save. Ask for the total amount by region | It still answers; compare the numbers. *Show exactly what is sent* has no value from a cell |
+| Account menu, **Privacy**: choose *Strict* and save. Ask for the total amount by region. A change of the level ends every *Allow*: press *Allow the AI for this file* again, then ask | It still answers; compare the numbers. *Show exactly what is sent* has no value from a cell |
 | Run Auto-Analyze, and ask a question about a PDF | Both say that the level is Strict |
 | Choose *No AI* and save. Ask a question | It says that nothing is sent. The profile, rule-based cleaning and History still work |
 | Go back to *Standard*, open **My activity** and search for "Sent to the AI" | One entry for each text that was sent, with its kinds and the provider, and none from the time of *No AI* |
