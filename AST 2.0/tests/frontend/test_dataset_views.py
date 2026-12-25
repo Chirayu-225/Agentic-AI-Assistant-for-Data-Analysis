@@ -84,6 +84,10 @@ def main():
     everything = " ".join(words(v) for v in (o["rows"], *o["sources"], o["empty"], o["nothing"], o["page"], o["notice"], o["closed"], o["opened"], o["searched"]))
     check("no Delete button where the page gave none, and no names from the code", not re.search(r"delete|document_table|sha|uuid|null|undefined|parquet|_id", everything, re.I), everything)
     check("an opened dataset says which version it is and what made it", "orders.csv is open on version 3 Last change: Repeated rows removed, 20 Dec 2025." in words(o["notice"]), words(o["notice"]))
+    print("\n== the field that takes a file ==")
+    with open(os.path.join(WEB, "components", "FileUpload.tsx"), encoding="utf-8") as f:
+        failed = f.read().split("} catch (err) {", 1)[1].split("} finally {", 1)[0]
+    check("after a failed upload the field is empty, so the same file can be chosen again", 'inputRef.current.value = "";' in failed, failed)
     print("\n" + ("DONE - all passed" if not FAIL else f"DONE - {len(FAIL)} FAILURE(S): {FAIL}"))
     raise SystemExit(1 if FAIL else 0)
 

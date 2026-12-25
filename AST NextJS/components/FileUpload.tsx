@@ -86,6 +86,8 @@ export default function FileUpload({
       onUploaded({ url, filename: file.name });
     } catch (err) {
       setError(plainError(err));
+      // "Please try again" has to work: a browser says nothing when the same file is chosen while it is still in the field.
+      if (inputRef.current) inputRef.current.value = "";
     } finally {
       setProgress(null);
     }
