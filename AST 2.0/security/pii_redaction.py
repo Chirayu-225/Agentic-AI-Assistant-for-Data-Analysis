@@ -158,7 +158,9 @@ _YEARS = re.compile(r"(?:19|20)\d\d(?:[ -](?:19|20)\d\d){2,3}")
 # (label, compiled pattern, optional validator). Order matters: more
 # specific / checksum-validated patterns first, the loose phone pattern last.
 _PATTERNS: list[tuple[str, re.Pattern, Optional[Callable[[str], bool]]]] = [
-    ("EMAIL", re.compile(r"[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}"), None),
+    # It takes every run of these letters whole and counts it only when an address follows. A pattern that needs the "@" would
+    # start again at each letter of a long run: minutes for one long cell.
+    ("EMAIL", re.compile(r"[a-zA-Z0-9._%+-]+(?:@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,})?"), lambda s: "@" in s),
     ("UPI_ID", re.compile(rf"\b[\w.\-]{{2,64}}@(?:{_UPI_HANDLES})\b", re.IGNORECASE), None),
     ("CREDIT_CARD", re.compile(rf"{_NB}\d(?:[ -]?\d){{12,18}}{_NA}"), _card_ok),
     # 12 digits, first digit 2-9, optionally grouped 4-4-4, Verhoeff-valid.

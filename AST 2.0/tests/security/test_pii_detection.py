@@ -178,6 +178,31 @@ for secret in ("Asha Rao", "asha@x.com", "9876543210"):
 check("multi-table schema prompt is fenced as untrusted data", "BEGIN UNTRUSTED DATA" in text)
 
 print("\n" + "=" * 70)
+print("PART 9 — long text: one cell of a file or one question must not stop the app")
+print("=" * 70)
+import random
+import re
+import time
+for name, long_text in (("letters", "A" * 300_000), ("letters and points", "a." * 150_000), ("digits", "1" * 300_000), ("addresses without an end", "a@" * 150_000)):
+    began = time.perf_counter()
+    out, counts = pii.redact_pii(long_text)
+    took = time.perf_counter() - began
+    check(f"300,000 characters of {name}: under 5 seconds, nothing changed", took < 5 and out == long_text, f"{took:.1f} s, {counts}")
+out, counts = pii.redact_pii("x" * 100_000 + " asha@x.com " + "y" * 100_000)
+check("an address between long runs is still found", counts == {"EMAIL": 1} and "asha@x.com" not in out)
+check("two addresses without a space between them are both found", pii.redact_pii("a@b.com1@c.de")[1] == {"EMAIL": 2})
+
+# The same matches as the plain way to write an address, on 20,000 random texts.
+plain = re.compile(r"[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}")
+email = next((pattern, valid) for label, pattern, valid in pii._PATTERNS if label == "EMAIL")
+draw, other = random.Random(3), []
+for _ in range(20_000):
+    t = "".join(draw.choice(("a", "b", ".", "1", "-", "_", "@", "@", " ", "com", "%", "é")) for _ in range(draw.randint(1, 14)))
+    if [m.group() for m in email[0].finditer(t) if email[1](m.group())] != plain.findall(t):
+        other.append(t)
+check("the same addresses are found as before", not other, str(other[:3]))
+
+print("\n" + "=" * 70)
 if FAIL:
     print(f"DONE — {len(FAIL)} FAILURE(S): {FAIL}")
     sys.exit(1)
