@@ -136,7 +136,7 @@ Make two small files with the columns `day`, `region` and `amount`. *Week 1* hol
 | As A: upload *Week 1*, open **Metrics**, make it a regular table called Orders | It asks until which day the data is complete |
 | *Define a metric*: sum of `amount`, unit ₹, split by `region`, called Net revenue | A preview first; after saving, a chart by week. Check one week with a calculator |
 | Describe a metric in your own words | The form is filled in; nothing is saved before you save it |
-| On **Monitor**, watch Net revenue by week with a target and a rule for each kind: limit, change, unusual | The value beside its target |
+| Open Net revenue under **Metrics** and press *Watch this figure*: by week, with a target and a rule for each kind: limit, change, unusual | It goes to **Monitor**: the value beside its target |
 | Upload *Week 2* as newer data of Orders | Within a minute there is an alert for the last week, with a correct sentence. No AI call was used |
 | Upload a file without `region` as newer data | It is held, with the reason. The figures stay as they were |
 | On **Privacy**, mark `region` of *Week 2* as private, look at the page of the metric, then take the mark off | The groups are not shown while it is marked, with the reason |
