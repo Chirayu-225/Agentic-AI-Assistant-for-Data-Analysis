@@ -73,7 +73,7 @@ def the_rules():
     check("the sentences", [said("limit", {"value": 290, "side": "below", "limit": 300}), said("change", {"value": 290, "before": 400, "beforeStart": "2026-11-30", "percent": -27.5}),
                             said("unusual", {"value": -1234.5, "low": 91.104, "high": 0.0123, "revised": {"to": 7}}, "day")] ==
           ["Net revenue was ₹290 in the week of 7 Dec 2026. That is below the limit of ₹300.", "Net revenue fell by 27.5% in the week of 7 Dec 2026: from ₹400 in the week of 30 Nov 2026 to ₹290.",
-           "Net revenue was −₹1,234.5 on 7 Dec 2026. Usually it is between ₹91.1 and ₹0.0123. This value was revised from −₹1,234.5 to ₹7."],
+           "Net revenue was −₹1,234.50 on 7 Dec 2026. Usually it is between ₹91.10 and ₹0.0123. This value was revised from −₹1,234.50 to ₹7."],
           [said("limit", {"value": 290, "side": "below", "limit": 300}), said("unusual", {"value": -1234.5, "low": 91.104, "high": 0.0123, "revised": {"to": 7}}, "day")])
 
 

@@ -19,6 +19,8 @@ def figure(value, unit: str = "") -> str:
     if "e" in text:
         text = f"{abs(value):.10f}"
     text = text.rstrip("0").rstrip(".") if "." in text else text
+    if unit in _BEFORE and text[-2:-1] == ".":
+        text += "0"                                     # money with decimals has two: ₹2,246.40
     text = f"{unit}{text}" if unit in _BEFORE else f"{text}%" if unit == "%" else f"{text} {unit}" if unit else text
     return ("−" if value < 0 and text.strip("0.") else "") + text
 

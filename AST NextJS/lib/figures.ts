@@ -12,7 +12,8 @@ const minus = (text: string) => text.replace("-", "−");
 /** null: there is no value, which is never written as 0. */
 export function figure(value: number | null | undefined, unit = ""): string {
   if (value === null || value === undefined) return "not available";
-  return signed(minus((value !== 0 && Math.abs(value) < 0.1 ? fine : full).format(value)), unit);
+  const text = minus((value !== 0 && Math.abs(value) < 0.1 ? fine : full).format(value));
+  return signed(BEFORE.includes(unit) && /\.\d$/.test(text) ? `${text}0` : text, unit); // money with decimals has two: ₹2,246.40
 }
 
 export const tick = (value: number): string => minus((Math.abs(value) >= 10_000 ? short : full).format(value));

@@ -63,7 +63,7 @@ process.stdout.write(JSON.stringify({
   week: [[{}, true], [{ making: true }, true], [{ week: { ...weekly.week, missing: [] } }, true], [{ week: { ...weekly.week, watched: false } }, true], [{}, false], [{ briefs: [brief({})] }, true], [{ schedule: null }, true]].map(([o, may]) => out(h(load("components/BriefsHome").WeekNote, { list: { ...weekly, ...o }, mayChange: may }))),
   pdf: load("lib/briefPdf").briefParts(brief({ state: "approved", decidedAt: "2026-12-14T00:00:00Z", decidedBy: "dan@example.com" })).map((p) => load("lib/briefPdf").forPdf(p.text)), signs: ["−₹110", "नमस्ते 5", "é “x” – 3 €", "a\u0007b"].map(load("lib/briefPdf").forPdf),
   daily: [[null, true], [null, false], [plan({}), false], [plan({ enabled: false, stopped: "It switched itself off." }), true], [plan({ lastState: "failed", lastSaid: "Google asked for <b>a sign-in</b>." }), true]].map(([schedule, mayChange]) => out(h(load("components/DailySheet").default, { feedId: "f", schedule, mayChange, onChanged() {} }))),
-  figures: [[0, "₹"], [null, "₹"], [-1234.567, "₹"], [0.0123, ""], [12.5, "%"], [3, "kg"]].map((a) => fig.figure(...a)),
+  figures: [[0, "₹"], [null, "₹"], [-1234.567, "₹"], [0.0123, ""], [12.5, "%"], [3, "kg"], [2246.4, "₹"], [-0.5, "$"], [2246.4, "kg"], [1234, "₹"]].map((a) => fig.figure(...a)),
   changes: [[100, 112.5], [0, 5], [-10, 5], [100, 100], [null, 5], [200, 100]].map((a) => fig.change(...a, "₹")),
   ticks: [fig.ticks(0, 97), fig.ticks(-40, 1200), fig.ticks(0, 0), fig.ticks(0, 0.07)],
   definition: mf.toDefinition(mf.toForm(definition), columns), typed: mf.toDefinition({ ...mf.EMPTY, part: { agg: "count", column: "x" }, filters: [{ column: "amount", op: "in", value: "1, 2.5" }, { column: "region", op: "in", value: "North, 5" }, { column: "paid", op: "=", value: "yes" }, { column: "region", op: "is_null", value: "left over" }] }, columns),
@@ -150,7 +150,7 @@ def main():
     check("the PDF says the same: approval, figures, typed marks, what is left out", all(x in said for x in ("Approved by dan@example.com", "Net fell by 27.5%", "[typed by ben@example.com, not computed]", "Rs 290, -27.5% against Rs 400", "target Rs 320", "Stock is left out")), said)
     check("... and a minus or a currency never disappears; what cannot be shown is a question mark, and is told", o["signs"][0] == ["-Rs 110", False] and o["signs"][1][1] is True and o["signs"][1][0].endswith(" 5") and "?" in o["signs"][1][0] and o["signs"][2] == ['é "x" - 3 EUR ', False] and o["signs"][3] == ["a?b", True], o["signs"])
     print("\n== figures ==")
-    check("how they are written", o["figures"] == ["₹0", "not available", "−₹1,234.57", "0.0123", "12.5%", "3 kg"], o["figures"])
+    check("how they are written", o["figures"] == ["₹0", "not available", "−₹1,234.57", "0.0123", "12.5%", "3 kg", "₹2,246.40", "−$0.50", "2,246.4 kg", "₹1,234"], o["figures"])
     check("a change from 0 or from below 0 is a difference, not a percentage", o["changes"] == ["+12.5%", "+₹5", "+₹15", "no change", "", "−50%"], o["changes"])
     check("clean steps on the axis", o["ticks"] == [[0, 25, 50, 75, 100], [-500, 0, 500, 1000, 1500], [0, 1], [0, 0.02, 0.04, 0.06, 0.08]], o["ticks"])
     print("\n== the form ==")
