@@ -4,6 +4,7 @@ import { CHECK_TOOLTIPS } from "@/lib/checkTooltips";
 import { useEffect, useState } from "react";
 import type { UploadedFile } from "@/components/FileUpload";
 import DataSourcePicker, { ImportedDataset } from "@/components/DataSourcePicker";
+import { useWorkspace } from "@/components/OpenWorkspace";
 import JoinResult, { RelationshipMap } from "@/components/JoinResult";
 import type { JoinFile } from "@/components/OpenFile";
 import SaveNote from "@/components/SaveNote";
@@ -74,6 +75,7 @@ export default function MultiTableTab({
 }) {
   const [datasets, setDatasets] = useState<RegisteredDataset[]>([]);
   const [showUploadSlot, setShowUploadSlot] = useState(true);
+  const { mayChange } = useWorkspace();
   const [query, setQuery] = useState("");
   const [running, setRunning] = useState(false);
   const tables = datasets.map((d) => d.url).join("\n");
@@ -203,7 +205,7 @@ export default function MultiTableTab({
           // MULTI-DATASET QUERY
         </p>
         <p className="font-mono text-sm text-muted mb-4">
-          Add 2 or more datasets — upload a file, paste a Google Drive link, or connect a PostgreSQL or MySQL table — give each a short name, then ask a question that spans
+          {mayChange ? "Add 2 or more datasets — upload a file, paste a Google Drive link, or connect a PostgreSQL or MySQL table — give each a short name, then ask" : "Ask"} a question that spans
           them — joins, aggregations across files, anything a SQL query could answer. Runs on
           real SQL (DuckDB) inside the same sandboxed pipeline as every other query in this
           app, not a text summary — no numbers here are guessed.
@@ -245,7 +247,7 @@ export default function MultiTableTab({
           </p>
         )}
 
-        {showUploadSlot ? (
+        {!mayChange ? null : showUploadSlot ? (
           <DataSourcePicker datasetNumber={datasets.length + 1} onImported={handleDatasetUploaded} onImportedMany={handleDatasetsImported} />
         ) : (
           <button

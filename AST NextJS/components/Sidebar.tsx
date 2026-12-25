@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { useClock } from "@/lib/useClock";
 import FileUpload, { UploadedFile } from "@/components/FileUpload";
 import DataSourcePicker from "@/components/DataSourcePicker";
+import { useWorkspace } from "@/components/OpenWorkspace";
 import { ask } from "@/lib/ask";
 
 interface StatRowProps {
@@ -75,6 +76,7 @@ export default function Sidebar({
   const [collapsed, setCollapsed] = useState(false);
   const time = useClock();
   const health = useBackendHealth();
+  const { mayChange } = useWorkspace(); // a viewer adds nothing, so nothing to add with is offered
 
   if (collapsed) {
     return (
@@ -125,23 +127,25 @@ export default function Sidebar({
         <StatRow label="EMBEDDINGS" value="LOCAL · CPU" />
       </div>
 
-      <div className="border-t border-border pt-4 flex flex-col gap-5">
-        {/* Spreadsheet data: a local file, a Google Drive / Sheets link, or a PostgreSQL / MySQL table.
-            Every source lands as the same {url, filename} an upload gives (see DataSourcePicker). */}
-        <DataSourcePicker
-          compact
-          singleDataset
-          title="// DATA INGEST — SPREADSHEET"
-          onImported={(f) => onCsvUploaded({ url: f.url, filename: f.filename })}
-        />
-        <FileUpload
-          compact
-          onUploaded={onDocUploaded}
-          accept=".pdf,.docx,.txt,.md"
-          label="// DATA INGEST — DOCUMENT"
-          helperText="200MB per file • PDF, DOCX, TXT..."
-        />
-      </div>
+      {mayChange && (
+        <div className="border-t border-border pt-4 flex flex-col gap-5">
+          {/* Spreadsheet data: a local file, a Google Drive / Sheets link, or a PostgreSQL / MySQL table.
+              Every source lands as the same {url, filename} an upload gives (see DataSourcePicker). */}
+          <DataSourcePicker
+            compact
+            singleDataset
+            title="// DATA INGEST — SPREADSHEET"
+            onImported={(f) => onCsvUploaded({ url: f.url, filename: f.filename })}
+          />
+          <FileUpload
+            compact
+            onUploaded={onDocUploaded}
+            accept=".pdf,.docx,.txt,.md"
+            label="// DATA INGEST — DOCUMENT"
+            helperText="200MB per file • PDF, DOCX, TXT..."
+          />
+        </div>
+      )}
     </aside>
   );
 }

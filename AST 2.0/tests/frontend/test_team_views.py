@@ -30,6 +30,7 @@ const team = (role) => out(h(panel.TeamView, { busy: false, onChange() {}, team:
   members: [member({ you: role === "owner" }), member({ id: "b", email: "ben@example.com", role: "editor", you: role !== "owner" })], invitations: role === "owner" ? [{ id: "i", email: "cleo@example.com", role: "viewer", expiresAt: "2026-01-06T10:00:00+00:00" }] : [] } }));
 const ds = { id: "a", name: "orders.csv", source: "upload", bytes: 10, rows: 1, columns: 1, versions: 1, createdAt: "2025-12-01T10:00:00+00:00", changedAt: "2025-12-01T10:00:00+00:00" };
 const data = (more) => out(h(lists.DatasetRows, { datasets: [{ ...ds, ...more }], opening: null, onOpen() {} }));
+const Sidebar = load("components/Sidebar").default, Join = load("components/MultiTableTab").default, adds = { onCsvUploaded() {}, onDocUploaded() {} };
 const seen = [];
 global.fetch = async (p, init) => (seen.push([p, init?.method ?? "GET", Object.fromEntries(new Headers(init?.headers).entries())]), {});
 const from = (pathname, p, init) => { global.window = { location: { pathname } }; return ask(p, init); };
@@ -40,6 +41,8 @@ process.stdout.write(JSON.stringify({
   joined: [["", "/"], ["", "/history"], [ID, "/"], [ID, "/history"]].map(([w, p]) => address.inWorkspace(w, p)), asked: seen,
   link: within(h(space.WorkspaceLink, { href: "/history" }, "x")), plainLink: out(h(space.WorkspaceLink, { href: "/history" }, "x")),
   button: within(h(Switch)), none: out(h(Switch)), viewer: within(h(space.ViewerNotice), { mayChange: false }), editor: within(h(space.ViewerNotice)),
+  sidebarViewer: within(h(Sidebar, adds), { mayChange: false }), sidebarEditor: within(h(Sidebar, adds)),
+  joinViewer: within(h(Join, {}), { mayChange: false }), joinEditor: within(h(Join, {})),
   notice: within(h(Notice), { invitations: [invitation] }), noNotice: within(h(Notice)), owner: team("owner"), member: team("editor"),
   named: data({ addedBy: "ben@example.com" }), unnamed: data({}), answer: out(h(list.HistoryRows, { items: [row({ addedBy: "a former member" })] })),
   document: out(h(docs.DocumentRows, { documents: [docRow({ addedBy: "ben@example.com" })], opening: null, onOpen() {} })), page: within(h(list.default, { firstTab: "all", firstSearch: "" })),
@@ -92,6 +95,10 @@ def main():
     print("\n== the pages ==")
     check("the switch names the open workspace, as text", "Sales &lt;b&gt;" in o["button"] and 'aria-haspopup="menu"' in o["button"] and o["none"] == "", o["button"])
     check("a viewer is told so, an editor sees nothing", "You are a viewer in Sales" in words(o["viewer"]) and o["editor"] == "")
+    offered = lambda shown: [x for x in ("DATA INGEST", "ADD DATASET", "DOCUMENT", "Google Drive", "type=\"file\"") if x in shown]
+    check("a viewer is offered nothing to add a file with, in the sidebar or on Join Datasets", offered(o["sidebarViewer"]) == [] == offered(o["joinViewer"]) and "BACKEND" in o["sidebarViewer"],
+          (offered(o["sidebarViewer"]), offered(o["joinViewer"])))
+    check("... an editor is", len(offered(o["sidebarEditor"])) >= 3 and "ADD DATASET" in o["joinEditor"], (offered(o["sidebarEditor"]), offered(o["joinEditor"])))
     check("an invitation says who, which team, which role and until when, with two buttons", "asha@example.com invites you to the team “Finance &lt;i&gt;” as viewer." in words(o["notice"]) and "ends on 6 Jan" in words(o["notice"])
           and len(re.findall(r">(Join|Decline)</button>", o["notice"])) == 2 and o["noNotice"] == "", words(o["notice"]))
     check("an owner can change roles, remove, invite, withdraw and rename", all(x in o["owner"] for x in ('aria-label="Role of ben@example.com"', 'aria-label="Remove ben@example.com"', 'aria-label="Leave this team"',
