@@ -13,6 +13,7 @@ import SentToAi from "@/components/SentToAi";
 import type { MultiTableQueryResponse, PiiReport, PiiScanResponse } from "@/lib/pythonClient";
 import { plainError } from "@/lib/plainError";
 import { ask } from "@/lib/ask";
+import { LONGEST_QUESTION } from "@/lib/limits";
 
 interface RegisteredDataset extends UploadedFile {
   alias: string;
@@ -259,6 +260,7 @@ export default function MultiTableTab({
             <input
               type="text"
               value={query}
+              maxLength={LONGEST_QUESTION}
               onChange={(e) => setQuery(e.target.value)}
               onKeyDown={(e) => e.key === "Enter" && handleRunQuery()}
               disabled={running}

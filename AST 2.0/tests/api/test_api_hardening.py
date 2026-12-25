@@ -99,6 +99,20 @@ def main():
         check("no remote download was ever attempted", remote_calls["n"] == 0)
         check("refusals are audited", any(x["event"] == "blocked_remote_url" for x in log_records()))
 
+        print("\n" + "=" * 70); print("PART 2c — a question, a name and a list have an upper size"); print("=" * 70)
+        file = {"fileUrl": "local://x1", "filename": "a.csv"}
+        loaded = fetches["n"]
+        for path, sent in (("/analyze", {**file, "query": "a" * 5001}), ("/profile", {**file, "filename": "a" * 1001}), ("/profile", {**file, "fileUrl": "a" * 2001}),
+                           ("/rag/query", {"docId": "d", "filename": "a.pdf", "query": "a" * 5001}),
+                           ("/multi-table/query", {"datasets": [{**file, "alias": "a"}] * 51, "query": "q"}),
+                           ("/auto-analyze/follow-up", {**file, "question": "q", "insights": [{"finding": "f", "action": "a"}] * 101})):
+            r = c.post(path, json=sent, headers=H)
+            check(f"{path} refuses what is too long ({max(sent, key=lambda k: len(sent[k]))})", r.status_code == 422, f"{r.status_code} {r.text[:200]}")
+        check("and no file was loaded for them", fetches["n"] == loaded)
+        import pathlib, re
+        shown = re.search(r"LONGEST_QUESTION = (\d+)", (pathlib.Path(api.__file__).parent.parent / "AST NextJS" / "lib" / "limits.ts").read_text(encoding="utf-8"))
+        check("the pages stop at the same length", api.AnalyzeRequest(**file, query="a" * int(shown[1])) and int(shown[1]) == 5000)
+
         print("\n" + "=" * 70); print("PART 3 — rate limiting (real 429s)"); print("=" * 70)
         signed.reset_limits()
         codes = [c.post("/clean", json={"fileUrl": "local://rl", "filename": "a.csv"}, headers=H).status_code for _ in range(32)]

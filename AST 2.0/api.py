@@ -288,16 +288,23 @@ async def audit_requests(request: Request, call_next):
         audit_log.end_request(token)
 
 
+# What a request may hold at most. The pages stop a person at the same length of a question (lib/limits.ts).
+Address = Annotated[str, Field(max_length=2000)]
+FileName = Annotated[str, Field(max_length=1000)]            # also the name of a column
+Question = Annotated[str, Field(max_length=5000)]
+Told = Annotated[str, Field(max_length=20_000)]              # a finding or an answer that the page sends back
+
+
 class AnalyzeRequest(BaseModel):
-    fileUrl: str
-    filename: str
-    query: str
+    fileUrl: Address
+    filename: FileName
+    query: Question
     withoutRules: bool = False              # the saved rules of the workspace are switched off for this question
 
 
 class RagIndexRequest(BaseModel):
-    fileUrl: str
-    filename: str
+    fileUrl: Address
+    filename: FileName
     again: bool = False         # index it again although its index is there: a new scan, a new index
 
 
@@ -306,65 +313,65 @@ class RagIndexJobRequest(BaseModel):
 
 
 class RagQueryRequest(BaseModel):
-    docId: str
-    filename: str
-    query: str
+    docId: Annotated[str, Field(max_length=64)]
+    filename: FileName
+    query: Question
 
 
 class RagInsightsRequest(BaseModel):
-    docId: str
-    filename: str
+    docId: Annotated[str, Field(max_length=64)]
+    filename: FileName
 
 
 class ProfileRequest(BaseModel):
-    fileUrl: str
-    filename: str
+    fileUrl: Address
+    filename: FileName
 
 
 class PiiScanRequest(BaseModel):
-    fileUrl: str
-    filename: str
+    fileUrl: Address
+    filename: FileName
 
 
 class CleanRequest(BaseModel):
-    fileUrl: str
-    filename: str
+    fileUrl: Address
+    filename: FileName
 
 
 class FileRequest(BaseModel):
-    fileUrl: str
-    filename: str
+    fileUrl: Address
+    filename: FileName
 
 
 class FillRequest(FileRequest):
     # also label the text blanks nothing in the file can fill with "Unknown" (a separate, explicit click)
     unknown: bool = False
-    unknownColumns: list[str] = []      # label just these columns' text blanks "Unknown" (the user's per-column answer)
+    unknownColumns: list[FileName] = Field(default=[], max_length=5000)    # label just these columns' text blanks "Unknown" (the user's per-column answer)
 
 
 class ScaleRequest(FileRequest):
-    columns: list[str] = []             # the columns the user said to divide by 1000 (the values are re-found server side)
+    columns: list[FileName] = Field(default=[], max_length=5000)    # the columns the user said to divide by 1000 (the values are re-found server side)
 
 
 class AuditRequest(FileRequest):
-    scope: str = "clean"                # "agent" once the agent has run: the audit then covers its steps too
+    scope: Annotated[str, Field(max_length=20)] = "clean"      # "agent" once the agent has run: the audit then covers its steps too
     offset: int = 0
     limit: int = 100
-    rule: str | None = None
-    column: str | None = None
-    action: str | None = None
-    q: str | None = None
+    rule: FileName | None = None
+    column: FileName | None = None
+    action: FileName | None = None
+    q: FileName | None = None
     refresh: bool = False
 
 
 class AutoAnalyzeRequest(BaseModel):
-    fileUrl: str
-    filename: str
+    fileUrl: Address
+    filename: FileName
 
 
 class ChartRedoRequest(BaseModel):
-    fileUrl: str
-    filename: str
+    fileUrl: Address
+    filename: FileName
     title: str = Field(max_length=300)
     spec: str = Field(max_length=2000)
     why: str = Field(default="", max_length=300)
@@ -372,33 +379,33 @@ class ChartRedoRequest(BaseModel):
 
 
 class InsightItem(BaseModel):
-    finding: str
-    action: str
+    finding: Told
+    action: Told
 
 
 class QaPair(BaseModel):
-    question: str
-    answer: str
+    question: Question
+    answer: Told
 
 
 class FollowUpRequest(BaseModel):
-    fileUrl: str
-    filename: str
-    insights: list[InsightItem]
-    question: str
-    priorQa: list[QaPair] = []
+    fileUrl: Address
+    filename: FileName
+    insights: list[InsightItem] = Field(max_length=100)
+    question: Question
+    priorQa: list[QaPair] = Field(default=[], max_length=500)
     reportId: str = Field(default="", max_length=64)
 
 
 class DatasetRef(BaseModel):
-    alias: str
-    fileUrl: str
-    filename: str
+    alias: FileName
+    fileUrl: Address
+    filename: FileName
 
 
 class MultiTableQueryRequest(BaseModel):
-    datasets: list[DatasetRef]
-    query: str
+    datasets: list[DatasetRef] = Field(max_length=50)
+    query: Question
 
 
 class JoinResultRequest(BaseModel):

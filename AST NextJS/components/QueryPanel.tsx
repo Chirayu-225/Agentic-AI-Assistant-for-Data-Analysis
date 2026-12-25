@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { LONGEST_QUESTION } from "@/lib/limits";
 
 const EXAMPLE_QUERIES = [
   "What are the top 5 rows by sales?",
@@ -36,6 +37,7 @@ export default function QueryPanel({
       <form onSubmit={handleSubmit} className="flex gap-3">
         <input
           value={query}
+          maxLength={LONGEST_QUESTION}
           onChange={(e) => setQuery(e.target.value)}
           disabled={disabled}
           placeholder={

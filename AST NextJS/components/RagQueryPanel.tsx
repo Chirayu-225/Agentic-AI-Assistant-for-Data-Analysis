@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { LONGEST_QUESTION } from "@/lib/limits";
 
 const EXAMPLE_QUERIES = [
   "What is this document about?",
@@ -37,6 +38,7 @@ export default function RagQueryPanel({
       <form onSubmit={handleSubmit} className="flex gap-3">
         <input
           value={query}
+          maxLength={LONGEST_QUESTION}
           onChange={(e) => setQuery(e.target.value)}
           disabled={disabled}
           placeholder={

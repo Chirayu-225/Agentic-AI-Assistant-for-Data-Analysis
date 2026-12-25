@@ -13,6 +13,7 @@ import SaveNote from "@/components/SaveNote";
 import { CHECK_TOOLTIPS } from "@/lib/checkTooltips";
 import { plainError } from "@/lib/plainError";
 import { ask } from "@/lib/ask";
+import { LONGEST_QUESTION } from "@/lib/limits";
 
 export const MAX_REDOS = 2;
 export const FAILED_TEXT = "This chart could not be drawn.";
@@ -192,6 +193,7 @@ function FollowUpSection({
           <input
             type="text"
             value={question}
+            maxLength={LONGEST_QUESTION}
             onChange={(e) => setQuestion(e.target.value)}
             onKeyDown={(e) => e.key === "Enter" && handleAsk()}
             disabled={asking}
