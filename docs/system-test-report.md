@@ -64,17 +64,29 @@ Upload a file while the app cannot be reached. The page says "Please try again".
 
 The questions about data, documents and joins, the names of files, the list of tables of a join and the earlier questions of a follow-up are taken at any length. It makes fault 1 worse, and a request with thousands of tables is worked on. Other requests of the app do have limits.
 
-### Low faults (listed, not fixed)
+### Low faults (first only listed, fixed afterwards on the same day)
 
-- A file in UTF-16 (Excel: "Unicode text") is read as nonsense columns instead of being refused with a reason. A question about it says that the file has no rows.
-- The web app sends no security headers (against being shown inside another page, for example). The cookie and the check of the sender already prevent the usual attacks.
-- After *Cancel*, Auto-Analyze says that it was cancelled, but not that the data was not changed, as the checklist expects.
-- A viewer still sees the upload buttons on the analysis page. The backend refuses, as it must.
-- Amounts on metric pages can have one decimal (₹2,246.4).
-- "with 1 choices" and "1 notes".
-- "Please try again in a minute" also when the daily quota of a provider is used up.
-- The checklist says that a metric is watched on *Monitor*. The button is on the page of the metric.
-- The checklist does not say that a change of the privacy level ends every "Allow the AI for this file". That is intended, but the row "Strict still answers" needs a second press.
+| Fault | State |
+|---|---|
+| A file in UTF-16 (Excel: "Unicode text") is read as nonsense columns instead of being refused with a reason. A question about it says that the file has no rows. | fixed, c8c0374 |
+| The web app sends no security headers (against being shown inside another page, for example). The cookie and the check of the sender already prevent the usual attacks. | fixed, 3083546 |
+| After *Cancel*, Auto-Analyze says that it was cancelled, but not that the data was not changed, as the checklist expects. | fixed, 1d4dd33 |
+| A viewer still sees the upload buttons on the analysis page. The backend refuses, as it must. | fixed, d955c9c |
+| Amounts on metric pages can have one decimal (₹2,246.4). | fixed, 7a0070c |
+| "with 1 choices" and "1 notes". | fixed, 845afe7 |
+| "Please try again in a minute" also when the daily quota of a provider is used up. | fixed, 0810164 |
+| The checklist says that a metric is watched on *Monitor*. The button is on the page of the metric. | fixed, 820d1d8 |
+| The checklist does not say that a change of the privacy level ends every "Allow the AI for this file". That is intended, but the row "Strict still answers" needs a second press. | fixed, f17815a |
+
+How they were fixed, where it is more than a change of words:
+
+- **UTF-16.** A CSV or text file with a byte order mark is turned into UTF-8 when it comes in, so the copy the app keeps is in UTF-8, not byte for byte the file that was chosen. A file whose first line holds empty bytes (UTF-16 without the mark, or not text) is refused with a reason. A UTF-16 file stored before this change is converted each time it is read.
+- **Headers.** Every page, file and answer of the web app says: not to be framed (`X-Frame-Options`, `frame-ancestors 'none'`), no guessing of the content type, and `strict-origin-when-cross-origin` for the referrer. This is not a full content security policy.
+- **Money** means the units ₹ $ € £ ¥, as before. It applies to the pages and to the sentences of alerts and briefs. Sentences that were saved earlier stay as they were.
+
+Two expectations of existing tests asked for the old behaviour and were changed with it: the ending of the message when the daily quota is used up, and the amounts "₹1,234.5" and "₹91.1" in one alert sentence.
+
+Seen while fixing, and left: the cleaning page can also say "1 automatic steps".
 
 ## The manual checklist
 
@@ -83,7 +95,7 @@ The questions about data, documents and joins, the names of files, the list of t
 | Section | Rows | Result |
 |---|---|---|
 | Sign-in and two accounts | 4 | All passed with stand-in providers. The real ones cannot be tested by me |
-| Real model answers | 8 | The steps all passed (figures, Auto-Analyze and follow-up, close and reopen, cancel, join, documents, B sees "not available"). The quality of real answers cannot be tested by me. Cancel: see the low faults |
+| Real model answers | 8 | The steps all passed (figures, Auto-Analyze and follow-up, close and reopen, cancel, join, documents, B sees "not available"). The quality of real answers cannot be tested by me. Cancel: the low fault about its words is fixed |
 | Restart and history | 4 | All passed |
 | Limits | 1 | Passed. B can still ask |
 | Teams | 6 | All passed |
@@ -94,7 +106,7 @@ The questions about data, documents and joins, the names of files, the list of t
 | Cleaning | 4 | Row 1 **failed** (fault 4), and passes since the fix. Row 2 and 4 passed. Row 3 passed with a made-up file; your own export and Excel cannot be tested by me |
 | Where both meet | 5 | All passed |
 | Service page | 5 | All passed |
-| Look at the cleaning | 6 | All passed ("with 1 choices" is a low fault) |
+| Look at the cleaning | 6 | All passed ("with 1 choices" was a low fault, fixed) |
 | Words, yes and no, and stand-ins for missing | 5 | All passed |
 | Values that look wrong | 3 | All passed |
 | Help of the AI with cleaning | 4 | All passed with a stand-in. The quality of real suggestions cannot be tested by me |
@@ -128,6 +140,12 @@ The questions about data, documents and joins, the names of files, the list of t
 - No migration was added.
 
 A file that loses lines between two quotation marks (fault 3) still gives figures without those lines, as in Excel. The app now says so and names the line; it does not guess where the value should have ended.
+
+## After the fixes of the low faults
+
+- All 216 test modules passed, none skipped. The evaluation gate, the type check and the production build passed.
+- In the running app: sign-in with both stand-in providers, the headers, a page that tries to frame the app, a chart of Auto-Analyze, the downloads of a join (CSV, Excel) and of a brief (PDF), a UTF-16 file and an unreadable one, *Cancel*, a viewer's pages and a target with one decimal all behaved as expected. The quota message and the two plurals are covered by their tests.
+- No migration was added.
 
 ## Not tested
 
