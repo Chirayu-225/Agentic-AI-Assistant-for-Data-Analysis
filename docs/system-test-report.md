@@ -12,14 +12,14 @@ Severity: *critical* stops the service or exposes data, *high* shows wrong figur
 
 | No. | Severity | Fault | State |
 |---|---|---|---|
-| 1 | critical | A long run of letters in one cell or one question freezes the backends for everybody | open |
-| 2 | high | An answer that comes late is shown under another file | open |
-| 3 | medium | Rows between two stray quotation marks vanish, and nothing says so | open |
-| 4 | medium | The cleaning report gives a wrong number of rows | open |
-| 5 | medium | Sums are shown with digits that are not real | open |
-| 6 | medium | Code of the AI that gives no result is shown and saved as an answer | open |
-| 7 | medium | After a failed upload the same file cannot be chosen again | open |
-| 8 | medium | Questions and lists in requests have no upper size | open |
+| 1 | critical | A long run of letters in one cell or one question freezes the backends for everybody | fixed, 20d6e65 |
+| 2 | high | An answer that comes late is shown under another file | fixed, b93d0f4 |
+| 3 | medium | Rows between two stray quotation marks vanish, and nothing says so | fixed, 57ab68b |
+| 4 | medium | The cleaning report gives a wrong number of rows | fixed, 03468fe |
+| 5 | medium | Sums are shown with digits that are not real | fixed, 2684a71 |
+| 6 | medium | Code of the AI that gives no result is shown and saved as an answer | fixed, b90e0b9 |
+| 7 | medium | After a failed upload the same file cannot be chosen again | fixed, e9b0156 |
+| 8 | medium | Questions and lists in requests have no upper size | fixed, d787615 |
 
 ### 1. A long run of letters freezes the backends (critical)
 
@@ -91,7 +91,7 @@ The questions about data, documents and joins, the names of files, the list of t
 | Access for outside AI programs | 4 | All passed |
 | A real AI program | 14 | 13 passed with the real bridge and a program that speaks MCP. That a model asks before it uses a tool, and Claude Desktop and Claude Code themselves, cannot be tested by me |
 | Metrics, monitoring and briefs | 17 | 16 passed. The shared Google Sheet cannot be tested by me |
-| Cleaning | 4 | Row 1 **failed** (fault 4). Row 2 and 4 passed. Row 3 passed with a made-up file; your own export and Excel cannot be tested by me |
+| Cleaning | 4 | Row 1 **failed** (fault 4), and passes since the fix. Row 2 and 4 passed. Row 3 passed with a made-up file; your own export and Excel cannot be tested by me |
 | Where both meet | 5 | All passed |
 | Service page | 5 | All passed |
 | Look at the cleaning | 6 | All passed ("with 1 choices" is a low fault) |
@@ -106,20 +106,30 @@ The questions about data, documents and joins, the names of files, the list of t
 
 ## What held
 
-- **Figures.** Sum, average, median, smallest, largest, count and different values, groups with blanks, conditions with `%`, `_` and `'`, the first five, joins, and metrics by day, week and month (sum, ratio, different values, filtered, median) are equal to my own calculation, apart from the digits of fault 5.
+- **Figures.** Sum, average, median, smallest, largest, count and different values, groups with blanks, conditions with `%`, `_` and `'`, the first five, joins, and metrics by day, week and month (sum, ratio, different values, filtered, median) are equal to my own calculation, apart from the digits of fault 5 (fixed).
 - **Access.** 122 addresses were tried as a stranger, a removed member, somebody whose invitation was withdrawn and somebody who had not accepted yet: always "not found". A viewer could change nothing (50 addresses), an editor nothing that belongs to an owner. The rows of the database were compared before and after. Eleven kinds of forged sign-in were refused.
 - **What reaches the AI.** Values of private columns, addresses and masked names did not reach the stand-in at any level tried. *Strict* sent no value of a cell. *No AI* sent nothing.
 - **Outside AI programs.** Private columns, single people, "everybody but the smallest" and the second file of a table about people were refused, also after the first file was deleted. An ended token stays ended.
 - **Hostile content.** Orders in cells, file names, column names and documents stayed data. Ten ways out of the sandbox and six harmful SQL statements were refused. Scripts in the names of teams, files and notes were shown as text. Zip bombs and XML bombs were refused.
 - **Failures.** A killed worker is started again and its job is done after its lease. A killed backend comes back while the other one answers. With the database stopped every page and address says so in one sentence, and works again without a restart. Errors of the AI (limits, daily quota, outage, wrong key, empty or broken replies) go to the backup and then to a plain sentence without the text of the provider. A sixth waiting job is refused in words. Of two people who change one metric, one brief or one role at the same moment, one wins and the other is told; a team always keeps an owner.
-- **Broken files.** 21 kinds of odd files and 6 of documents each got a table or a sentence, never a server error. The exceptions are fault 1 and fault 3.
+- **Broken files.** 21 kinds of odd files and 6 of documents each got a table or a sentence, never a server error. The exceptions were fault 1 and fault 3.
 
 ## Upgrade
 
 - **Empty database:** all 43 migrations were applied. A second run had nothing to do.
 - **Database at 0029 with data:** there are no files 0024 to 0029, so "at 0029" is the state after 0023. The version of the app from that time put the data in. The 20 newer migrations were applied; the content was the same before and after, the audit chain stayed intact, a private mark and an old access token were still in force, and deletion worked.
 
+## After the fixes
+
+- All 215 test modules passed, none skipped (with the bridge for outside AI programs).
+- The evaluation gate passed, with no wrong answer that was called checked.
+- The type check and the production build passed.
+- The steps of faults 1, 2, 3, 5, 7 and 8 were repeated in the running app. The slowest reply to `/health` while files with 300,000 letters in one cell were read was 0.4 s. Faults 4 and 6 are covered by their tests.
+- No migration was added.
+
+A file that loses lines between two quotation marks (fault 3) still gives figures without those lines, as in Excel. The app now says so and names the line; it does not guess where the value should have ended.
+
 ## Not tested
 
 - Google and GitHub themselves, real models, Claude Desktop and Claude Code, a real shared Google Sheet, your own export against Excel.
-- The memory limit for code of the AI, which the system only enforces on Linux.
+- The memory limit for code of the AI. It is switched on, but it was not attacked, so as not to disturb the computer.
