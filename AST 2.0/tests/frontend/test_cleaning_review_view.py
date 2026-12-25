@@ -24,6 +24,7 @@ def check(label, cond, detail=""):
 SCRIPT = r"""
 const C = load("components/CleaningCards").default, { effectWords } = load("lib/cleaning");
 const { Working } = load("components/CleaningReview");
+const { notesWords, applyWords } = load("components/CleaningCards");
 const choice = (key, more) => ({ key, words: "words of " + key, chosen: false, ...more });
 const item = (n, more) => ({ question: "q" + n, rule: "placeholder_number", column: "c" + n, words: "`c" + n + "` holds <b>999999</b>", count: 2, seen: "s" + n, chosen: "",
   choices: [choice("blank", { cells: 2, blank: 2, sum: ["100", "40"], examples: [{ line: 8, before: "999999", after: "" }] }), choice("keep", {})], ...more });
@@ -43,6 +44,7 @@ process.stdout.write(JSON.stringify({
   lockedHelp: show({ you: false, right: "", help: { state: "offer", roles: [] } }),
   suggested: show({ waiting: [{ rule: "x", count: 2, items: [item(1, { suggested: "blank" })] }] }),
   answered: show({ answered: [item(9, { chosen: "blank" })] }),
+  oneNote: show({ said: [{ rule: "r", words: "A note." }] }), plurals: [notesWords(1), notesWords(2), applyWords(true, 1), applyWords(true, 2), applyWords(true, 0), applyWords(false, 1), applyWords(false, 0)],
   effect: effectWords(item(1).choices[0]), rows: effectWords({ key: "k", words: "", chosen: false, rows: 1, sums: [{ column: "a", before: "9", after: "7" }] }),
 }));
 """
@@ -51,6 +53,8 @@ process.stdout.write(JSON.stringify({
 def main():
     seen = views.render(SCRIPT)
     one, words = seen["one"], views.words(seen["one"])
+    check("one is written as one", seen["plurals"] == ["1 note that needs no decision", "2 notes that need no decision", "Use the new cleaning with 1 choice", "Use the new cleaning with 2 choices",
+          "Use the new cleaning", "Apply 1", "Apply"] and "1 note that needs no decision" in views.words(seen["oneNote"]), (seen["plurals"], views.words(seen["oneNote"])[:600]))
     check("nothing is ticked in advance", 'type="radio"' in one and "checked" not in one.split("automatic steps")[0], one)
     check("nothing can be sent before a choice", "disabled" in one[one.index('type="submit"') - 200:one.index('type="submit"') + 200], one[-900:])
     check("a choice says what it does", seen["effect"] == "2 cells change · 2 blank, with their text beside · the sum goes from 100 to 40" and seen["effect"] in words, seen["effect"])

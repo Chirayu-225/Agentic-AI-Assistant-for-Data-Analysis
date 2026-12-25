@@ -134,6 +134,12 @@ function Help({ page, busy, onAsk }: { page: CleaningPage; busy: boolean; onAsk:
 }
 
 /** The cards themselves. No choice is ticked in advance, and nothing is sent before Apply. */
+export const notesWords = (n: number) => (n === 1 ? "1 note that needs no decision" : `${n} notes that need no decision`);
+
+/** The words of the button. `old`: the cleaning in use is not the newest one, which can be taken without a choice. */
+export const applyWords = (old: boolean, choices: number) =>
+  !old ? `Apply ${choices || ""}`.trim() : choices ? `Use the new cleaning with ${choices} ${choices === 1 ? "choice" : "choices"}` : "Use the new cleaning";
+
 export default function CleaningCards({ page, busy, onApply, onBack, onAsk }: { page: CleaningPage; busy: boolean; onAsk: () => void; onApply: (answers: CleaningAnswer[], agree: boolean) => void; onBack: (version: number, instead: number) => void }) {
   const [chosen, setChosen] = useState<Chosen>({});
   const [all, setAll] = useState(false);
@@ -223,7 +229,7 @@ export default function CleaningCards({ page, busy, onApply, onBack, onAsk }: { 
       )}
       {(page.said ?? []).length > 0 && (
         <details>
-          <summary className="cursor-pointer text-base">{(page.said ?? []).length} notes that need no decision</summary>
+          <summary className="cursor-pointer text-base">{notesWords((page.said ?? []).length)}</summary>
           <ul className="mt-2 list-disc pl-5 text-sm">
             {(page.said ?? []).map((f, i) => (
               <li key={i} className="break-words">
@@ -248,7 +254,7 @@ export default function CleaningCards({ page, busy, onApply, onBack, onAsk }: { 
       {page.you && (
         <div className="flex flex-wrap items-center gap-3">
           <Button type="submit" disabled={busy || (answers.length === 0 && !old)}>
-            {busy ? "Applying..." : old ? (answers.length ? `Use the new cleaning with ${answers.length} choices` : "Use the new cleaning") : `Apply ${answers.length || ""}`.trim()}
+            {busy ? "Applying..." : applyWords(old, answers.length)}
           </Button>
           <p className="text-sm text-muted">It is done again from the file you uploaded and computed twice. If the two differ, nothing changes.</p>
         </div>
