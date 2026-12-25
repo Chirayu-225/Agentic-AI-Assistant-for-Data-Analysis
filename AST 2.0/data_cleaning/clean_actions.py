@@ -18,7 +18,8 @@ import pandas as pd
 from data_cleaning import row_trace
 
 _QUOTED = re.compile(r"'([^']+)'")
-_NUMBER = re.compile(r"(?<![\w.])(\d[\d,]*)(?![\w.])")
+# "3 value(s)", "2 exact duplicate row(s)". A number without such a word after it is an example from the file: "(12,50)".
+_NUMBER = re.compile(r"(?<![\w.,])(\d[\d,]*) (?:[a-z/-]+ ){0,4}?(?:value|row|cell|column|null|record)", re.I)
 
 
 def _norm(name) -> str:

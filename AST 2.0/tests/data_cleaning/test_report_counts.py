@@ -78,6 +78,17 @@ def main():
           not any("nothing was filled" in a["text"] for a in actions), str([a["text"] for a in actions]))
     check("cleaning: the frozen log text itself is unchanged", any("nothing was filled in" in l for l in clean["log"]))
 
+    # ── a number in a sentence that is no count ──────────────────────────────
+    session_cache.clear()
+    with contextlib.redirect_stdout(io.StringIO()):
+        few = get_cleaning_report(b'code,price\n00123,"12,50"\n00456,"8,90"\n', "small.csv")
+    price = [a for a in few["actions"] if a["columns"] == ["price"]]
+    check("cleaning: the example (12,50) in a sentence is not taken for 1,250 rows", price and all(a["rows"] == 2 for a in price), str(price))
+    from data_cleaning.clean_actions import _count
+    told = {"3 value(s) in 'day' aren't dates": 3, "Removed 1,204 exact duplicate row(s), as requested": 1204, "Excluded 2 total/summary row(s)": 2, "Replaced 7 sentinel string null(s) in 'x'": 7,
+            "'price' was left as text: its numbers can be thousands (1,200) or decimals (1.2)": None, "'price' use both 12.50 and 12,50": None}
+    check("cleaning: a count is a number of rows, values or cells", all(_count(t) == n for t, n in told.items()), str({t: _count(t) for t in told}))
+
     # ── after "Fill with Unknown" ────────────────────────────────────────────
     from data_cleaning.fill_service import run_fill
 
