@@ -59,6 +59,9 @@ def _failed(exc: BaseException, where: str, **extra) -> dict:
             "error": str(exc) if isinstance(exc, UserFacingError) else PIPELINE_ERROR, **extra}
 
 
+NO_RESULT = "the code ended without putting anything into `result`"
+
+
 def _run_failed(detail: str, **extra) -> dict:
     """The response when the generated code or SQL failed. errorDetail is shown only next to that code."""
     print(f"[analysis] calculation failed: {detail}", flush=True)
@@ -449,7 +452,7 @@ def _execute_query_against_df(df: pd.DataFrame, query: str, session_id: str, met
         # production should rarely need anywhere near this ceiling — this
         # is a local-dev accommodation, not evidence the pipeline is slow.
         problem = None if shortcut_used else mask.unusable(written)
-        sbr = SandboxResult(False, error=problem) if problem else run_sandboxed(code, df, timeout_seconds=25)
+        sbr = SandboxResult(False, error=problem) if problem else _run_for_a_result(code, df)
 
         # One repair attempt, same as Auto-Analyze charts already get: show
         # the model its own code and the exact error. Generated code varies
@@ -466,7 +469,7 @@ def _execute_query_against_df(df: pd.DataFrame, query: str, session_id: str, met
                 retried = True
                 first_error = sbr.error
                 code = repaired
-                sbr = run_sandboxed(code, df, timeout_seconds=25)
+                sbr = _run_for_a_result(code, df)
                 if not sbr.success:
                     sbr.error = f"{sbr.error} (first attempt: {first_error})"
     except Exception as e:
@@ -508,6 +511,12 @@ def _execute_query_against_df(df: pd.DataFrame, query: str, session_id: str, met
         **basis,
         **{k: v for k, v in shaped.items() if k != "error"},
     }
+
+
+def _run_for_a_result(code: str, df: pd.DataFrame):
+    """Runs the code. When it ends without a result there is no answer: that is an error, so that it is repaired once and never shown as "null"."""
+    done = run_sandboxed(code, df, timeout_seconds=25)
+    return SandboxResult(False, error=NO_RESULT) if done.success and (not done.produced or done.value is None) else done
 
 
 def _build_query_repair_prompt(schema_text: str, query: str, code: str, error: str) -> str:

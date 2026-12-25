@@ -52,6 +52,16 @@ def main():
     r = run_analysis_from_cleaned_df(DF, Q, "t3")
     check("a first-time success makes exactly one LLM call", r.get("success") and len(prompts) == 1 and r.get("retried") is False)
 
+    for name, code in (("nothing is set", "x = 1"), ("None is set", "result = None")):
+        prompts = stub([code, "result = int(df['pts'].sum())"])
+        r = run_analysis_from_cleaned_df(DF, Q, "t4")
+        check(f"{name}: repaired once, and then an answer", r.get("resultData") == 12 and r.get("retried") is True and len(prompts) == 2, str(r)[:200])
+        stub([code, code + "  # again"])
+        r = run_analysis_from_cleaned_df(DF, Q, "t5")
+        check(f"{name} twice: said in words, not shown as an answer", r.get("success") is False and "could not be completed" in (r.get("error") or ""), str(r)[:200])
+    stub(["result = 0"])
+    check("a result of 0 is an answer", run_analysis_from_cleaned_df(DF, Q, "t6").get("resultData") == 0)
+
     print()
     if FAIL:
         print(f"DONE — {len(FAIL)} FAILURE(S): {FAIL}")
