@@ -1385,7 +1385,7 @@ STOPPED_WORK = {
     job_queue.AGENT: "The Data Quality Agent was interrupted because the app was stopped. It was not started again by itself, so that no AI call is made twice.",
 }
 STOPPED_WORK[job_queue.INVESTIGATE] = "The investigation was interrupted because the app was stopped. It was not started again by itself, so that no AI call is made twice."
-CANCELLED_WORK = {job_queue.INVESTIGATE: "The investigation was cancelled.", job_queue.REPORT: "Auto-Analyze was cancelled.", job_queue.AGENT: "The Data Quality Agent was cancelled. Your data was not changed."}
+CANCELLED_WORK = {job_queue.INVESTIGATE: "The investigation was cancelled.", job_queue.REPORT: "Auto-Analyze was cancelled. Your data was not changed.", job_queue.AGENT: "The Data Quality Agent was cancelled. Your data was not changed."}
 
 
 class JobRequest(BaseModel):

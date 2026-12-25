@@ -94,6 +94,7 @@ def main():
     check("(that one call is of the job that waited)", sum("planning an analysis" in c["prompt"] for c in fake_ai.calls()[before:]) == 1 and rows("SELECT attempt FROM jobs WHERE id = %s", held) == [(1,)])
     dataset = next(x for x in datasets.list_all(asha.user_id)[0] if x.name == "a2.csv")
     check("cancelled", send(asha, "/jobs/cancel", {"jobId": second}) == {"success": True, "cancelled": True} and status(asha, second)["cancelled"] is True and "was cancelled" in status(asha, second)["error"], status(asha, second))
+    check("... and that the data was not changed", status(asha, second)["error"] == "Auto-Analyze was cancelled. Your data was not changed.", status(asha, second)["error"])
     now = asked()
     p.go()
     check("(the worker drops it)", p.said("cancelled"), p.log[-5:])
