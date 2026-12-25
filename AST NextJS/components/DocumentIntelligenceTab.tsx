@@ -22,6 +22,7 @@ import type {
 import SentToAi from "@/components/SentToAi";
 import { plainError } from "@/lib/plainError";
 import { ask } from "@/lib/ask";
+import { useStillOpen } from "@/lib/useStillOpen";
 
 type IndexState =
   | { status: "idle" }
@@ -57,6 +58,7 @@ export default function DocumentIntelligenceTab({
   const look = again > 0 && retry?.look === true;
   const [result, setResult] = useState<ResultState>(null);
   const [asking, setAsking] = useState(false);
+  const sent = useStillOpen(file);
   const [elapsed, setElapsed] = useState(0); // seconds spent indexing, shown while it runs
 
   const [progress, setProgress] = useState<Progress | null>(null); // the stage the server last reported
@@ -71,6 +73,7 @@ export default function DocumentIntelligenceTab({
   }, [indexState.status, file]);
 
   useEffect(() => {
+    setAsking(false); // a question about the document before is not waited for here
     if (!file) {
       setIndexState({ status: "idle" });
       setResult(null);
@@ -142,6 +145,7 @@ export default function DocumentIntelligenceTab({
 
   async function handleAsk(query: string) {
     if (indexState.status !== "ready") return;
+    const still = sent();
     setAsking(true);
     setResult(null);
 
@@ -156,16 +160,17 @@ export default function DocumentIntelligenceTab({
         }),
       });
       const data = (await res.json()) as RagQueryResponse;
-      setResult({ kind: "answer", text: data.answer, error: data.error, question: query, sources: data.sources, fallbackUsed: data.llmFallbackUsed, figureCheck: data.figureCheck });
+      if (still()) setResult({ kind: "answer", text: data.answer, error: data.error, question: query, sources: data.sources, fallbackUsed: data.llmFallbackUsed, figureCheck: data.figureCheck });
     } catch (err) {
-      setResult({ kind: "answer", error: plainError(err), question: query });
+      if (still()) setResult({ kind: "answer", error: plainError(err), question: query });
     } finally {
-      setAsking(false);
+      if (still()) setAsking(false);
     }
   }
 
   async function handleGetInsights() {
     if (indexState.status !== "ready") return;
+    const still = sent();
     setAsking(true);
     setResult(null);
 
@@ -179,11 +184,11 @@ export default function DocumentIntelligenceTab({
         }),
       });
       const data = (await res.json()) as RagInsightsResponse;
-      setResult({ kind: "insights", text: data.insights, error: data.error, sources: data.sources, fallbackUsed: data.llmFallbackUsed, figureCheck: data.figureCheck });
+      if (still()) setResult({ kind: "insights", text: data.insights, error: data.error, sources: data.sources, fallbackUsed: data.llmFallbackUsed, figureCheck: data.figureCheck });
     } catch (err) {
-      setResult({ kind: "insights", error: plainError(err) });
+      if (still()) setResult({ kind: "insights", error: plainError(err) });
     } finally {
-      setAsking(false);
+      if (still()) setAsking(false);
     }
   }
 

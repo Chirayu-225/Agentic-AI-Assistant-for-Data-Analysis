@@ -13,6 +13,7 @@ import SentToAi from "@/components/SentToAi";
 import type { MultiTableQueryResponse, PiiReport, PiiScanResponse } from "@/lib/pythonClient";
 import { plainError } from "@/lib/plainError";
 import { ask } from "@/lib/ask";
+import { useStillOpen } from "@/lib/useStillOpen";
 import { LONGEST_QUESTION } from "@/lib/limits";
 
 interface RegisteredDataset extends UploadedFile {
@@ -75,10 +76,14 @@ export default function MultiTableTab({
   const [showUploadSlot, setShowUploadSlot] = useState(true);
   const [query, setQuery] = useState("");
   const [running, setRunning] = useState(false);
+  const tables = datasets.map((d) => d.url).join("\n");
+  const sent = useStillOpen(tables);
   const [result, setResult] = useState<MultiTableQueryResponse | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   // Personal-data report per dataset, keyed by url (uploads are content-addressed, so one scan per file).
   const [pii, setPii] = useState<Record<string, PiiState>>({});
+
+  useEffect(() => setRunning(false), [tables]); // a question about other tables is not waited for here
 
   useEffect(() => {
     if (!preset) return;
@@ -170,6 +175,7 @@ export default function MultiTableTab({
 
   async function handleRunQuery() {
     if (datasets.length < 2 || !query.trim()) return;
+    const still = sent();
     setRunning(true);
     setResult(null);
     try {
@@ -182,11 +188,11 @@ export default function MultiTableTab({
         }),
       });
       const data = (await response.json()) as MultiTableQueryResponse;
-      setResult(data);
+      if (still()) setResult(data);
     } catch (err) {
-      setResult({ success: false, error: plainError(err) });
+      if (still()) setResult({ success: false, error: plainError(err) });
     } finally {
-      setRunning(false);
+      if (still()) setRunning(false);
     }
   }
 

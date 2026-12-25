@@ -2,7 +2,7 @@
 
 import CleaningNotice from "@/components/CleaningNotice";
 import CleaningReview from "@/components/CleaningReview";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { UploadedFile } from "@/components/FileUpload";
 import QueryPanel from "@/components/QueryPanel";
 import ResultDisplay from "@/components/ResultDisplay";
@@ -28,6 +28,7 @@ import { formatNoteItems } from "@/lib/formatNotes";
 import SentToAi from "@/components/SentToAi";
 import { plainError } from "@/lib/plainError";
 import { useLongJob } from "@/lib/useLongJob";
+import { useStillOpen } from "@/lib/useStillOpen";
 import { ask } from "@/lib/ask";
 
 const STEPS = [
@@ -58,6 +59,9 @@ export default function CsvAnalysisTab({ file }: { file: UploadedFile | null }) 
   const [profile, setProfile] = useState<ProfileResponse | null>(null);
   const [cleaning, setCleaning] = useState<CleanResponse | null>(null);
   const analysis = useLongJob<AutoAnalyzeResponse>(file, "/api/auto-analyze");
+  const asking = useStillOpen(file);
+  const [cleanings, setCleanings] = useState(0); // each new cleaning makes another table of the file
+  const askingTable = useStillOpen(useMemo(() => ({ file, cleanings }), [file, cleanings]));
   // The scorecard's "after" numbers once the user removes duplicate rows (null = nothing changed yet).
   const [live, setLive] = useState<LiveStats | null>(null);
   const [result, setResult] = useState<AnalyzeResponse | null>(null);
@@ -71,6 +75,7 @@ export default function CsvAnalysisTab({ file }: { file: UploadedFile | null }) 
   // explicit consent before the clean step, which rewrites values
   // (fills nulls, reparses types, etc.) — see handleConfirmClean below.
   useEffect(() => {
+    setQuerying(false); // a question about the file before is not waited for here
     if (!file) {
       setStage("idle");
       setProfile(null);
@@ -120,12 +125,19 @@ export default function CsvAnalysisTab({ file }: { file: UploadedFile | null }) 
   // After choices about the cleaning, the table is another one: its profile is read again, and answers from before leave the page.
   async function reloadProfile() {
     if (!file) return;
+    const still = asking();
+    setCleanings((n) => n + 1);
+    setQuerying(false);
+    setResult(null);
+    let found: ProfileResponse;
     try {
       const res = await ask("/api/profile", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ fileUrl: file.url, filename: file.filename }) });
-      setProfile((await res.json()) as ProfileResponse);
+      found = (await res.json()) as ProfileResponse;
     } catch (err) {
-      setProfile({ success: false, error: plainError(err) });
+      found = { success: false, error: plainError(err) };
     }
+    if (!still()) return;
+    setProfile(found);
     setCleaning(null);
     setLive(null);
     setResult(null);
@@ -187,6 +199,7 @@ export default function CsvAnalysisTab({ file }: { file: UploadedFile | null }) 
 
   async function handleConfirmClean() {
     if (!file) return;
+    const still = asking();
     setStage("cleaning");
     try {
       const cleanRes = await ask("/api/clean", {
@@ -195,11 +208,11 @@ export default function CsvAnalysisTab({ file }: { file: UploadedFile | null }) 
         body: JSON.stringify({ fileUrl: file.url, filename: file.filename }),
       });
       const cleanData = (await cleanRes.json()) as CleanResponse;
-      setCleaning(cleanData);
+      if (still()) setCleaning(cleanData);
     } catch (err) {
-      setCleaning({ success: false, error: plainError(err) });
+      if (still()) setCleaning({ success: false, error: plainError(err) });
     } finally {
-      setStage("ready");
+      if (still()) setStage("ready");
     }
   }
 
@@ -224,6 +237,7 @@ export default function CsvAnalysisTab({ file }: { file: UploadedFile | null }) 
 
   async function handleQuery(query: string, withoutRules = false) {
     if (!file) return;
+    const still = askingTable();
     setAsked(query);
     setQuerying(true);
     setResult(null);
@@ -240,8 +254,9 @@ export default function CsvAnalysisTab({ file }: { file: UploadedFile | null }) 
         }),
       });
       const data = (await res.json()) as AnalyzeResponse;
-      setResult(data);
+      if (still()) setResult(data);
     } catch (err) {
+      if (!still()) return;
       setResult({
         success: false,
         resultType: "error",
@@ -249,7 +264,7 @@ export default function CsvAnalysisTab({ file }: { file: UploadedFile | null }) 
         error: plainError(err),
       });
     } finally {
-      setQuerying(false);
+      if (still()) setQuerying(false);
     }
   }
 
