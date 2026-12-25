@@ -94,6 +94,13 @@ def main():
         open_to_all = [p for m, p in api if guest.send(m, p, json={}).status_code != 401]
         check("every API route answers 401 without a sign-in", not open_to_all, open_to_all)
         check("... with a plain sentence", guest.post("/api/analyze", json={}).json()["error"] == "You have been signed out. Sign in to continue.")
+        wanted = {"x-frame-options": "DENY", "content-security-policy": "frame-ancestors 'none'", "x-content-type-options": "nosniff",
+                  "referrer-policy": "strict-origin-when-cross-origin"}
+        script = re.search(r'src="(/_next/static/[^"]+\.js)"', guest.get("/signin").text)
+        for label, r in (("the sign-in page", guest.get("/signin")), ("a redirect to it", guest.get("/")), ("a refused API request", guest.post("/api/analyze", json={})),
+                         ("the upload route", guest.post("/api/upload", json={})), ("a script file", guest.get(script.group(1))), ("a page that is not there", guest.get("/signin/x"))):
+            got = {k: r.headers.get(k) for k in wanted}
+            check(f"{label}: not to be framed, no type guessing, a referrer policy", got == wanted, got)
 
         print("\n== Google ==")
         stand.google = person("g1", "Asha@example.com")
