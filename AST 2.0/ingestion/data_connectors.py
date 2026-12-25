@@ -783,7 +783,7 @@ def store(data: bytes, filename: str, owner, source: str, shape: tuple | None = 
         raise ConnectorError("The uploaded file is empty.")
     try:
         url = datasets.save(owner, data, filename, source, shape)
-    except (local_store.UploadTooLarge, DatabaseUnavailable) as exc:
+    except (local_store.UploadTooLarge, DatabaseUnavailable, ValueError) as exc:
         raise ConnectorError(str(exc)) from None
     return {"success": True, "url": url, "filename": filename, "bytes": len(data)}
 

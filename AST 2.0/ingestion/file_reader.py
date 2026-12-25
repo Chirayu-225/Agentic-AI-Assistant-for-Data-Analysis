@@ -40,6 +40,7 @@ import pandas as pd
 
 from data_cleaning import findings
 from ingestion import workbook
+from storage import text_files
 
 MOST_WORKBOOK_CELLS = 30_000_000        # of one sheet, from its first cell to its last one
 SUPPORTED_EXTENSIONS = (".csv", ".txt", ".xlsx", ".xls")
@@ -424,6 +425,7 @@ def _read_tabular_file_uncached(file_bytes: bytes, filename: str, na_policy: str
         raise last_exc  # pragma: no cover
 
     if ext in ("csv", "txt"):
+        file_bytes = text_files.as_utf8(file_bytes)                 # a file that was stored before it was turned into UTF-8 on arrival
         reader_notes: list = []
         found: list = []
         semicolons = False

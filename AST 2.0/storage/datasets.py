@@ -17,7 +17,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Callable, Optional
 
-from storage import database, in_use, local_store, saved, versions
+from storage import database, in_use, local_store, saved, text_files, versions
 
 SOURCES = ("upload", "drive", "mysql", "postgres", "document_table", "join")
 GRACE_SECONDS = 3600            # an upload of another running copy of the app may still be on its way
@@ -68,6 +68,8 @@ def put_in_place(owner, writer: local_store.UploadWriter, name: str, source: str
     """The written file under its final name, and its record; returns its address."""
     import psycopg
     with local_store.lock(owner):
+        if text_files.is_text_name(clean_name(name)):
+            writer.make_text()
         url = writer.finish()
         try:
             record(owner, writer.sha256, name, writer.size, source, origin, made_from)

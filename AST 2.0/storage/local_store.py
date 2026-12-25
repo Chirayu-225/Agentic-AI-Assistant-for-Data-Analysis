@@ -26,7 +26,7 @@ import time
 import uuid
 from typing import Iterator, Optional
 
-from storage import database, in_use, work_locks
+from storage import database, in_use, text_files, work_locks
 from storage.space import Place
 
 SCHEME = "local://"
@@ -151,6 +151,40 @@ class UploadWriter:
             raise UploadTooLarge(f"File is larger than the {self.limit // (1024 * 1024)} MB limit.")
         self._hash.update(chunk)
         self._fh.write(chunk)
+
+    def make_text(self) -> None:
+        """For a CSV or text file, before finish(): a UTF-16 file is written again as UTF-8, and one that is no text is
+        refused with a ValueError (see text_files.py). The name, the size and the SHA-256 are those of the new bytes."""
+        if self.size == 0:
+            return
+        self._fh.flush()
+        try:
+            with open(self._tmp, "rb") as source:
+                start = source.read(text_files.HEAD)
+                if not text_files.is_utf16(start):
+                    text_files.refuse_no_text(start)
+                    return
+                source.seek(0)
+                fd, path = tempfile.mkstemp(prefix="up_", suffix=PART, dir=self._folder)
+                digest, size, first = hashlib.sha256(), 0, b""
+                try:
+                    with os.fdopen(fd, "wb") as out:
+                        for piece in text_files.utf8_chunks(iter(lambda: source.read(1024 * 1024), b"")):
+                            first = first or piece[:text_files.HEAD]
+                            digest.update(piece)
+                            size += len(piece)
+                            out.write(piece)
+                    text_files.refuse_no_text(first)
+                except BaseException:
+                    os.remove(path)
+                    raise
+        except BaseException:
+            self.abort()
+            raise
+        self._fh.close()
+        os.remove(self._tmp)
+        self._tmp, self._hash, self.size = path, digest, size
+        self._fh = open(path, "ab")
 
     def finish(self) -> str:
         """Puts the file in place and returns its address. Empty uploads are rejected."""
