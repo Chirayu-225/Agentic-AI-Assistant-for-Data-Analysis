@@ -399,6 +399,9 @@ def validate_postgres_params(p: dict) -> dict:
         raise ConnectorError("The port must be between 1 and 65535.")
     if not user:
         raise ConnectorError("Enter the PostgreSQL username.")
+    if not p.get("password"):
+        # Without one, the PostgreSQL library looks for a password of the person who runs this server (PGPASSWORD, pgpass.conf).
+        raise ConnectorError("Enter the PostgreSQL password.")
     if not database or not _PG_DB_RE.match(database):
         raise ConnectorError("Enter the database name (letters, digits, _ $ . and - only).")
     if not _PG_IDENT_RE.match(schema):
@@ -410,7 +413,7 @@ def validate_postgres_params(p: dict) -> dict:
         limit = int(p.get("limit") or pg_max_rows())
     except (TypeError, ValueError):
         raise ConnectorError("The row limit must be a whole number.") from None
-    return {"host": host, "port": port, "user": user, "password": str(p.get("password") or ""),
+    return {"host": host, "port": port, "user": user, "password": str(p["password"]),
             "database": database, "schema": schema, "table": table, "ssl": bool(p.get("ssl")),
             "limit": min(max(limit, 1), pg_max_rows())}
 

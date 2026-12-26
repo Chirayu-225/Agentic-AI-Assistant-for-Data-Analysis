@@ -113,6 +113,7 @@ for field, val, why in [("table", "orders; DROP TABLE x", "sql in table"), ("tab
                         ("schema", "x;y", "bad schema"), ("database", "x y", "space in db"), ("database", "", "empty db"),
                         ("host", "", "empty host"), ("host", "postgres://h", "url as host"), ("host", "a b", "space in host"),
                         ("port", "abc", "port text"), ("port", 70000, "port range"), ("user", "", "empty user"),
+                        ("password", "", "empty password"), ("password", None, "no password"),
                         ("limit", "lots", "limit text")]:
     check(f"rejected: {why}", raises(dc.validate_postgres_params, {**P, field: val}) is not None)
 check("default port 5432 and schema public",
