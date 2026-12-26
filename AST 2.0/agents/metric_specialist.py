@@ -87,16 +87,6 @@ def _definition(space, feed, dataset, table: pd.DataFrame, found) -> tuple[str, 
     return name, catalogue.checked(space, feed, {k: v for k, v in found.items() if k != "name"}, table, dataset)
 
 
-def _unknown(wanted: Definition, table: pd.DataFrame) -> tuple:
-    """Texts in filters that are nowhere in their column."""
-    out = []
-    for column, op, value in wanted.filters:
-        if op in ("=", "!=", "in", "not_in"):
-            there = set(table[column].dropna().tolist())
-            out += [(column, v) for v in (value if isinstance(value, tuple) else (value,)) if isinstance(v, str) and v not in there and definition.kind(table, column) == "str"]
-    return tuple(out)
-
-
 def _ask(space, prompt: str, *kinds: str) -> str:
     return llm_provider.llm_code_call(gate.says(prompt, *kinds), temperature=0.0, session_id=str(space))
 
@@ -118,7 +108,7 @@ def from_words(space, feed, text: str) -> Written:
             if isinstance(found, dict) and found.get("unsupported") is True:
                 break
             name, wanted = _definition(space, feed, dataset, table, fill(found))
-            return Written(mask.restore_text(name), wanted, _unknown(wanted, table))
+            return Written(mask.restore_text(name), wanted, definition.unknown(wanted, table))
         except (Unusable, query_plan.PlanError) as e:
             error = for_the_ai(mask.hide(e), raw, [table])
     raise Refused(CANNOT)
@@ -143,7 +133,7 @@ def suggest(space, feed, taken) -> list[Written]:
         if not name or name.casefold() in names or what in seen:
             continue
         names.add(name.casefold()), seen.add(what)
-        out.append(Written(name, wanted, _unknown(wanted, table)))
+        out.append(Written(name, wanted, definition.unknown(wanted, table)))
     if not out:
         raise Refused(NONE_FOUND)
     return out

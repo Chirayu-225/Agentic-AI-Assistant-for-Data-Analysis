@@ -170,6 +170,16 @@ def fits(definition: Definition, table: pd.DataFrame, new: bool = True) -> None:
             raise Unusable(f"The column {column} has {groups_of(table, column):,} different values. To split by it, there must be {MIN_GROUPS} to {MAX_GROUPS}.")
 
 
+def unknown(wanted: Definition, table: pd.DataFrame) -> tuple:
+    """Texts in filters that are nowhere in their column: (column, text)."""
+    out = []
+    for column, op, value in wanted.filters:
+        if op in ("=", "!=", "in", "not_in"):
+            there = set(table[column].dropna().tolist())
+            out += [(column, v) for v in (value if isinstance(value, tuple) else (value,)) if isinstance(v, str) and v not in there and kind(table, column) == "str"]
+    return tuple(out)
+
+
 def _value(v) -> str:
     return "yes" if v is True else "no" if v is False else f"“{v}”" if isinstance(v, str) else f"{v:,}"
 

@@ -34,11 +34,12 @@ function PartChoice({ label, part, columns, onChange }: { label: string; part: M
 }
 
 /** What was found for a definition, before it is saved. */
-export function Preview({ sentence, last, unit }: { sentence: string; last: Series; unit: string }) {
+export function Preview({ sentence, last, unit, note }: { sentence: string; last: Series; unit: string; note?: string }) {
   const values = last.values;
   return (
     <div role="status" className="border border-accent/40 rounded-lg p-4 flex flex-col gap-2">
       <p className="text-base text-text break-words">{sentence}</p>
+      {note && <p className="text-base text-text break-words">{note}</p>}
       {last.problem && <p className="text-base text-danger-soft">{last.problem}</p>}
       {values.length > 0 && (
         <p className="font-mono text-base text-text">
@@ -59,7 +60,7 @@ export default function MetricForm({ feeds, metric, given, onSaved, onCancel }: 
   const [name, setName] = useState(start?.name ?? "");
   const [description, setDescription] = useState(metric?.description ?? "");
   const [form, setForm] = useState<FormState>(start ? toForm(start.definition) : EMPTY);
-  const [seen, setSeen] = useState<{ sentence: string; last: Series } | null>(null);
+  const [seen, setSeen] = useState<{ sentence: string; last: Series; note?: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
 
@@ -199,7 +200,7 @@ export default function MetricForm({ feeds, metric, given, onSaved, onCancel }: 
           </div>
         </>
       )}
-      {seen && <Preview sentence={seen.sentence} last={seen.last} unit={form.unit} />}
+      {seen && <Preview sentence={seen.sentence} note={seen.note} last={seen.last} unit={form.unit} />}
       <Problem>{problem}</Problem>
       <div className="flex flex-wrap gap-3">
         <Button type="submit" disabled={busy || !columns}>{busy ? "Computing..." : seen ? "Save this metric" : "Check it"}</Button>

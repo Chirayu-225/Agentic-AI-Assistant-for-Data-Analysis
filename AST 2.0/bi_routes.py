@@ -321,8 +321,12 @@ def _alert(a: kpi_rows.Alert, names: dict, cleaning: list) -> dict:
             "handledBy": names.get(str(a.handled_by), workspaces.FORMER) if a.handled_at and names else None}
 
 
+def _unknown_words(unknown: tuple) -> str:
+    return " ".join(f"No row has “{value}” in {column}: check the spelling." for column, value in unknown[:3])
+
+
 def _written(w: metric_specialist.Written) -> dict:
-    note = " ".join(f"No row has “{value}” in {column}: check the spelling." for column, value in w.unknown[:3])
+    note = _unknown_words(w.unknown)
     return {"name": w.name, "definition": w.definition.to_dict(), "sentence": definition.sentence(w.definition), "note": note}
 
 
@@ -476,8 +480,8 @@ def add(app, tools: SimpleNamespace) -> None:
             found = feeds.get(space, req.feedId)
             if found is None:
                 return NO_SUCH_FEED
-            said, values_now = catalogue.preview(space, found, req.definition, req.period)
-            return {"success": True, "sentence": said, "last": _last(values_now, req.period), "cleaning": notices.of_feed(space, found, req.definition if isinstance(req.definition.get("date"), str) else None)}
+            said, values_now, unknown = catalogue.preview(space, found, req.definition, req.period)
+            return {"success": True, "sentence": said, "last": _last(values_now, req.period), "note": _unknown_words(unknown), "cleaning": notices.of_feed(space, found, req.definition if isinstance(req.definition.get("date"), str) else None)}
         return answer(work)
 
     def with_ai(space, feed_id: str, work) -> dict:

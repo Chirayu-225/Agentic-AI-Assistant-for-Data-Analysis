@@ -62,6 +62,8 @@ def main():
     check("a column with personal data is not offered to split by, and its values are not listed", offered["contact_email"]["personal"] and not offered["contact_email"]["maySplit"] and offered["contact_email"]["values"] == [])
     seen = send(asha, "POST", "/metrics/preview", {"feedId": feed, "definition": total})
     check("before saving: the definition in words, and the last two periods", seen["sentence"] == "Sum of amount, only rows where status is “paid”, by order_date." and [v["value"] for v in seen["last"]["values"]] == [planted.SALES["before"], planted.SALES["after"]] and count("metrics") == 0, seen)
+    typo = send(asha, "POST", "/metrics/preview", {"feedId": feed, "definition": {**total, "filters": [{"column": "status", "op": "=", "value": "Paid"}]}})
+    check("a value that no row has is named before saving, because the metric would be 0", typo["note"] == "No row has “Paid” in status: check the spelling." and typo["success"] and seen["note"] == "", (typo, seen))
     wrong = {"a column that is not there": ({"calculation": {"agg": "sum", "column": "profit"}}, "no column profit"), "text to add up": ({"calculation": {"agg": "sum", "column": "region"}}, "not numbers"),
              "personal data to split by": ({**total, "splits": ["contact_email"]}, "personal data"), "a formula": ({**total, "formula": "a*b"}, "not complete"), "nothing": ({}, "how the metric"),
              "a filter of another kind": ({**total, "filters": [{"column": "amount", "op": ">", "value": "much"}]}, "does not fit")}
@@ -156,6 +158,13 @@ def main():
         f.write(original)
     check("the stored file was changed outside the app: a sentence, no value", damaged["success"] is False and "changed outside the app" in damaged["error"], damaged)
     check("... and with the right file again it is computed, without being kept by looking", one()["series"]["values"][-1]["value"] == 1000.0 and count("metric_runs") == 0)
+
+    catalogue.compute(space, feeds.get(space, feed), [catalogue.metric_rows.get(space, metric)])
+    before = one()["series"]
+    runs = count("metric_runs")
+    with open(os.path.join(os.path.dirname(catalogue.source.versions.__file__), "migrations", "0050_values_are_computed_again.sql"), encoding="utf-8") as f:
+        root.execute(f.read())
+    check("migration 0050: kept values go, and are computed again from the same file", runs == 3 and count("metric_runs") == count("metric_values") == 0 and one()["series"] == before and before["values"], (runs, before))
 
     print("\n== in a team ==")
     sales = signed.team("Sales", asha="owner", ben="editor", cleo="viewer", dan="editor")

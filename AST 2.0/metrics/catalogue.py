@@ -2,7 +2,7 @@
 catalogue.py - the metrics of a workspace: defined on a regular table, computed from its current file, and shown only when checked.
 
     columns(space, feed)                       what can be chosen in the form
-    preview(space, feed, raw)                  the definition in words and its last values. Nothing is saved
+    preview(space, feed, raw)                  the definition in words, its last values, and texts that no row has. Nothing is saved
     from_answer(space, dataset, plan)          the calculation of a saved answer as a definition
     make, change                               saved, and computed at once
     series(space, metric, period)              its values: the kept ones, or computed now. Never writes, so a viewer may ask
@@ -112,11 +112,12 @@ def _computed(table: pd.DataFrame, wanted: Definition, period: str, complete_to:
         return Series([], complete_to, problem=str(e))
 
 
-def preview(space, feed: feeds.Feed, raw, period: str = periods.WEEK) -> tuple[str, Series]:
+def preview(space, feed: feeds.Feed, raw, period: str = periods.WEEK) -> tuple[str, Series, tuple]:
+    """The third: texts of filters that no row has, as (column, text)."""
     dataset, file = current(space, feed)
     table = source.read(space, dataset)
     wanted = checked(space, feed, raw, table, dataset)
-    return defs.sentence(wanted), _computed(table, wanted, period, file.complete_to, notices.why_no_dates(space, dataset, wanted.date))
+    return defs.sentence(wanted), _computed(table, wanted, period, file.complete_to, notices.why_no_dates(space, dataset, wanted.date)), defs.unknown(wanted, table)
 
 
 def from_answer(space, dataset_id, plan) -> tuple[feeds.Feed, Definition]:
