@@ -49,7 +49,13 @@ def _has_filter_intent(q: str, df: pd.DataFrame) -> bool:
             continue
         values = series.dropna().astype(str)
         if values.nunique() > 50:
-            continue  # free text / IDs — matching their words would be noise
+            # Free text and IDs: matching their words would be noise. A whole one is not: "total revenue for C00005".
+            words = re.findall(r"[^\s?!,;\"“”]+", q)
+            parts = {" ".join(words[i:i + n]).strip(".:'’()") for n in range(1, 5) for i in range(len(words) - n + 1)}
+            parts = {p for p in parts if len(p) >= 3 and p not in col_words}
+            if parts & set(values.str.strip().str.lower().unique()):
+                return True
+            continue
         for v in values.unique():
             v_low = v.strip().lower()
             # Whole-word match, down to 2 characters: country/state codes
@@ -124,6 +130,19 @@ def schema_lines(df: pd.DataFrame, max_values: int = 15) -> list[tuple[str, str,
     return lines
 
 
+def _name_pattern(column) -> str:
+    """The whole name in a question, also with spaces for its underscores and with an s behind it."""
+    words = [re.escape(w) for w in re.split(r"[\s_]+", str(column).strip().lower()) if w]
+    return r"(?<!\w)" + r"[\s_]+".join(words) + r"s?(?!\w)" if words else r"(?!)"
+
+
+def _named_columns(q: str, columns: list) -> list:
+    """The columns that a question names. Of unit_price and price, “unit price” names only the first."""
+    found = [(m.start(), m.end(), c) for c in columns for m in re.finditer(_name_pattern(c), q)]
+    inside = lambda x: any(y[0] <= x[0] and x[1] <= y[1] and y[1] - y[0] > x[1] - x[0] for y in found)
+    return list(dict.fromkeys(c for *place, c in found if not inside((*place, c))))
+
+
 def detect_shortcut(query: str, df: pd.DataFrame) -> str | None:
     q    = query.lower().strip()
     cols = df.columns.tolist()
@@ -139,18 +158,24 @@ def detect_shortcut(query: str, df: pd.DataFrame) -> str | None:
     if any(kw in q for kw in CHART_KEYWORDS):
         return None
 
-    def _find_col(*keywords) -> str | None:
-        for kw in keywords:
-            # Strip punctuation ("revenue?" must match a column named
-            # "revenue") and ignore 1-2 letter words ("a" is a substring of
-            # half of all column names).
-            kw = re.sub(r"[^a-z0-9_]", "", kw)
-            if len(kw) < 3:
-                continue
-            for col in cols:
-                if kw in col.lower():
-                    return col
-        return None
+    # The columns whose whole name stands in the question. "total revenue" used to find a column other_costs, because "the" is in it.
+    named = _named_columns(q, cols)
+
+    def _find_col() -> str | None:
+        return named[0] if len(named) == 1 else None
+
+    def has(*phrases) -> bool:
+        return any(re.search(rf"\b{p}\b", q) for p in phrases)
+
+    # Words such as "head" or "missing" ask for a look at the whole table only when they are no part of a name of a column.
+    without_names = q
+    for c in sorted(named, key=lambda c: -len(str(c))):
+        without_names = re.sub(_name_pattern(c), " ", without_names)
+    without_names = re.sub(r"\b(?:in|by|for|per|of) (?:each|every|the|all)? ?columns?\b", " ", without_names)
+
+    def about_the_table(*phrases) -> bool:
+        return any(re.search(rf"\b{p}\b", without_names) for p in phrases) \
+            and not _GROUP_INTENT.search(without_names) and not _has_filter_intent(q, df)
 
     # AI-GENERATED-ANSWER QUALITY — found by the evaluation harness: "list
     # the regions ranked by total revenue" matched the plain "total" shortcut
@@ -165,10 +190,7 @@ def detect_shortcut(query: str, df: pd.DataFrame) -> str | None:
     def _is_whole_column_aggregate() -> bool:
         if _GROUP_INTENT.search(q) or _has_filter_intent(q, df):
             return False
-        mentioned = [c for c in cols
-                     if re.search(rf"\b{re.escape(str(c).lower())}s?\b", q)
-                     or re.search(rf"\b{re.escape(str(c).lower().replace('_', ' '))}s?\b", q)]
-        return len(mentioned) <= 1
+        return len(named) <= 1
 
     if any(p in q for p in ["how many rows", "count rows", "number of rows", "row count"]) \
             and not _has_filter_intent(q, df):
@@ -177,48 +199,48 @@ def detect_shortcut(query: str, df: pd.DataFrame) -> str | None:
         return "result = len(df.columns)"
     if any(p in q for p in ["show columns", "list columns", "column names", "what columns", "show all columns"]):
         return "result = pd.DataFrame({'column': df.columns.tolist(), 'dtype': [str(d) for d in df.dtypes.values]})"
-    if any(p in q for p in ["null", "missing", "nan", "empty values"]):
+    if about_the_table("nulls?", "missing", "nan", "empty values"):
         return "result = df.isnull().sum().rename('null_count').to_frame()"
-    if any(p in q for p in ["describe", "summary stats", "statistical summary", "statistics"]):
+    if about_the_table("describe", "summary stats", "statistical summary", "statistics"):
         return "result = df.describe(include='all')"
-    if any(p in q for p in ["first 5", "first five", "show first", "head"]):
-        n = 10 if ("10" in q or "ten" in q) else 5
+    if about_the_table("first 5", "first five", "show first", "head"):
+        n = 10 if has("10", "ten") else 5
         return f"result = df.head({n})"
-    if any(p in q for p in ["last 5", "last five", "show last", "tail"]):
-        n = 10 if ("10" in q or "ten" in q) else 5
+    if about_the_table("last 5", "last five", "show last", "tail"):
+        n = 10 if has("10", "ten") else 5
         return f"result = df.tail({n})"
-    if any(p in q for p in ["duplicate", "duplicates", "duplicate rows"]):
+    if about_the_table("duplicates?"):
         return "result = df.duplicated().sum()"
-    if any(p in q for p in ["shape", "dimensions", "size of"]):
+    if about_the_table("shape", "dimensions", "size of (?:the |this )?(?:data|dataset|table|file)"):
         return "result = pd.DataFrame({'rows': [len(df)], 'columns': [len(df.columns)]})"
     if any(p in q for p in ["data types", "dtypes", "column types"]):
         return "result = df.dtypes.rename('dtype').to_frame()"
-    if any(p in q for p in ["mean of", "average of", "avg of"]) and _is_whole_column_aggregate():
-        col = _find_col(*q.split())
+    if has("mean of", "average of", "avg of") and _is_whole_column_aggregate():
+        col = _find_col()
         if col and pd.api.types.is_numeric_dtype(df[col]):
             return f"result = df['{col}'].mean()"
-    if ("sum of" in q or ("total" in q and "total rows" not in q)) and _is_whole_column_aggregate():
-        col = _find_col(*q.split())
+    if (has("sum of") or (has("total") and not has("total rows"))) and _is_whole_column_aggregate():
+        col = _find_col()
         if col and pd.api.types.is_numeric_dtype(df[col]):
             return f"result = df['{col}'].sum()"
-    if any(p in q for p in ["maximum", "max of", "highest"]) and _is_whole_column_aggregate():
-        col = _find_col(*q.split())
+    if has("maximum", "max of", "highest") and _is_whole_column_aggregate():
+        col = _find_col()
         if col and pd.api.types.is_numeric_dtype(df[col]):
             return f"result = df['{col}'].max()"
-    if any(p in q for p in ["minimum", "min of", "lowest"]) and _is_whole_column_aggregate():
-        col = _find_col(*q.split())
+    if has("minimum", "min of", "lowest") and _is_whole_column_aggregate():
+        col = _find_col()
         if col and pd.api.types.is_numeric_dtype(df[col]):
             return f"result = df['{col}'].min()"
-    if any(p in q for p in ["unique values", "distinct values", "value counts"]):
-        col = _find_col(*q.split())
+    if has("unique values", "distinct values", "value counts") and not _has_filter_intent(q, df):
+        col = _find_col()
         if col:
             return f"result = df['{col}'].value_counts().to_frame('count')"
-    if any(p in q for p in ["sort by", "order by", "sorted by"]):
-        col = _find_col(*q.split())
-        ascending = "ascending" in q or "asc" in q
+    if has("sort by", "order by", "sorted by") and not _has_filter_intent(q, df):
+        col = _find_col()
+        ascending = has("ascending", "asc")
         if col:
             return f"result = df.sort_values('{col}', ascending={ascending}).head(20)"
-    if any(p in q for p in ["correlation", "corr matrix", "correlations"]):
+    if about_the_table("correlations?", "corr matrix") and not named:
         return "result = df.select_dtypes(include='number').corr().round(3)"
 
     return None

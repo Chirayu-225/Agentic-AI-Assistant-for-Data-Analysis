@@ -34,5 +34,11 @@
  ],
  "How many orders are not paid?": [
   "{\"select\": [{\"agg\": \"count\", \"column\": null, \"as\": \"row_count\"}], \"filters\": [{\"column\": \"status\", \"op\": \"!=\", \"value\": \"Paid\"}]}"
+ ],
+ "What is the total revenue?": [
+  "{\"select\": [{\"agg\": \"sum\", \"column\": \"revenue\", \"as\": \"total\"}]}"
+ ],
+ "What is the average of unit price?": [
+  "{\"select\": [{\"agg\": \"avg\", \"column\": \"unit_price\", \"as\": \"avg_unit_price\"}]}"
  ]
 }

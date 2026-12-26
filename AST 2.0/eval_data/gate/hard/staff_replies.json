@@ -1,5 +1,14 @@
 {
  "How many people work in all departments together?": [
   "{\"select\": [{\"agg\": \"sum\", \"column\": \"headcount\", \"as\": \"total\"}]}"
+ ],
+ "What is the average headcount by department?": [
+  "{\"select\": [{\"column\": \"department\"}, {\"agg\": \"avg\", \"column\": \"headcount\", \"as\": \"avg_headcount\"}], \"group_by\": [\"department\"]}"
+ ],
+ "How many lines are there for retail?": [
+  "{\"select\": [{\"agg\": \"count\", \"column\": null, \"as\": \"row_count\"}], \"filters\": [{\"column\": \"department\", \"op\": \"=\", \"value\": \"Retail\"}]}"
+ ],
+ "What is the combined headcount of all departments?": [
+  "{\"select\": [{\"agg\": \"sum\", \"column\": \"headcount\", \"as\": \"total\"}]}"
  ]
 }

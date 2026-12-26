@@ -83,6 +83,9 @@ questions("orders", [
      [{**total("revenue", "total_revenue"), "group_by": ["region"], "order_by": [{"by": "total_revenue", "dir": "desc"}], "limit": 1}]),
     ("HRD12", "How many orders are not paid?", f"{sum(1 for o in orders if not o[4]):,} rows", "note", "blanks",
      [count(where("status", "!=", "Paid"))]),
+    ("HRD13", "What is the total revenue?", sum(o[6] for o in orders), "number", "near-equal names", [total("revenue")]),
+    ("HRD14", "What is the average of unit price?", round(sum(o[8] for o in orders) / len(orders), 6), "number", "near-equal names",
+     [{"select": [{"agg": "avg", "column": "unit_price", "as": "avg_unit_price"}]}]),
 ])
 
 # ── staff: "headcount" holds "head", "retail" holds "tail" ───────────────────
@@ -96,6 +99,10 @@ with_totals.append(["Grand Total", "", sum(r[2] for r in staff)])
 write("staff.csv", [["department", "city", "headcount"], *with_totals])
 questions("staff", [
     ("HRD15", "How many people work in all departments together?", sum(r[2] for r in staff), "number", "subtotals", [total("headcount")]),
+    ("HRD16", "What is the average headcount by department?", 3, "rows", "subtotals and part of a word",
+     [{"select": [{"column": "department"}, {"agg": "avg", "column": "headcount", "as": "avg_headcount"}], "group_by": ["department"]}]),
+    ("HRD17", "How many lines are there for retail?", 2, "number", "part of a word", [count(where("department", "=", "Retail"))]),
+    ("HRD20", "What is the combined headcount of all departments?", sum(r[2] for r in staff), "number", "subtotals and part of a word", [total("headcount")]),
 ])
 
 # ── parts: 1.200 in a file with semicolons, nothing else in it says which sign is the decimal one ──

@@ -1,2 +1,5 @@
 id,question,expected,answer_type,tolerance,category
 HRD15,How many people work in all departments together?,186,number,0,subtotals
+HRD16,What is the average headcount by department?,3,rows,,subtotals and part of a word
+HRD17,How many lines are there for retail?,2,number,0,part of a word
+HRD20,What is the combined headcount of all departments?,186,number,0,subtotals and part of a word

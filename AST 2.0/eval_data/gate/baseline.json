@@ -11,8 +11,8 @@
    "verified_wrong": 0
   },
   "hard_orders": {
-   "asked": 12,
-   "correct": 12,
+   "asked": 14,
+   "correct": 14,
    "verified_wrong": 0
   },
   "hard_parts": {
@@ -21,8 +21,8 @@
    "verified_wrong": 0
   },
   "hard_staff": {
-   "asked": 1,
-   "correct": 1,
+   "asked": 4,
+   "correct": 4,
    "verified_wrong": 0
   },
   "invoices": {

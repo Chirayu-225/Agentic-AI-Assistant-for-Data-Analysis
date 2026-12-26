@@ -11,3 +11,5 @@ HRD09,What is the summed revenue of shipped orders?,Shipped,doubt,,condition lef
 HRD10,What is the combined revenue of the refunded orders?,60240,number,0,right plan
 HRD11,Which region has the highest summed revenue?,same value,note,,tie
 HRD12,How many orders are not paid?,480 rows,note,,blanks
+HRD13,What is the total revenue?,298750,number,0,near-equal names
+HRD14,What is the average of unit price?,47.5,number,0,near-equal names
