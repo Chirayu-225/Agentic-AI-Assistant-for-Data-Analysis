@@ -107,15 +107,16 @@ def repair(data: bytes):
 
 def _looks_clean(data: bytes) -> bool:
     """A cheap pre-screen: True only if the file is plainly a well-formed table, so the full reader can be skipped.
-    Clean means: comma-separated with at least 2 columns, every row the same width, a label-like first row, no row whose
-    first cell says Total/Subtotal/Sum, and a tail whose rows are mostly filled. Anything else goes to the reader."""
-    from data_cleaning.clean_read import _TOTAL, _Raw, _cls, _parse, between_quotes
+    Clean means: comma-separated with at least 2 columns, every row the same width, a label-like first row, no row that
+    begins with a label such as Total or East Total, and a tail whose rows are mostly filled. Anything else goes to the reader."""
+    from data_cleaning.clean_read import _Raw, _cls, _parse, between_quotes
+    from data_cleaning.total_rows import label_column
     try:
         text = data.decode("utf-8-sig")
     except UnicodeDecodeError:
         text = data.decode("latin-1")
     widths = collections.Counter()
-    first, spans = None, False
+    first, spans, before = None, False, ()
     tail = collections.deque(maxlen=8)
     for row in csv.reader(io.StringIO(text)):
         if not row or (len(row) == 1 and not row[0].strip()):
@@ -124,8 +125,9 @@ def _looks_clean(data: bytes) -> bool:
             first = row
         widths[len(row)] += 1
         spans = spans or any("\n" in c for c in row)
-        if _TOTAL.fullmatch(row[0].strip()):
+        if label_column(row, before) is not None:
             return False
+        before = row
         tail.append(row)
     if first is None or len(widths) != 1:
         return False

@@ -30,12 +30,15 @@ QUESTIONS FILE (CSV, or a JSON list of the same fields)
     id              optional label (default Q1, Q2, ...)
     question        the natural-language question, exactly as a user would type it
     expected        the ground-truth answer you computed
-    answer_type     number | text | contains | rows | chart
+    answer_type     number | text | contains | rows | chart | note | doubt | withheld
                       number   a single numeric answer (compared within tolerance)
                       text     a single text answer (case/space-insensitive equality)
                       contains expected is "a|b|c": every item must appear in the answer
                       rows     the answer is a table; expected is its row count
                       chart    expected ignored; passes if a chart was produced
+                      note     what the app says beside its answer (its remarks) must hold expected
+                      doubt    the same, and the answer must not be called cross-checked
+                      withheld expected ignored; passes if no figure was given
     tolerance       relative tolerance for `number` (default 0.01 = 1%)
     category        free label for grouping results (count, aggregate, groupby, ...)
     manual_seconds  optional: how long you took to do it manually
@@ -75,7 +78,7 @@ from typing import Any, Callable, Optional
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-ANSWER_TYPES = ("number", "text", "contains", "rows", "chart")
+ANSWER_TYPES = ("number", "text", "contains", "rows", "chart", "note", "doubt", "withheld")
 DEFAULT_TOLERANCE = 0.01
 
 
@@ -147,7 +150,7 @@ def load_questions(path: str) -> list[Question]:
         if atype not in ANSWER_TYPES:
             raise ValueError(f"Row {i}: answer_type '{atype}' must be one of {', '.join(ANSWER_TYPES)}")
         expected = str(row.get("expected", "") or "").strip()
-        if atype != "chart" and (expected == "" or expected.startswith("<")):
+        if atype not in ("chart", "withheld") and (expected == "" or expected.startswith("<")):
             raise ValueError(
                 f"Row {i} ({text[:40]!r}): `expected` is still empty/a placeholder. "
                 f"Fill in the ground-truth answer you computed by hand, or delete the row."
@@ -271,6 +274,16 @@ def check_answer(q: Question, result: dict) -> Verdict:
     if q.answer_type == "chart":
         ok = rtype == "chart"
         return Verdict(ok, f"[{rtype}]", "" if ok else f"expected a chart, got '{rtype}'", comparable=ok)
+
+    if q.answer_type == "withheld":
+        return Verdict(False, _preview(result), "expected no figure, because the data can be read in two ways")
+
+    if q.answer_type in ("note", "doubt"):
+        said = " ".join([*result.get("remarks", []), *(result.get("verification") or {}).get("reasons", [])])
+        if q.answer_type == "doubt" and (result.get("verification") or {}).get("status") == "verified":
+            return Verdict(False, _preview(result), "called cross-checked, although it does not answer the question")
+        ok = _norm_text(q.expected) in _norm_text(said)
+        return Verdict(ok, said[:120] if ok else _preview(result), "" if ok else f"nothing beside the answer says {q.expected!r}")
 
     if q.answer_type == "number":
         expected = _to_float(q.expected)
@@ -442,6 +455,9 @@ def run_eval(
             if exc:
                 res = QuestionResult(q.id, run, q.question, q.category, q.answer_type, q.expected, "", False, False,
                                      "solver_exception", exc, latency, manual_seconds=q.manual_seconds)
+            elif q.answer_type == "withheld" and (out.get("unmappable") or out.get("abstained")):
+                res = QuestionResult(q.id, run, q.question, q.category, q.answer_type, q.expected, str(out.get("error"))[:120], True, True,
+                                     "correct", "", latency, out.get("resultType", ""), out.get("confidence", ""), q.manual_seconds)
             elif not out.get("success"):
                 err = out.get("error") or "unknown error"
                 # Withheld on purpose ("I can't verify this") is not an error: its own outcome.

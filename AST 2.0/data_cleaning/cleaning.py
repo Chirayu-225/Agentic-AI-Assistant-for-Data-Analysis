@@ -377,39 +377,68 @@ def _convert_numbers(df_c, col, series, present, comma_elsewhere, log, find) -> 
     return True
 
 
+def _may_say_total(s: pd.Series) -> np.ndarray:
+    return s.astype(str).str.contains(total_rows.SAYS_TOTAL, na=False).to_numpy(dtype=bool)
+
+
+def _as_written(s: pd.Series) -> pd.Series:
+    """Whole numbers without “.0”, as the label of a total writes them. Other columns name no group."""
+    if not pd.api.types.is_numeric_dtype(s):
+        return pd.Series(None, index=s.index, dtype=object).where(s.isna(), "?")
+    return s.map(lambda v: None if pd.isna(v) else str(int(v)) if float(v).is_integer() else "?").astype(object)
+
+
 def _total_rows(df: pd.DataFrame):
     """-> (rows that are a total, rows that only have the label, how many of the first do not add up)."""
     totals, unsure = pd.Series(False, index=df.index), pd.Series(False, index=df.index)
-    heads = [df.iloc[:, j] for j in range(min(2, df.shape[1]))]
-    has_label = np.zeros(len(df), dtype=bool)
-    for h in heads:
-        if not pd.api.types.is_numeric_dtype(h) and not pd.api.types.is_datetime64_any_dtype(h):
-            has_label |= h.astype(str).str.strip().str.fullmatch(total_rows.LABEL, na=False).to_numpy(dtype=bool)
-    if not has_label.any():
-        return totals, unsure, 0
     side = [bool(re.fullmatch(r".+_original(_\d+)?", str(c))) for c in df.columns]
+    # The texts of each column. “2024 Total” in a column of years is not in it any more, but beside it.
+    texts = {}
+    for j in range(df.shape[1]):
+        h = df.iloc[:, j]
+        if pd.api.types.is_numeric_dtype(h) or pd.api.types.is_datetime64_any_dtype(h):
+            beside = next((df.iloc[:, k] for k in range(df.shape[1]) if side[k] and str(df.columns[k]).startswith(f"{df.columns[j]}_original")), None)
+            if beside is None or not _may_say_total(beside).any():
+                continue
+            h = _as_written(h).where(h.notna(), beside)
+        if not side[j]:
+            texts[j] = h
+    asked = np.zeros(len(df), dtype=bool)
+    for h in texts.values():
+        asked |= _may_say_total(h)
+    if not asked.any():
+        return totals, unsure, 0
+    texts = {j: [None if pd.isna(v) else str(v) for v in h] for j, h in texts.items()}
+    blank = df.isna().to_numpy()
+    text = lambda i, j: texts[j][i] if j in texts else None if blank[i, j] else "?"
+    line = lambda i: [None if side[j] else text(i, j) for j in range(df.shape[1])]
+    labels = {int(i): c for i in np.flatnonzero(asked) if (c := total_rows.label_column(line(i), line(i - 1) if i else ())) is not None}
+    if not labels:
+        return totals, unsure, 0
+    has_label = np.zeros(len(df), dtype=bool)
+    has_label[list(labels)] = True
     number = [j for j in range(df.shape[1]) if pd.api.types.is_numeric_dtype(df.iloc[:, j]) and not pd.api.types.is_bool_dtype(df.iloc[:, j])]
     grid = np.column_stack([df.iloc[:, j].to_numpy(dtype=float, na_value=np.nan) for j in number]) if number else np.zeros((len(df), 0))
     running = np.vstack([np.zeros(grid.shape[1]), np.cumsum(np.nan_to_num(grid), axis=0)])
     share = [0.0 if side[j] else float(df.iloc[:, j].notna().to_numpy()[~has_label].mean()) if (~has_label).any() else 0.0 for j in range(df.shape[1])]
     taken, start, gone, not_adding = np.zeros(grid.shape[1]), 0, 0, 0
-    for i in np.flatnonzero(has_label):
-        cells = [None if pd.isna(v) else v for v in df.iloc[i]]
-        label = total_rows.label_column(cells)
-        if label is None:
-            continue
+    known = {}
+    for i, label in labels.items():
         rows = total_rows.Rows(df.shape[1], share)
         rows.rows, rows.part_rows = int(i) - gone, int(i) - start
         for k, j in enumerate(number):
             rows.all[j], rows.part[j] = running[i, k] - taken[k], running[i, k] - running[start, k]
         numbers = {j: float(grid[i, k]) for k, j in enumerate(number) if not np.isnan(grid[i, k])}
-        filled = {j for j, v in enumerate(cells) if v is not None and not side[j]}
-        verdict = rows.judge(numbers, filled, label, last=i == len(df) - 1)
+        filled = {j for j in range(label, df.shape[1]) if text(i, j) is not None and not side[j]}
+        strict, name = total_rows.is_label(text(i, label)), total_rows.name_in(text(i, label))
+        group = None if strict or name in total_rows.OF_ALL else total_rows.rows_of(name, i, label, df.shape[1], text, known)
+        group = group and [{j: float(x) for j, x in zip(number, grid[k]) if not np.isnan(x)} for k in group]
+        verdict = rows.judge(numbers, filled, label, i == len(df) - 1, name, strict, group)
         if verdict.is_total:
-            totals.iloc[i] = True
+            totals.iloc[i], known[i] = True, label
             taken, start, gone = taken + np.nan_to_num(grid[i]), int(i) + 1, gone + 1
             not_adding += not verdict.adds_up
-        else:
+        elif verdict.doubt:
             unsure.iloc[i] = True
     return totals, unsure, not_adding
 

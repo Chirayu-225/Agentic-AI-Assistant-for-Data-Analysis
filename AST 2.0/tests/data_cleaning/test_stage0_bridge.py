@@ -50,10 +50,11 @@ def main():
     check("there are real CSVs to test identity on", len(files) >= 8, str(len(files)))
     repaired = {os.path.basename(f): sb.repair(open(f, "rb").read()) for f in files}
     changed = sorted(n for n, (new_bytes, _n, _i) in repaired.items() if new_bytes is not None)
-    # invoices_messy.csv really ends with a TOTAL row; counting it as an invoice would inflate every sum and count.
-    check("only the one file that really has a TOTAL row is repaired; every other CSV is untouched",
-          changed == ["invoices_messy.csv"], str(changed))
-    check("... and the reason is exactly that total row",
+    # invoices_messy.csv really ends with a TOTAL row, and staff.csv has "Retail Total" and others; counting it as an invoice would inflate every sum and count.
+    check("only the files that really have total rows are repaired; every other CSV is untouched",
+          changed == ["invoices_messy.csv", "staff.csv"], str(changed))
+    check("... and staff.csv has the four that Excel's command Subtotal wrote", repaired["staff.csv"][2].get("set_aside") == {"total_row": 4}, str(repaired["staff.csv"][2]))
+    check("... and the reason in the first is exactly that total row",
           repaired["invoices_messy.csv"][2].get("set_aside") == {"total_row": 1} and repaired["invoices_messy.csv"][2].get("header_line") == 1,
           str(repaired["invoices_messy.csv"][2]))
 

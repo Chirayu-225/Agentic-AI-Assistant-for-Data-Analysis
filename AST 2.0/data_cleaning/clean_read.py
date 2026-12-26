@@ -62,7 +62,6 @@ ID_SHARE = 0.90
 DELIMS = [",", ";", "\t", "|"]
 
 csv.field_size_limit(1_000_000)          # one text. With a quote that is never closed, a file ends here and says so
-_TOTAL = total_rows.LABEL
 _DATE = re.compile(r"^(\d{4}[-/.]\d{1,2}[-/.]\d{1,2}|\d{1,2}[-/.]\d{1,2}[-/.]\d{2,4}|\d{1,2}[ -][A-Za-z]{3,9}[ -,]*\d{2,4}"
                    r"|[A-Za-z]{3,9}\.? \d{1,2},? \d{2,4}|\d{8})(?:[ T]\d{1,2}:\d{2}(?::\d{2})?)?$")
 _NUM = re.compile(r"^[\(\-+]?\s*(?:[$£€₹¥]|[A-Za-z]{2,3}\.?)?\s*\d[\d,.' \u00a0]*(?:\s*(?:[$£€₹¥%]|[A-Za-z]{3}))?\)?$")
@@ -245,7 +244,7 @@ def _score(row, below, wmode: int, dense_before: int) -> dict:
 
 def _totals(rows, w: int) -> dict:
     """{line: Verdict} of the rows whose label says total."""
-    labels = {i: j for i, (_, r) in enumerate(rows) if (j := total_rows.label_column(r)) is not None}
+    labels = {i: j for i, (_, r) in enumerate(rows) if (j := total_rows.label_column(r, rows[i - 1][1] if i else ())) is not None}
     if not labels:
         return {}
     records = [r for i, (_, r) in enumerate(rows) if i not in labels and _filled(r) > 1]
@@ -264,7 +263,10 @@ def _totals(rows, w: int) -> dict:
     def numbers(r):
         return {j: v for j, known in read.items() if j < len(r) and (v := known.get(r[j].strip())) is not None}
 
-    seen, out = total_rows.Rows(w, share), {}
+    def text(i, j):
+        return rows[i][1][j] if j < len(rows[i][1]) else ""
+
+    seen, out, totals = total_rows.Rows(w, share), {}, {}
     last = max((i for i, (_, r) in enumerate(rows) if _filled(r) > 1 or i in labels), default=-1)
     for i, (ln, r) in enumerate(rows):
         if i not in labels:
@@ -272,8 +274,12 @@ def _totals(rows, w: int) -> dict:
                 seen.record(numbers(r))
             continue
         found = numbers(r)
-        out[ln] = seen.judge(found, {j for j, c in enumerate(r[:w]) if c.strip()}, labels[i], last=i == last)
+        label = labels[i]
+        strict, name = total_rows.is_label(text(i, label)), total_rows.name_in(text(i, label))
+        group = None if strict or name in total_rows.OF_ALL else total_rows.rows_of(name, i, label, w, text, totals)
+        out[ln] = seen.judge(found, {j for j, c in enumerate(r[:w]) if c.strip() and j >= label}, label, i == last, name, strict, group and [numbers(rows[k][1]) for k in group])
         if out[ln].is_total:
+            totals[i] = label
             seen.after_total()
         else:
             seen.record(found)
@@ -514,7 +520,7 @@ def _find(recs: list, raw, res: dict, given: Optional[int]) -> None:
     for ln, verdict in _totals(rows, w).items():
         if verdict.is_total:
             exclude[ln] = ("total_row", [] if verdict.adds_up else ["does_not_add_up"])
-        else:
+        elif verdict.doubt:
             res["flags"].append({"line": ln, "reason": "total_label_only", "raw": raw(ln)})
 
     def note_like(r):  # one filled cell and no number: "Source: ERP export". A line with more than that may be a record

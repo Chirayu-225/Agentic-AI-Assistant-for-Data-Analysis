@@ -95,3 +95,27 @@ class Cassette:
             yield self
         finally:
             qe.llm_with_fallback = original
+
+
+class Written(Cassette):
+    """Replies written by hand, for a suite that tests what the app does with a certain plan: {question: [the first reply, the next one, ...]}.
+    They are found by the question in the prompt. So they need no model, and stay valid when the prompt changes."""
+
+    def __init__(self, path: str):
+        super().__init__(path, mode="record")           # nothing is replayed by the exact prompt
+        self.mode = "written"
+        with open(path, encoding="utf-8") as f:
+            self.replies = json.load(f)
+
+    def __call__(self, prompt_text: str, temperature: float = 0.1, **kwargs) -> str:
+        self.calls += 1
+        asked = [q for q in self.replies if re.search(rf"^{re.escape(q)}$", normalize_prompt(prompt_text), re.M)]
+        n = self._cursor.get(asked[0], 0) if asked else 0
+        if not asked or n >= len(self.replies[asked[0]]):
+            self.misses.append(asked[0] if asked else normalize_prompt(prompt_text)[-90:])
+            raise CassetteMiss(f"no written reply for this prompt: {self.misses[-1]!r}")
+        self._cursor[asked[0]] = n + 1
+        return self.replies[asked[0]][n]
+
+    def save(self) -> None:
+        raise RuntimeError("replies written by hand are not recorded")

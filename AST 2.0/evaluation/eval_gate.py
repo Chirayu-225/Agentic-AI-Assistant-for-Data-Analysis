@@ -32,6 +32,11 @@ DECIDED
     recorded replies and the baseline stay as they were. What the app says BEFORE anybody decided is not measured here:
     tests/evaluation/test_eval_gate.py checks that the open rows are kept.
 
+WRITTEN BY HAND
+    A suite with "replies" in gate.json gets its plans from that file and not from a recording. These are the hard cases of
+    eval_data/gate/hard: what the app does with a plan that is wrong or not enough, or with a file that can be read in two ways.
+    They say nothing about the model. --record leaves such a suite alone and never sends its questions to a model.
+
 EXIT CODES   0 pass   1 gate failed   2 not recorded yet / bad config   3 recording incomplete
              4 recorded, but the recording contains verified-but-wrong answers
 """
@@ -47,7 +52,7 @@ from typing import Callable, Optional
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from evaluation import eval_harness as eh
-from evaluation.llm_cassette import Cassette
+from evaluation.llm_cassette import Cassette, Written
 
 TRUST_KEYS = ("verified_correct", "verified_wrong", "unverified_correct", "unverified_wrong", "abstained", "failed")
 DEFAULT_CONFIG = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
@@ -186,8 +191,17 @@ def main(argv: Optional[list] = None, live: Optional[Callable] = None) -> int:
         with open(dataset, "rb") as f:
             data = decide(f.read(), s.get("decided"))
 
+        written = s.get("replies")
+        if args.record and written:
+            print(f"[gate] {name}: replies written by hand, nothing to record")
+            continue
         if args.record:
             cassette = Cassette(cpath, mode="record", live=live)
+        elif written:
+            if name not in baseline["suites"]:
+                print(f"[gate] suite {name!r} has no baseline")
+                return 2
+            cassette = Written(os.path.normpath(os.path.join(root, written)))
         else:
             if not os.path.exists(cpath) or name not in baseline["suites"]:
                 print(f"[gate] suite {name!r} has not been recorded yet; run with --record")

@@ -250,6 +250,32 @@ def main():
             check(f"{label} is refused", True)
 
     print("\n" + "=" * 70)
+    print("PART 8 - replies written by hand, and answers that must not look sure")
+    print("=" * 70)
+    from evaluation.llm_cassette import CassetteMiss, Written
+    with open(os.path.join(root, "data", "w.json"), "w", encoding="utf-8") as f:
+        json.dump({"How much?": ["first", "second"]}, f)
+    w = Written(os.path.join(root, "data", "w.json"))
+    check("the question in the prompt finds its replies, one after the other", [w("Question:\nHow much?\nReply"), w("Again.\nQuestion:\nHow much?\n")] == ["first", "second"])
+    for label, prompt in (("a third call", "Question:\nHow much?\n"), ("another question that holds it", "Question:\nHow much? And when?\n")):
+        try:
+            w(prompt)
+            check(f"{label} has no reply", False)
+        except CassetteMiss:
+            check(f"{label} has no reply", True)
+    check("... and both are counted, so the gate fails", len(w.misses) == 2, str(w.misses))
+    json.dump({"suites": [{"name": "hand", "dataset": "data/t.csv", "questions": "data/q.csv", "replies": "data/w.json"}]}, open(cfg, "w"))
+    before = unreachable_model.calls
+    check("--record asks no model for such a suite", gate.main(["--config", cfg, "--record"], live=unreachable_model) == 0 and unreachable_model.calls == before)
+    check("without a baseline it is no pass", gate.main(["--config", cfg], live=unreachable_model) == 2)
+    from evaluation.eval_harness import Question, check_answer
+    q = lambda kind, expected="1,200": Question("X", "q", expected, kind)
+    answer = lambda status, *said: {"success": True, "resultType": "scalar", "resultData": 7, "remarks": list(said), "verification": {"status": status, "reasons": []}}
+    check("note: what the app says beside the answer has to hold the words", check_answer(q("note"), answer("verified", "first 1,000 of 1,200")).correct and not check_answer(q("note"), answer("verified")).correct)
+    check("doubt: an answer that is called cross-checked is wrong, whatever it says", not check_answer(q("doubt"), answer("verified", "1,200")).correct and check_answer(q("doubt"), answer("unverified", "1,200")).correct)
+    check("withheld: any figure is wrong", not check_answer(q("withheld", ""), answer("unverified")).correct)
+
+    print("\n" + "=" * 70)
     if FAIL:
         print(f"DONE - {len(FAIL)} FAILURE(S): {FAIL}")
         raise SystemExit(1)

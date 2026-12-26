@@ -1,0 +1,11 @@
+department,city,headcount
+Retail,Pune,40
+Retail,Goa,21
+Retail Total,,61
+Finance,Pune,12
+Finance,Goa,6
+Finance Total,,18
+Warehouse,Pune,75
+Warehouse,Goa,32
+Warehouse Total,,107
+Grand Total,,186

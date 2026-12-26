@@ -1,0 +1,2 @@
+id,question,expected,answer_type,tolerance,category
+HRD15,How many people work in all departments together?,186,number,0,subtotals

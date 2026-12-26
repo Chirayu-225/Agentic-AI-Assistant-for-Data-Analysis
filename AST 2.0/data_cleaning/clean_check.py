@@ -409,7 +409,7 @@ def _records(data: bytes, p: dict):
         before = reader.line_num
 
 
-_SAYS_TOTAL = re.compile(r"(grand\s+)?(sub)?(total|sum)s?\s*:?", re.I)
+_SAYS_TOTAL = re.compile(r"(grand\s+)?sums?\s*:?|(.*\W)?(sub)?totals?\s*:?|(sub)?totals?\W.*|overall\s*:?", re.I)      # “East Total” and “Total for East” too
 
 
 def _explained(reason: str, row: list, line: int, header: int, names: list) -> bool:

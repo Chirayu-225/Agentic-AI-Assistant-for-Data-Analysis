@@ -1,0 +1,5 @@
+{
+ "How many people work in all departments together?": [
+  "{\"select\": [{\"agg\": \"sum\", \"column\": \"headcount\", \"as\": \"total\"}]}"
+ ]
+}

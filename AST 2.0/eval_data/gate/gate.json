@@ -5,6 +5,7 @@
      "decided": {"sameKey": "expense_id"}},
     {"name": "invoices", "dataset": "../heldout/invoices_messy.csv", "questions": "../heldout/invoices_questions.csv",
      "decided": {"values": {"region": {"N.": "North", "W.": "West"}, "segment": {"S.M.B.": "SMB"}}}},
-    {"name": "store_units", "dataset": "../heldout/store_units_wide.xlsx", "questions": "../heldout/store_units_questions.csv"}
+    {"name": "store_units", "dataset": "../heldout/store_units_wide.xlsx", "questions": "../heldout/store_units_questions.csv"},
+    {"name": "hard_staff", "dataset": "hard/staff.csv", "questions": "hard/staff_questions.csv", "replies": "hard/staff_replies.json"}
   ]
 }
