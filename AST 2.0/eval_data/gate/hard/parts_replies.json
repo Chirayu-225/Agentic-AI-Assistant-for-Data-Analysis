@@ -1,0 +1,8 @@
+{
+ "What is the combined stock of all parts?": [
+  "{\"select\": [{\"agg\": \"sum\", \"column\": \"stock\", \"as\": \"total\"}]}",
+  "{\"unsupported\": true}",
+  "result = df['stock'].astype(int).sum()",
+  "result = df['stock'].astype(int).sum()"
+ ]
+}

@@ -350,6 +350,40 @@ def _keep_codes(df: pd.DataFrame, file_bytes: bytes, read_kwargs: dict) -> pd.Da
     return df
 
 
+_MAYBE_GROUPS = re.compile(rb"(?<![\d.])[1-9]\d{0,2}\.\d{3}(?!\d)")
+_GROUPS = r"-?[1-9]\d{0,2}(?:\.\d{3})+"
+
+
+def _keep_groups(df: pd.DataFrame, file_bytes: bytes, read_kwargs: dict, semicolons: bool) -> pd.DataFrame:
+    """Puts back the text of number columns where 1.200 can be 1,200. pandas reads it as 1.2 and nobody is asked. In a file with
+    semicolons, or beside a column with 12,50, the point often separates thousands. So the column stays text, and the cleaning asks
+    (number_text.py). It stays a number when the file has an answer: a value such as 12.5 or 0.250 in the same column, or in another one
+    while no column has a decimal comma."""
+    from data_cleaning.cleaning import _shows_decimal_comma
+    if not _MAYBE_GROUPS.search(file_bytes):
+        return df
+    comma = _shows_decimal_comma(df, [c for c in df.columns if not isinstance(df[c], pd.DataFrame) and (df[c].dtype == object or pd.api.types.is_string_dtype(df[c]))])
+    number = [j for j in range(df.shape[1]) if pd.api.types.is_float_dtype(df.iloc[:, j])]
+    if not number or not (semicolons or comma):
+        return df
+    text = pd.read_csv(io.BytesIO(file_bytes), usecols=number, dtype=str, **{k: v for k, v in read_kwargs.items() if k != "usecols"})
+    if len(text) != len(df):
+        raise ValueError("the file could not be read twice in the same way")
+    unclear, decimals = [], False
+    for k, j in enumerate(number):
+        s = text.iloc[:, k].dropna().str.strip()
+        points = s[s.str.contains(".", regex=False)]
+        if len(points) and points.str.fullmatch(_GROUPS).all():
+            unclear.append((k, j))
+        else:
+            decimals = decimals or len(points) > 0
+    if decimals and not comma:
+        return df
+    for k, j in unclear:
+        df.isetitem(j, text.iloc[:, k].set_axis(df.index))
+    return df
+
+
 def _fields_without_a_name(file_bytes: bytes, read_kwargs: dict) -> int:
     """How many fields the first data line has more than the header: so many columns does pandas take as row names. The index of
     its table cannot be asked: row names 1, 3, 5 look like a plain one."""
@@ -449,6 +483,7 @@ def _read_tabular_file_uncached(file_bytes: bytes, filename: str, na_policy: str
         df, read_kwargs, more = _read_csv(file_bytes, read_kwargs)
         reader_notes = [*reader_notes, *more]
         df = _keep_codes(df, file_bytes, read_kwargs)
+        df = _keep_groups(df, file_bytes, read_kwargs, semicolons)
         if na_policy == "safe":
             df = _restore_real_na_tokens(df, file_bytes, read_kwargs)
             _say(df, reader_notes, found)                       # shown in the cleaning report (cleaning.py)

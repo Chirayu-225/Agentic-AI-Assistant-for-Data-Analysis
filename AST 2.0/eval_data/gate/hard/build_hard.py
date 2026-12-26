@@ -76,7 +76,14 @@ questions("staff", [
 parts = [["Bolt", "1.200"], ["Nut", "950"], ["Screw", "3.400"], ["Washer", "12.500"], ["Pin", "780"]]
 write("parts.csv", [["part", "stock"], *parts], ";")
 unsupported = '{"unsupported": true}'
+questions("parts", [
+    ("HRD18", "What is the combined stock of all parts?", "", "withheld", "1.200 with two readings",
+     [total("stock"), unsupported, "result = df['stock'].astype(int).sum()", "result = df['stock'].astype(int).sum()"]),
+])
 # ── lab: the same form, but another column shows that the point is the decimal sign ──
 lab = [["A", "1.234", "20.5"], ["B", "2.500", "21.25"], ["C", "3.125", "19.75"]]
 write("lab.csv", [["sample", "weight", "temperature"], *lab], ";")
+questions("lab", [
+    ("HRD19", "What is the combined weight of all samples?", 6.859, "number", "1.234 with one reading", [total("weight")]),
+])
 print("written:", ", ".join(sorted(n for n in os.listdir(HERE) if n != os.path.basename(__file__))))

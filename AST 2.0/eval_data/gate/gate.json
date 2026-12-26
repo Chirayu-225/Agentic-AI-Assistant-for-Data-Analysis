@@ -6,6 +6,8 @@
     {"name": "invoices", "dataset": "../heldout/invoices_messy.csv", "questions": "../heldout/invoices_questions.csv",
      "decided": {"values": {"region": {"N.": "North", "W.": "West"}, "segment": {"S.M.B.": "SMB"}}}},
     {"name": "store_units", "dataset": "../heldout/store_units_wide.xlsx", "questions": "../heldout/store_units_questions.csv"},
-    {"name": "hard_staff", "dataset": "hard/staff.csv", "questions": "hard/staff_questions.csv", "replies": "hard/staff_replies.json"}
+    {"name": "hard_staff", "dataset": "hard/staff.csv", "questions": "hard/staff_questions.csv", "replies": "hard/staff_replies.json"},
+    {"name": "hard_parts", "dataset": "hard/parts.csv", "questions": "hard/parts_questions.csv", "replies": "hard/parts_replies.json"},
+    {"name": "hard_lab", "dataset": "hard/lab.csv", "questions": "hard/lab_questions.csv", "replies": "hard/lab_replies.json"}
   ]
 }

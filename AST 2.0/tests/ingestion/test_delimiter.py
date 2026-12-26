@@ -35,5 +35,30 @@ check("latin1 fallback keeps the separator", fr._read_tabular_file_uncached(lat,
 na = b"id;territory;x\n1;NA;5\n2;NA;6\n3;EMEA;7\n" * 1
 na = b"id;territory;x\n" + b"".join(f"{i};{'NA' if i % 2 else 'EMEA'};{i}\n".encode() for i in range(40))
 check("safe: a real NA label survives in a semicolon file", (fr._read_tabular_file_uncached(na, "t.csv", na_policy="safe")["territory"] == "NA").sum() == 20)
+
+# 1.200 is 1,200 in one file and 1.2 in another. pandas always says 1.2, and nobody was asked.
+from data_cleaning.cleaning import rule_based_clean
+def stock(text):
+    df = fr._read_tabular_file_uncached(text.encode(), "stock.csv", na_policy="safe")
+    clean, log = rule_based_clean(df)
+    return clean, " ".join(log), [f.rule for f in clean.attrs.get("findings", []) if f.waits]
+is_number = lambda t, c: pd.api.types.is_numeric_dtype(t[c])
+t, log, waits = stock("part;stock\nBolt;1.200\nNut;950\nScrew;3.400\n")
+check("semicolons and 1.200, with no other hint: the column stays text", not is_number(t, "stock") and list(t["stock"]) == ["1.200", "950", "3.400"], t.to_dict("list"))
+check("... and the user is asked which one it is", "decimal_sign" in waits and "thousands (1,200) or decimals (1.2)" in log, (waits, log))
+t, _, waits = stock("part;stock;price\nBolt;1.200;12,50\nNut;950;3,20\n")
+check("... also beside a column with a decimal comma", not is_number(t, "stock") and waits.count("decimal_sign") == 2, waits)
+t, _, waits = stock('part,stock,price\nBolt,1.200,"12,50"\nNut,950,"3,20"\n')
+check("... in a comma file too", not is_number(t, "stock"), t.to_dict("list"))
+t, _, waits = stock("part;stock;price;tax\nBolt;1.200;12,50;0.5\nNut;950;3,20;1.5\n")
+check("12,50 in one column and 0.5 in another: that is no answer", not is_number(t, "stock") and is_number(t, "tax"), t.dtypes)
+t, _, waits = stock("part;weight\nBolt;1.200\nNut;12.5\n")
+check("12.5 in the same column says that the point is the decimal sign", is_number(t, "weight") and t["weight"].sum() == 13.7 and not waits, t.to_dict("list"))
+t, _, waits = stock("part;weight;size\nBolt;1.200;3.5\nNut;2.500;4.25\n")
+check("... and in another column too", is_number(t, "weight") and t["weight"].sum() == 3.7 and not waits, t.to_dict("list"))
+t, _, waits = stock("part;weight\nBolt;0.200\nNut;1.200\n")
+check("0.200 is never two hundred", is_number(t, "weight") and not waits, t.to_dict("list"))
+t, _, waits = stock("part,weight\nBolt,1.200\nNut,2.500\n")
+check("a comma file without a decimal comma reads as before", is_number(t, "weight") and t["weight"].sum() == 3.7 and not waits, t.to_dict("list"))
 print("\nDONE — all checks passed." if not FAILS else f"\n{len(FAILS)} FAILED")
 raise SystemExit(1 if FAILS else 0)

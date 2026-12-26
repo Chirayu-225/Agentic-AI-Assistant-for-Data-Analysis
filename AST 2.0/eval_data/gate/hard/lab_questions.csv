@@ -1,0 +1,2 @@
+id,question,expected,answer_type,tolerance,category
+HRD19,What is the combined weight of all samples?,6.859,number,0,1.234 with one reading

@@ -1,0 +1,5 @@
+{
+ "What is the combined weight of all samples?": [
+  "{\"select\": [{\"agg\": \"sum\", \"column\": \"weight\", \"as\": \"total\"}]}"
+ ]
+}
