@@ -7,6 +7,7 @@ On a throwaway PostgreSQL, through the app's own role:
   * any verified GitHub address links, but a new account needs a verified main address
   * many first sign-ins at the same moment make one account
   * a refused sign-in leaves nothing behind
+  * with ALLOWED_EMAILS only the people on that list can sign in
 
 Run from the "AST 2.0" folder:   python -m tests.auth.test_accounts
 """
@@ -108,6 +109,20 @@ def main():
         with db.connect("ast_owner") as c:
             c.execute("UPDATE users SET erasing = true WHERE id = %s", (cleo,))
         check("no sign-in, known or new", github("h7", ("cleo@example.org", True, True))[0] == google("g8", "cleo@example.org")[0] == "being_deleted")
+
+        print("\n== a list of the people who may sign in ==")
+        before = totals()
+        os.environ["ALLOWED_EMAILS"] = " Asha@Example.com , dina@example.com, not an address"
+        check("somebody else is refused, and nothing is left behind", google("g20", "eve@example.com")[0] == github("h20", ("eve@example.com", True, True))[0] == "not_allowed" and totals() == before)
+        check("... also somebody who had an account before", google("g2", "ben@example.com")[0] == "not_allowed")
+        check("an address on the list counts only when it is verified", github("h21", ("dina@example.com", False, True), ("eve@example.com", True, False))[0] == "not_allowed"
+              and google("g21", "dina@example.com", verified=False)[0] == "no_verified_email" and totals() == before)
+        check("people on the list sign in as before, known and new", google("g1", "asha@example.com") == ("known", asha) and google("g22", "Dina@example.com")[0] == "created")
+        os.environ["ALLOWED_EMAILS"] = "asha"
+        check("a list without any address lets nobody in", google("g1", "asha@example.com")[0] == "not_allowed")
+        os.environ["ALLOWED_EMAILS"] = " "
+        check("an empty setting is no list", google("g2", "ben@example.com") == ("known", ben))
+        del os.environ["ALLOWED_EMAILS"]
 
         print("\n== the database itself ==")
         import psycopg

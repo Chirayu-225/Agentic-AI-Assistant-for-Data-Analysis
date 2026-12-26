@@ -148,6 +148,8 @@ async def _lifespan(_app):
     database.open_at_startup()      # stops here when the role would ignore the row rules
     if database.configured():
         threading.Thread(target=_sweep_files, name="file-sweep", daemon=True).start()
+    if accounts.allowed_emails() is None:
+        print("[api] WARNING: ALLOWED_EMAILS is not set, so anybody with a Google or GitHub account who can open the web app can sign in. See .env.example.", flush=True)
     start_warmup()      # in the background: startup does not wait for it
     alive = pulse.Pulse("backend", lambda: resilience.providers(llm_provider.fallback_configured())).start() if database.configured() else None
     yield

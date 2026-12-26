@@ -107,7 +107,7 @@ def node(script, *args):
 def main():
     skip_without_web()
     from auth import accounts
-    codes = [(c, p) for p in ("google", "github") for c in ("no_verified_email", "main_email_not_verified", "two_accounts", "being_deleted")
+    codes = [(c, p) for p in ("google", "github") for c in ("no_verified_email", "main_email_not_verified", "two_accounts", "being_deleted", "not_allowed")
              if (c, p) != ("main_email_not_verified", "google")]          # Google reports one address: this cannot happen there
     o = node(HARNESS, json.dumps(codes))
 

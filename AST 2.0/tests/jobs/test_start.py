@@ -81,6 +81,7 @@ def main():
     print("== one command starts both ==")
     app = Start()
     check("the backend answers", until(answers, 60), app.log[-10:])
+    check("without a list of the people who may sign in, it says so", app.said("ALLOWED_EMAILS is not set", 10), app.log[-10:])
     check("a worker runs, and indexes what is in the queue", until(job_queue.worker_is_running, 60) and ready(queue("one.txt")), app.log[-10:])
 
     print("\n== the worker stops by itself ==")
@@ -94,8 +95,9 @@ def main():
     app.p.send_signal(getattr(signal, "CTRL_BREAK_EVENT", signal.SIGINT))
     app.p.wait(40)
     check("told to end: both are gone", all_gone(), app.log[-10:])
-    app = Start()
+    app = Start({"ALLOWED_EMAILS": "asha@example.com"})
     check("(started again)", until(lambda: answers() and job_queue.worker_is_running(), 60), app.log[-10:])
+    check("with a list it does not say that", not any("ALLOWED_EMAILS" in line for line in app.log), app.log[-10:])
     app.kill()
     check("the start command is killed: the backends and the worker end too, and the port is free", all_gone(), app.log[-10:])
 

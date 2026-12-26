@@ -9,11 +9,14 @@ A provider's permanent id identifies a sign-in. Email decides only once, when th
   4. two accounts have them                       -> refused; accounts are never merged
   5. no account has them                          -> a new account, for GitHub only when the main email is verified
 
+Before all of these: when ALLOWED_EMAILS is set, one of the verified emails has to be on that list, also for a known account.
+
 The provider's answer is passed on as it is, verified or not, and judged here: the web app decides nothing.
 """
 from __future__ import annotations
 
 import json
+import os
 import uuid
 from dataclasses import dataclass
 from typing import Optional
@@ -121,6 +124,13 @@ def verified_addresses(provider: str, emails: list[Email]) -> tuple[list[str], O
     return found, main
 
 
+def allowed_emails() -> Optional[set[str]]:
+    """Who may sign in (ALLOWED_EMAILS, separated by commas). None: the list is not set, and everybody may. A list in which nothing
+    is an address lets nobody in."""
+    given = os.environ.get("ALLOWED_EMAILS", "").strip()
+    return {a for a in map(normal_address, given.split(",")) if a} if given else None
+
+
 def _refuse(code: str, provider: str) -> SignInRefused:
     name = PROVIDERS[provider]
     where = "in GitHub's email settings" if provider == "github" else "with Google"
@@ -128,6 +138,7 @@ def _refuse(code: str, provider: str) -> SignInRefused:
         "no_verified_email": f"Your {name} account has no verified email address. Verify one {where}, then sign in again.",
         "main_email_not_verified": f"The main email address of your {name} account is not verified. Verify it {where}, then sign in again.",
         "two_accounts": "These email addresses belong to two different accounts here. Sign in the way you did before.",
+        "not_allowed": "This app is open to invited people only, and your email address is not on the list. Ask the person who runs it.",
         "paused": PAUSED,
         "being_deleted": "This account is being deleted. Please try again in a moment.",
     }[code])
@@ -140,6 +151,9 @@ def sign_in(conn, provider: str, account_id: str, display_name: str, emails: lis
         raise ValueError("unknown provider or empty account id")
     conn.execute("SELECT pg_advisory_xact_lock(%s)", (_LOCK,))
     addresses, main = verified_addresses(provider, emails)
+    allowed = allowed_emails()
+    if allowed is not None and not allowed.intersection(addresses):
+        raise _refuse("not_allowed" if addresses else "no_verified_email", provider)
 
     known = conn.execute("SELECT u.id, u.audit_actor, u.erasing, u.paused_at FROM identities i JOIN users u ON u.id = i.user_id "
                          "WHERE i.provider = %s AND i.provider_account_id = %s", (provider, account_id)).fetchone()
