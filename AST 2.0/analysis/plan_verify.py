@@ -35,7 +35,7 @@ from typing import Any, Optional
 import numpy as np
 import pandas as pd
 
-from analysis.query_plan import Plan
+from analysis.query_plan import Day, Plan
 
 REL_TOL = 1e-9
 ABS_TOL = 1e-9
@@ -58,6 +58,21 @@ def _plain(s: pd.Series) -> pd.Series:
     return s
 
 
+def _day_mask(op: str, v, s: pd.Series) -> np.ndarray:
+    """A date without a time is compared with the day of each value, not with its moment."""
+    if op == "between":
+        return _day_mask(">=", v[0], s) & _day_mask("<=", v[1], s)
+    if op in ("in", "not_in"):
+        hit = np.zeros(len(s), dtype=bool)
+        for x in v:
+            hit |= _day_mask("=", x, s)
+        return hit if op == "in" else ~hit
+    left = s.dt.normalize() if isinstance(v, Day) else s
+    right = pd.Timestamp(v.year, v.month, v.day) if isinstance(v, Day) else pd.Timestamp(v)
+    compare = {"=": left.eq, "!=": left.ne, "<": left.lt, "<=": left.le, ">": left.gt, ">=": left.ge}[op]
+    return compare(right).to_numpy(dtype=bool, na_value=False)
+
+
 def _filter_mask(f, s: pd.Series) -> np.ndarray:
     """SQL semantics: a comparison with a missing value is never true."""
     s = _plain(s)
@@ -67,6 +82,8 @@ def _filter_mask(f, s: pd.Series) -> np.ndarray:
     if f.op == "not_null":
         return present
     v = f.value
+    if any(isinstance(x, Day) for x in (v if isinstance(v, tuple) else (v,))):
+        return _day_mask(f.op, v, s) & present
     if f.op == "=":
         m = s == v
     elif f.op == "!=":

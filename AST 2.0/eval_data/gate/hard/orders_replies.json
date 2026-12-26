@@ -1,0 +1,17 @@
+{
+ "How many orders came in between 1 March and 31 March 2024?": [
+  "{\"select\": [{\"agg\": \"count\", \"column\": null, \"as\": \"row_count\"}], \"filters\": [{\"column\": \"ordered_at\", \"op\": \"between\", \"value\": [\"2024-03-01\", \"2024-03-31\"]}]}"
+ ],
+ "How many orders came in on 5 March 2024?": [
+  "{\"select\": [{\"agg\": \"count\", \"column\": null, \"as\": \"row_count\"}], \"filters\": [{\"column\": \"ordered_at\", \"op\": \"=\", \"value\": \"2024-03-05\"}]}"
+ ],
+ "How many orders came in up to 5 March 2024?": [
+  "{\"select\": [{\"agg\": \"count\", \"column\": null, \"as\": \"row_count\"}], \"filters\": [{\"column\": \"ordered_at\", \"op\": \"<=\", \"value\": \"2024-03-05\"}]}"
+ ],
+ "How many orders came in after 5 March 2024?": [
+  "{\"select\": [{\"agg\": \"count\", \"column\": null, \"as\": \"row_count\"}], \"filters\": [{\"column\": \"ordered_at\", \"op\": \">\", \"value\": \"2024-03-05\"}]}"
+ ],
+ "What is the combined revenue of the refunded orders?": [
+  "{\"select\": [{\"agg\": \"sum\", \"column\": \"revenue\", \"as\": \"total\"}], \"filters\": [{\"column\": \"status\", \"op\": \"=\", \"value\": \"Refunded\"}]}"
+ ]
+}

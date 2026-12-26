@@ -58,6 +58,18 @@ write("orders.csv", [["order_id", "ordered_at", "customer", "region", "status", 
 on = lambda a, b: sum(1 for o in orders if a <= o[1][:10] <= b)
 by = {r: sum(o[6] for o in orders if o[3] == r) for r in REGIONS}
 assert by["North"] == by["South"] > by["East"], by
+questions("orders", [
+    ("HRD03", "How many orders came in between 1 March and 31 March 2024?", on("2024-03-01", "2024-03-31"), "number", "times of day",
+     [count(where("ordered_at", "between", ["2024-03-01", "2024-03-31"]))]),
+    ("HRD04", "How many orders came in on 5 March 2024?", on("2024-03-05", "2024-03-05"), "number", "times of day",
+     [count(where("ordered_at", "=", "2024-03-05"))]),
+    ("HRD05", "How many orders came in up to 5 March 2024?", on("0000", "2024-03-05"), "number", "times of day",
+     [count(where("ordered_at", "<=", "2024-03-05"))]),
+    ("HRD06", "How many orders came in after 5 March 2024?", on("2024-03-06", "9999"), "number", "times of day",
+     [count(where("ordered_at", ">", "2024-03-05"))]),
+    ("HRD10", "What is the combined revenue of the refunded orders?", sum(o[6] for o in orders if o[4] == "Refunded"), "number", "right plan",
+     [total("revenue", filters=[where("status", "=", "Refunded")])]),
+])
 
 # ── staff: "headcount" holds "head", "retail" holds "tail" ───────────────────
 staff = [["Retail", "Pune", 40], ["Retail", "Goa", 21], ["Finance", "Pune", 12], ["Finance", "Goa", 6], ["Warehouse", "Pune", 75], ["Warehouse", "Goa", 32]]

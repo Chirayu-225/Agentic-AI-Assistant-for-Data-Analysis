@@ -1,0 +1,6 @@
+id,question,expected,answer_type,tolerance,category
+HRD03,How many orders came in between 1 March and 31 March 2024?,2387,number,0,times of day
+HRD04,How many orders came in on 5 March 2024?,77,number,0,times of day
+HRD05,How many orders came in up to 5 March 2024?,385,number,0,times of day
+HRD06,How many orders came in after 5 March 2024?,2015,number,0,times of day
+HRD10,What is the combined revenue of the refunded orders?,60240,number,0,right plan

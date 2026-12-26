@@ -23,6 +23,9 @@ SEMANTICS WORTH KNOWING (SQL, not pandas)
     * sum/avg/min/max/median ignore NULLs; SUM of no non-null values is NULL.
     * count(*) counts every row; count(column) counts non-null values.
     * contains is a case-insensitive substring match; % and _ are literal.
+    * In a date column that also holds times of day, a date without a time is
+      the whole day: <= and the end of between include it, > starts after it,
+      and = means any time on it.
 """
 from __future__ import annotations
 
@@ -30,6 +33,7 @@ import json
 import math
 import re
 from dataclasses import dataclass
+from datetime import datetime, timedelta
 from typing import Any
 
 import numpy as np
@@ -51,6 +55,10 @@ _TOP_KEYS = {"version", "select", "filters", "group_by", "order_by", "limit"}
 class PlanError(ValueError):
     """The plan is outside the language or does not fit the data. The message
     is written to be shown back to the model for one repair attempt."""
+
+
+class Day(datetime):
+    """A date without a time of day, for a column that has times: it means the whole day."""
 
 
 @dataclass(frozen=True)
@@ -97,6 +105,8 @@ class PlanResult:
 def _jsonable(v):
     if isinstance(v, (list, tuple)):
         return [_jsonable(x) for x in v]
+    if isinstance(v, Day):
+        return v.date().isoformat()
     if hasattr(v, "isoformat"):
         return v.isoformat()
     return v
@@ -135,6 +145,25 @@ def _schema(df: pd.DataFrame) -> dict[str, str]:
 # ── validation ─────────────────────────────────────────────────────────────
 def _is_int(v) -> bool:
     return isinstance(v, (int, np.integer)) and not isinstance(v, (bool, np.bool_))
+
+
+_MONTH_OR_YEAR = re.compile(r"\s*(?:\d{4}(?:[-/]\d{1,2})?|\d{1,2}/\d{4}|[A-Za-z]{3,9}\.?,?\s+\d{4})\s*")
+_MIDNIGHT = re.compile(r"\d{4}-\d\d-\d\dT00:00:00")       # how plans were saved before a date could mean the whole day
+
+
+def _has_times(s: pd.Series) -> bool:
+    s = s.dropna()
+    return bool(len(s)) and bool((s != s.dt.normalize()).any())
+
+
+def _date_for(v: Any, where: str, times: bool, is_start: bool) -> Any:
+    """`times`: the column holds times of day. `is_start`: the comparison begins or ends before this moment, so that a month can be meant."""
+    ts = _scalar_for("datetime", v, where)
+    if not is_start and _MONTH_OR_YEAR.fullmatch(v):
+        raise PlanError(f"{where}: {v!r} is a month or a year, not a day; use between with its first and its last day")
+    if times and (_MIDNIGHT.fullmatch(v) or not re.search(r":|\d[Tt ]\d\d$", v)):
+        return Day(ts.year, ts.month, ts.day)
+    return ts
 
 
 def _scalar_for(kind: str, v: Any, where: str) -> Any:
@@ -278,22 +307,27 @@ def validate_plan(plan: Any, df: pd.DataFrame) -> Plan:
         if "value" not in f:
             raise PlanError(f"{label}: a value is required")
         v = f["value"]
+        if kind == "datetime":
+            times = _has_times(df[col])
+            read = lambda x, is_start=False: _date_for(x, label, times, is_start)
+        else:
+            read = lambda x, is_start=False: _scalar_for(kind, x, label)
         if op in ("=", "!="):
-            filters.append(Filter(col, op, _scalar_for(kind, v, label)))
+            filters.append(Filter(col, op, read(v)))
         elif op in ("<", "<=", ">", ">="):
             if kind not in ("num", "datetime"):
                 raise PlanError(f"{label}: ordering comparisons work on numeric or date columns, but {col!r} is {kind}")
-            filters.append(Filter(col, op, _scalar_for(kind, v, label)))
+            filters.append(Filter(col, op, read(v, op in ("<", ">="))))
         elif op == "between":
             if kind not in ("num", "datetime"):
                 raise PlanError(f"{label}: between works on numeric or date columns, but {col!r} is {kind}")
             if not isinstance(v, list) or len(v) != 2:
                 raise PlanError(f"{label}: between needs a list of exactly two values")
-            filters.append(Filter(col, op, tuple(_scalar_for(kind, x, label) for x in v)))
+            filters.append(Filter(col, op, (read(v[0], True), read(v[1]))))
         elif op in ("in", "not_in"):
             if not isinstance(v, list) or not (1 <= len(v) <= MAX_IN_VALUES):
                 raise PlanError(f"{label}: needs a list of 1 to {MAX_IN_VALUES} values")
-            filters.append(Filter(col, op, tuple(_scalar_for(kind, x, label) for x in v)))
+            filters.append(Filter(col, op, tuple(read(x) for x in v)))
         else:  # contains
             if kind != "str":
                 raise PlanError(f"{label}: contains works on text columns, but {col!r} is {kind}")
@@ -354,6 +388,22 @@ def _escape_like(s: str) -> str:
     return s.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
 
+def _day_sql(c: str, op: str, v: Any) -> tuple[str, list]:
+    """A comparison in which a Day stands for all of its times: from its midnight up to the next one."""
+    if op == "between":
+        low, high = _day_sql(c, ">=", v[0]), _day_sql(c, "<=", v[1])
+        return f"({low[0]} AND {high[0]})", low[1] + high[1]
+    if op in ("in", "not_in"):
+        each = [_day_sql(c, "=" if op == "in" else "!=", x) for x in v]
+        return "(" + (" OR " if op == "in" else " AND ").join(t for t, _ in each) + ")", [p for _, ps in each for p in ps]
+    if not isinstance(v, Day):
+        return f"{c} {'<>' if op == '!=' else op} ?", [v]
+    begins = datetime(v.year, v.month, v.day)
+    ends = begins + timedelta(days=1)
+    return {"=": (f"({c} >= ? AND {c} < ?)", [begins, ends]), "!=": (f"({c} < ? OR {c} >= ?)", [begins, ends]),
+            "<": (f"{c} < ?", [begins]), ">=": (f"{c} >= ?", [begins]), "<=": (f"{c} < ?", [ends]), ">": (f"{c} >= ?", [ends])}[op]
+
+
 def compile_plan(plan: Plan, df: pd.DataFrame) -> tuple[str, list]:
     """Plan -> (SQL text, parameter list). The SQL text contains identifiers we
     quoted and fixed keywords only; every value is a '?' with a bound parameter."""
@@ -376,7 +426,11 @@ def compile_plan(plan: Plan, df: pd.DataFrame) -> tuple[str, list]:
     where = []
     for f in plan.filters:
         c = _q(f.column)
-        if f.op in ("=", "!=", "<", "<=", ">", ">="):
+        if any(isinstance(x, Day) for x in (f.value if isinstance(f.value, tuple) else (f.value,))):
+            text, values = _day_sql(c, f.op, f.value)
+            where.append(text)
+            params.extend(values)
+        elif f.op in ("=", "!=", "<", "<=", ">", ">="):
             where.append(f"{c} {'<>' if f.op == '!=' else f.op} ?")
             params.append(f.value)
         elif f.op == "between":

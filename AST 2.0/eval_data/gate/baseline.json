@@ -10,6 +10,11 @@
    "correct": 1,
    "verified_wrong": 0
   },
+  "hard_orders": {
+   "asked": 5,
+   "correct": 5,
+   "verified_wrong": 0
+  },
   "hard_parts": {
    "asked": 1,
    "correct": 1,
