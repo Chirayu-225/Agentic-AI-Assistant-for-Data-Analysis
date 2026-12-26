@@ -1,6 +1,13 @@
 id,question,expected,answer_type,tolerance,category
+HRD01,What is the summed revenue for each customer?,1200,rows,,"more than 1,000 groups"
+HRD02,"What is the summed revenue for each customer, as a list?","Showing the first 1,000 of 1,200",note,,"more than 1,000 groups"
 HRD03,How many orders came in between 1 March and 31 March 2024?,2387,number,0,times of day
 HRD04,How many orders came in on 5 March 2024?,77,number,0,times of day
 HRD05,How many orders came in up to 5 March 2024?,385,number,0,times of day
 HRD06,How many orders came in after 5 March 2024?,2015,number,0,times of day
+HRD07,What is the summed revenue of customer c00005?,C00005,doubt,,value typed in another way
+HRD08,How many orders does customer C99999 have?,C99999,doubt,,value that is not there
+HRD09,What is the summed revenue of shipped orders?,Shipped,doubt,,condition left out by the plan
 HRD10,What is the combined revenue of the refunded orders?,60240,number,0,right plan
+HRD11,Which region has the highest summed revenue?,same value,note,,tie
+HRD12,How many orders are not paid?,480 rows,note,,blanks

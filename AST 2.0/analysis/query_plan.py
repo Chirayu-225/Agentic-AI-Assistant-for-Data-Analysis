@@ -470,10 +470,21 @@ class PlanExecutionError(RuntimeError):
     """A validated plan failed while running (should be rare; reported, not hidden)."""
 
 
+def count_rows(plan: Plan, df: pd.DataFrame) -> int:
+    """How many rows the plan has without its limit."""
+    sql, params = compile_plan(plan, df)
+    whole = sql[: sql.rindex(" LIMIT ")]
+    return int(_run_sql(f"SELECT COUNT(*) AS n FROM ({whole}) AS w", params, df)["n"].iloc[0])
+
+
 def execute_plan(plan: Plan, df: pd.DataFrame) -> PlanResult:
+    sql, params = compile_plan(plan, df)
+    return PlanResult(frame=_run_sql(sql, params, df), sql=sql, params=params, plan=plan)
+
+
+def _run_sql(sql: str, params: list, df: pd.DataFrame) -> pd.DataFrame:
     import duckdb
 
-    sql, params = compile_plan(plan, df)
     tbl = df.reset_index(drop=True).copy(deep=False)
     tbl[ROW_COL] = np.arange(len(tbl))
     con = duckdb.connect(":memory:")
@@ -482,9 +493,8 @@ def execute_plan(plan: Plan, df: pd.DataFrame) -> PlanResult:
         con.execute("SET memory_limit='1GB'")
         con.register("t", tbl)
         con.execute("SET enable_external_access=false")
-        frame = con.execute(sql, params).df()
+        return con.execute(sql, params).df()
     except duckdb.Error as e:
         raise PlanExecutionError(f"{type(e).__name__}: {e}") from e
     finally:
         con.close()
-    return PlanResult(frame=frame, sql=sql, params=params, plan=plan)

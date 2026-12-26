@@ -59,6 +59,10 @@ on = lambda a, b: sum(1 for o in orders if a <= o[1][:10] <= b)
 by = {r: sum(o[6] for o in orders if o[3] == r) for r in REGIONS}
 assert by["North"] == by["South"] > by["East"], by
 questions("orders", [
+    ("HRD01", "What is the summed revenue for each customer?", 1200, "rows", "more than 1,000 groups",
+     [{**total("revenue", "total_revenue"), "group_by": ["customer"]}]),
+    ("HRD02", "What is the summed revenue for each customer, as a list?", "Showing the first 1,000 of 1,200", "note", "more than 1,000 groups",
+     [{**total("revenue", "total_revenue"), "group_by": ["customer"]}]),
     ("HRD03", "How many orders came in between 1 March and 31 March 2024?", on("2024-03-01", "2024-03-31"), "number", "times of day",
      [count(where("ordered_at", "between", ["2024-03-01", "2024-03-31"]))]),
     ("HRD04", "How many orders came in on 5 March 2024?", on("2024-03-05", "2024-03-05"), "number", "times of day",
@@ -67,8 +71,18 @@ questions("orders", [
      [count(where("ordered_at", "<=", "2024-03-05"))]),
     ("HRD06", "How many orders came in after 5 March 2024?", on("2024-03-06", "9999"), "number", "times of day",
      [count(where("ordered_at", ">", "2024-03-05"))]),
+    ("HRD07", "What is the summed revenue of customer c00005?", "C00005", "doubt", "value typed in another way",
+     [total("revenue", filters=[where("customer", "=", "c00005")])]),
+    ("HRD08", "How many orders does customer C99999 have?", "C99999", "doubt", "value that is not there",
+     [count(where("customer", "=", "C99999"))]),
+    ("HRD09", "What is the summed revenue of shipped orders?", "Shipped", "doubt", "condition left out by the plan",
+     [total("revenue")]),
     ("HRD10", "What is the combined revenue of the refunded orders?", sum(o[6] for o in orders if o[4] == "Refunded"), "number", "right plan",
      [total("revenue", filters=[where("status", "=", "Refunded")])]),
+    ("HRD11", "Which region has the highest summed revenue?", "same value", "note", "tie",
+     [{**total("revenue", "total_revenue"), "group_by": ["region"], "order_by": [{"by": "total_revenue", "dir": "desc"}], "limit": 1}]),
+    ("HRD12", "How many orders are not paid?", f"{sum(1 for o in orders if not o[4]):,} rows", "note", "blanks",
+     [count(where("status", "!=", "Paid"))]),
 ])
 
 # ── staff: "headcount" holds "head", "retail" holds "tail" ───────────────────

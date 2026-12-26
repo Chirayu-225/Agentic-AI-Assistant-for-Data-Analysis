@@ -74,6 +74,7 @@ export interface AnalyzeResponse {
   unmappable?: boolean; // the question could not be turned into a calculation; `error` suggests others
   rowsAnalyzed?: number | null;
   resultRows?: number | null;
+  remarks?: string[]; // what has to be said beside the answer, such as "Showing the first 1,000 of 3,000 rows."
   llmFallbackUsed?: boolean; // true when the backup model produced this answer
   // What the workspace remembers and this answer used: words, rules and notes that a person saved.
   remembered?: { used: { id: string; kind: "word" | "rule" | "note"; text: string }[]; sentence: string; rules: boolean; rulesOff: boolean };

@@ -34,6 +34,7 @@ TOO_LONG = "This calculation is too long. Ask for less at once."
 BUSY = "Another calculation for you is still running. Wait until it has ended."
 TOO_SLOW = f"This calculation took longer than {MOST_S} seconds, so nothing was given. Ask for less, or open the app."
 CHECKED, ONCE = Own("calculated twice with the same result"), Own("calculated once: the second calculation could not be done")
+UNKNOWN = Own("calculated, but a condition asks for a text that no row has: see the notes")
 _WORDS = {"count": "number", "count_distinct": "number of different values", "sum": "sum", "avg": "average", "median": "middle value", "min": "smallest value", "max": "largest value"}
 
 
@@ -70,11 +71,12 @@ def _body(found: summaries.Summary, program: str, cleaning: list) -> str:
     """In the form of an answer on the page (analysis_service.run_analysis)."""
     names = found.groups + found.figures
     one = not found.groups and len(found.figures) == 1 and len(found.rows) == 1
-    how = "cross-checked by an independent second computation" if found.checked else "NOT cross-checked: the second computation could not run"
+    how = ("NOT cross-checked: a condition asks for a text that no row has" if found.unknown else "cross-checked by an independent second computation" if found.checked
+           else "NOT cross-checked: the second computation could not run")
     return without_secrets(json.dumps({
         "success": True, "resultType": "scalar" if one else "table", "resultData": found.rows[0][0] if one else [dict(zip(names, r)) for r in found.rows], "totalRowCount": found.total,
         "code": found.sql, "method": "query_plan", "basis": f"Computed from a validated query plan, run as parameterised SQL and {how}", "resultRows": found.total,
-        "verification": {"status": "verified" if found.checked else "unverified"}, "plan": found.plan.to_dict(), "notes": found.notes, "program": program, "cleaning": cleaning}, ensure_ascii=False, default=str))
+        "verification": {"status": "verified" if found.checked and not found.unknown else "unverified"}, "plan": found.plan.to_dict(), "notes": found.notes, "program": program, "cleaning": cleaning}, ensure_ascii=False, default=str))
 
 
 def calculate(caller, dataset_id: str, plan: dict):
@@ -114,4 +116,4 @@ def calculate(caller, dataset_id: str, plan: dict):
     except psycopg.errors.InsufficientPrivilege:                            # not a member any more, or only a viewer now
         raise NotGiven(leaving.UNREADABLE, "not_saved") from None
     return says({"dataset": dataset.name, "version": dataset.version.number if dataset.version else 1, "columns": found.groups + found.figures, "rows": found.rows, "row_count": found.total,
-                 "checked": CHECKED if found.checked else ONCE, "notes": [Own(n) for n in found.notes], "plan": found.plan.to_dict(), "cleaning": cleaning, "page": link(space, f"/history/result/{item}")}, NAMES, COUNTS, FIGURES)
+                 "checked": UNKNOWN if found.unknown else CHECKED if found.checked else ONCE, "notes": [Own(n) for n in found.notes], "plan": found.plan.to_dict(), "cleaning": cleaning, "page": link(space, f"/history/result/{item}")}, NAMES, COUNTS, FIGURES)

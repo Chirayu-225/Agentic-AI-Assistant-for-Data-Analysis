@@ -16,7 +16,7 @@ from dataclasses import dataclass, replace
 import numpy as np
 import pandas as pd
 
-from analysis import plan_verify, query_plan as qp
+from analysis import plan_fit, plan_verify, query_plan as qp
 from outside import leaving
 from security import clean_text
 from security.private_columns import private_columns          # noqa: F401 - part of these rules, and asked for here
@@ -55,6 +55,7 @@ class Summary:
     rows: list                  # lists of values, in the order groups + figures
     total: int                  # how many rows there are, also those that are not in the list
     checked: bool               # both calculations agree
+    unknown: bool               # a condition asks for a text that no row has
     plan: qp.Plan
     sql: str
     notes: list
@@ -224,6 +225,26 @@ def _for_people(plan: qp.Plan, table: pd.DataFrame, private, still) -> tuple[pd.
     return table, [f"Groups with fewer than {FEW} rows are shown together, because this file has private columns."] if set(joined) & set(plan.group_by) else []
 
 
+def _said_beside(plan: qp.Plan, table: pd.DataFrame, frame: pd.DataFrame, asked: int) -> tuple[list, bool, int]:
+    """(sentences, whether a condition asks for a text that is not there, how many rows there are). No value from the file is in the sentences,
+    and the names of columns are cleaned, because the sentences leave as words of the app. `asked`: the limit of the program."""
+    name = lambda column: f"“{clean_text.clean(column)[0]}”"
+    notes, total, unknown = [], len(frame), plan_fit.unknown_value(plan, table)
+    if unknown:
+        spelled = " There is one that differs only in small and capital letters or spaces." if unknown[2] else ""
+        notes.append(f"No row has the text that a condition on {name(unknown[0].column)} asks for, so this may not be the figure that was wanted.{spelled} Say so with the figure.")
+    if found := plan_fit.cut(plan, table, frame):
+        size, equal = found
+        if asked >= qp.DEFAULT_LIMIT:
+            total = size or total
+        notes.append(f"These are the first {len(frame):,} of {size:,} rows." if size is not None else f"These are the first {len(frame):,} rows. There are more.")
+        if equal:
+            notes.append(f"{equal:,} more row{' has' if equal == 1 else 's have'} the same value as the last of them.")
+    for column, n in plan_fit.left_out(plan, table):
+        notes.append(f"{n:,} row{'' if n == 1 else 's'} with nothing in {name(column)} {'is' if n == 1 else 'are'} not counted: a condition with “not” leaves out blanks.")
+    return notes, bool(unknown), total
+
+
 def summarise(plan, table: pd.DataFrame, private, guarded: bool, still=lambda figure, columns: columns) -> Summary:
     made = _checked_plan(plan, table, private, guarded)
     notes: list = []
@@ -231,12 +252,14 @@ def summarise(plan, table: pd.DataFrame, private, guarded: bool, still=lambda fi
         table, notes = _for_people(made, table, set(private), still)
     elif made.group_by:
         _refuse_lists(made, table)
-    frame, checked, sql = _run(replace(made, limit=min(made.limit, qp.DEFAULT_LIMIT)), table)
+    limited = replace(made, limit=min(made.limit, qp.DEFAULT_LIMIT))
+    frame, checked, sql = _run(limited, table)
+    beside, unknown, whole = _said_beside(limited, table, frame, made.limit)
     from analysis.analysis_service import _dataframe_to_records          # the figures are written as on the page
     groups, figures = [i.out for i in made.select if i.agg is None], [i.out for i in made.select if i.agg is not None]
-    records, total, _ = _dataframe_to_records(frame[groups + figures], leaving.MOST_ROWS + 1)
+    records, _, _ = _dataframe_to_records(frame[groups + figures], leaving.MOST_ROWS + 1)
     of_one_row = {i.out for i in made.select if i.agg in ("min", "max", "median")}          # such a figure is the value of a cell, and so is
     single = _single_rows(made, table) if any(isinstance(leaving.group_name(r[f]), str) for r in records for f in figures if f not in of_one_row) else set()         # the sum of one row
     names = [tuple(map(str, r)) for r in frame[groups].head(len(records)).itertuples(index=False, name=None)] if groups else [()] * len(records)
     rows = [[leaving.group_name(r[g]) for g in groups] + [leaving.group_name(r[f]) if f in of_one_row or name in single else r[f] for f in figures] for r, name in zip(records, names)]
-    return Summary(groups, figures, rows, total, checked, made, sql, notes)
+    return Summary(groups, figures, rows, whole, checked, unknown, made, sql, notes + beside)

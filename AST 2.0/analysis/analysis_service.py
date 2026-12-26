@@ -168,6 +168,24 @@ def _shape_result(value: Any) -> dict:
     return {"resultType": "scalar", "resultData": _json_safe_scalar(plain_date(value))}
 
 
+def _remarks(shaped: dict, res, df: pd.DataFrame, shown: pd.DataFrame, question: str, of_a_ratio: int | None) -> list:
+    """What stands beside the answer (analysis/plan_fit.py). `shaped` gets the true number of rows when only the first are in it."""
+    from analysis import plan_fit
+    try:
+        said, total, is_cut = plan_fit.remarks(res.plan, df, res.frame, question)
+    except Exception as e:  # noqa: BLE001 - the answer is right without them, but nobody may think that they were looked for
+        print(f"[verify] the remarks could not be made: {type(e).__name__}: {e}", flush=True)
+        return ["Whether more rows belong to this answer could not be checked."] if len(res.frame) >= res.plan.limit > 1 else []
+    if of_a_ratio is not None:                      # its own limit, set after the division
+        is_cut, total = len(shown) > 1 and of_a_ratio > len(shown), of_a_ratio
+    if shaped.get("resultType") == "table" and (is_cut or shaped["truncated"]):
+        whole = total if is_cut else shaped["totalRowCount"]
+        shaped["truncated"] = True
+        shaped["totalRowCount"] = whole if whole is not None else shaped["totalRowCount"]
+        said = [plan_fit.first_of(shaped["rowCount"], whole), *said]
+    return said
+
+
 def _describe_basis(value: Any, method: str, rows_analyzed: int | None) -> dict:
     """What the answer rests on — replaces the old HIGH/MEDIUM/LOW
     "confidence", which only measured whether code ran and returned
@@ -391,13 +409,16 @@ def _execute_query_against_df(df: pd.DataFrame, query: str, session_id: str, met
                 # Hazard H1: compute the same plan a second, independent way and
                 # compare. A disagreement is WITHHELD, never shown and never
                 # silently replaced by generated code. See analysis/plan_verify.py.
-                from analysis import plan_verify
+                from analysis import plan_fit, plan_verify
                 verification = plan_verify.verify(res.plan, df, res.frame)
                 # A plan that both engines agree on can still have ignored part of
                 # the question. Where that is detectable, do not claim a cross-check.
                 of_a_metric = bool(metrics and metrics.used)
                 asked = dataclasses.replace(res.plan, filters=metrics.asked_filters(res.plan)) if of_a_metric else res.plan
-                dropped = plan_verify.dropped_condition(metrics.rest() if of_a_metric else query, asked) or attempt.ignored
+                words = metrics.rest() if of_a_metric else query
+                dropped = plan_verify.dropped_condition(words, asked) or attempt.ignored
+                if verification.status == "verified" and not dropped:
+                    dropped = plan_fit.doubt(words, res.plan, df)
                 if verification.status == "verified" and dropped:
                     verification = plan_verify.Verification("unverified", [dropped], verification.checks)
                 if verification.status == "disagreement":
@@ -422,6 +443,7 @@ def _execute_query_against_df(df: pd.DataFrame, query: str, session_id: str, met
                     }
                 shown = metrics.finish(res.frame) if of_a_metric else res.frame
                 shaped = _shape_result(shown)
+                said = _remarks(shaped, res, df, shown, query, metrics.whole if of_a_metric else None)
                 basis = _describe_basis(shown, "query_plan", len(df))
                 if verification.status == "verified":
                     basis["basis"] = ("Computed from a validated query plan, run as parameterised SQL and "
@@ -437,6 +459,7 @@ def _execute_query_against_df(df: pd.DataFrame, query: str, session_id: str, met
                     "retried": attempt.retried,
                     **basis,
                     **{k: v for k, v in shaped.items() if k != "error"},
+                    "remarks": said,
                     "plan": res.plan.to_dict(),
                     "sql": res.sql,
                     "verification": verification.to_dict(),
@@ -508,6 +531,11 @@ def _execute_query_against_df(df: pd.DataFrame, query: str, session_id: str, met
         # message shows up.
         return _failed(e, f"could not shape a {type(sbr.value).__name__} result", code=code)
 
+    if shortcut_used and code.endswith(".head(20)") and len(df) > shaped.get("rowCount", len(df)):
+        shaped |= {"totalRowCount": len(df), "truncated": True}
+    if shaped.get("truncated"):
+        from analysis.plan_fit import first_of
+        shaped["remarks"] = [first_of(shaped["rowCount"], shaped["totalRowCount"])]
     return {
         "success": shaped["resultType"] != "error",
         "error": shaped.get("error"),

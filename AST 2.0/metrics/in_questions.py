@@ -127,6 +127,8 @@ class Named:
         return _without(self.question, self.used.name) if self.used else self.question
 
     def finish(self, frame: pd.DataFrame) -> pd.DataFrame:
+        """`self.whole`: for a ratio, how many rows there are before its limit."""
+        self.whole = None
         if self._ratio is None:
             return frame
         out, below, order, limit = self._ratio
@@ -136,6 +138,7 @@ class Named:
         frame = frame.assign(**{out: (top / under.where(under != 0)).astype("float64")}).drop(columns=[below])
         if any(by == out for by, _ in order):
             frame = frame.sort_values([by for by, _ in order], ascending=[d != "desc" for _, d in order], kind="stable", na_position="last")
+        self.whole = len(frame)
         return frame.head(limit).reset_index(drop=True)
 
     def said(self, answer: dict) -> dict:

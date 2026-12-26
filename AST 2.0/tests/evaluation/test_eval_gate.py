@@ -55,7 +55,7 @@ def stub_model(prompt, temperature=0.1, **kw):
     if "north only" in prompt:
         return plan_sum("north")
     if "south region" in prompt:
-        return plan_sum("north")          # wrong region: a verified WRONG answer
+        return plan_sum("south").replace('"sum"', '"avg"')          # the average and not the sum: a verified WRONG answer. A wrong region is noticed now (plan_fit.py)
     if "east region" in prompt:
         return plan_sum("east")
     if "largest single" in prompt:

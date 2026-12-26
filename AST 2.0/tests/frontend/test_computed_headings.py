@@ -74,6 +74,12 @@ const results = methods.map((method) => {
   };
 });
 
+const blank = {
+  one: render({ success: true, method: "query_plan", basis: "b", resultType: "scalar", resultData: null, rowsAnalyzed: 2400 }),
+  table: render({ success: true, method: "query_plan", basis: "b", resultType: "table", resultData: [{ region: null, total: 0 }], rowsAnalyzed: 2400,
+    remarks: ["Showing the first 1,000 of 1,200 rows.", "1 more row has the same value."] }),
+};
+
 // Join Datasets keeps its answer in its own state: the fifth useState there is `result`.
 function renderJoin(answer) {
   let calls = 0;
@@ -92,7 +98,7 @@ const auto = renderToStaticMarkup(React.createElement(Report, { fileUrl: "local:
   insights: [{ finding: "f", action: "a", question: "q", code: "result = 1", evidence: "1", verified: true }],
   charts: [{ title: "t", why: "w", resultType: "chart", resultData: { data: [], layout: {} }, code: "fig = 1" }],
 } }));
-process.stdout.write(JSON.stringify({ results, join, auto }));
+process.stdout.write(JSON.stringify({ results, join, auto, blank }));
 """
 
 FAIL = []
@@ -149,6 +155,10 @@ def main():
                     check(f"{method!r} ({path}): heading is {heading!r}",
                           f">{heading}<" in html and not others and "SELECT 1" in html, html[-500:])
 
+            one, table = out["blank"]["one"], out["blank"]["table"]
+            check("a result without a value says so, and never “null”", "no value" in one and "no value" in table and "null" not in one + table and ">0<" in table, table[-900:])
+            check("what has to be said stands under the table", "Showing the first 1,000 of 1,200 rows." in table and "1 more row has the same value." in table, table[-900:])
+            check("the number of rows beside the basis is the one of the table that was read", "the table has 2,400 rows" in table, table[:900])
             join = out["join"]
             check("Join Datasets view: the SQL is headed as run in the sandbox, success and failure",
                   all(f">{SQL}<" in h and f">{NEUTRAL}<" not in h and "SELECT 1" in h for h in join.values()),

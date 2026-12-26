@@ -100,7 +100,7 @@ export default function ResultDisplay({ result, notes, onWithoutRules }: { resul
         {result.basis && (
           <span className="font-mono text-[13px] text-muted text-right cursor-help" title={basisTooltip(result.basis)}>
             {result.basis}
-            {typeof result.rowsAnalyzed === "number" && ` · ${result.rowsAnalyzed.toLocaleString()} rows`}
+            {typeof result.rowsAnalyzed === "number" && ` · the table has ${result.rowsAnalyzed.toLocaleString()} rows`}
           </span>
         )}
       </div>
@@ -108,10 +108,18 @@ export default function ResultDisplay({ result, notes, onWithoutRules }: { resul
       {result.description && <p className="text-text text-base mb-4">{result.description}</p>}
 
       {result.resultType === "scalar" && (
-        <p className="text-2xl font-mono text-text">{String(result.resultData)}</p>
+        <p className="text-2xl font-mono text-text">{shown(result.resultData)}</p>
       )}
 
       {result.resultType === "table" && <TableResult data={result.resultData} />}
+
+      {result.remarks && result.remarks.length > 0 && (
+        <div className="mt-3 space-y-1">
+          {result.remarks.map((remark) => (
+            <p key={remark} className="text-base text-text break-words">{remark}</p>
+          ))}
+        </div>
+      )}
 
       {result.resultType === "chart" && (
         <Plot
@@ -154,6 +162,9 @@ export default function ResultDisplay({ result, notes, onWithoutRules }: { resul
   );
 }
 
+/** A blank cell, or a sum of no rows, has no value. "null" is a word of programs. */
+const shown = (value: unknown): string => (value === null || value === undefined ? "no value" : String(value));
+
 export function TableResult({ data }: { data: unknown }) {
   const rows = Array.isArray(data) ? (data as Record<string, unknown>[]) : [];
   if (rows.length === 0) return <p className="text-muted text-base">No rows returned.</p>;
@@ -177,7 +188,7 @@ export function TableResult({ data }: { data: unknown }) {
             <tr key={i} className="border-b border-border/50">
               {columns.map((col) => (
                 <td key={col} className="py-2 pr-4 text-text">
-                  {String(row[col])}
+                  {shown(row[col])}
                 </td>
               ))}
             </tr>

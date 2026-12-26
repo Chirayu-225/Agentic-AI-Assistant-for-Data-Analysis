@@ -45,7 +45,7 @@ def answers_of_the_page():
     """(the file, its content, the plan, the figures) of every evaluation question that the page answers with a plan. The recorded replies stand in for the AI."""
     from analysis import analysis_service
     from evaluation import eval_gate
-    from evaluation.llm_cassette import Cassette
+    from evaluation.llm_cassette import Cassette, Written
     from execution.sandbox_limits import SandboxResult
     sandbox, analysis_service.run_sandboxed = analysis_service.run_sandboxed, lambda *x, **k: SandboxResult(False, error="timed out")       # code is not what is compared here
     base = os.path.join(HERE, "eval_data", "gate")
@@ -54,7 +54,7 @@ def answers_of_the_page():
         content = eval_gate.decide(open(path, "rb").read(), suite.get("decided"))        # the recorded replies are about the decided file
         with open(os.path.normpath(os.path.join(base, suite["questions"])), encoding="utf-8-sig", newline="") as f:
             questions = [r["question"] for r in csv.DictReader(f)]
-        with Cassette(os.path.join(base, "cassettes", suite["name"] + ".json")).installed():
+        with (Written(os.path.join(base, suite["replies"])) if suite.get("replies") else Cassette(os.path.join(base, "cassettes", suite["name"] + ".json"))).installed():
             for question in questions:
                 out = analysis_service.run_analysis(content, os.path.basename(path), question, session_id="gate")
                 if out.get("success") and out.get("method") == "query_plan":
@@ -128,12 +128,12 @@ def main():
         want = out["resultData"] if out["resultType"] == "table" else [{r["columns"][0]: out["resultData"]}]
         if any("together" in n or "left empty" in n for n in r["notes"]):
             refused["small groups together"] = refused.get("small groups together", 0) + 1
-        elif len(want) == len(r["rows"]) and all(same(w[k], v) for w, row in zip(want, r["rows"]) for k, v in zip(r["columns"], row)):
+        elif min(len(want), leaving.MOST_ROWS) == len(r["rows"]) and r["row_count"] == out.get("totalRowCount", 1) and all(same(w[k], v) for w, row in zip(want, r["rows"]) for k, v in zip(r["columns"], row)):
             equal += 1
         else:
             other.append((name, out["plan"], want[:3], r["rows"][:3]))
     print(f"     {len(known)} plans: {equal} the same, not given as on the page: {refused}")
-    check("every plan of the evaluation gives the page's figures, or is refused for a rule", not other and equal >= 10 and equal + sum(refused.values()) == len(known), other)
+    check("every plan of the evaluation gives the page's figures and the same number of rows, or is refused for a rule", not other and equal >= 10 and equal + sum(refused.values()) == len(known), other)
 
     print("\n== one calculation ==")
     before = saved_ones()

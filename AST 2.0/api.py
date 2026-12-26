@@ -647,7 +647,7 @@ class _Open(dataset_work.Open):
 # ── saving what was answered (storage/saved.py) ──────────────────────────────
 # Only what the page shows is kept, named here field by field, so a field added to an answer later is not saved by accident.
 _ANSWER_FIELDS = ("success", "resultType", "resultData", "error", "unmappable", "abstained", "code", "method", "basis", "description",
-                  "rowsAnalyzed", "resultRows", "rowCount", "totalRowCount", "truncated", "llmFallbackUsed", "plan", "remembered", "cleaning")
+                  "rowsAnalyzed", "resultRows", "rowCount", "totalRowCount", "truncated", "remarks", "llmFallbackUsed", "plan", "remembered", "cleaning")
 _JOIN_FIELDS = ("success", "reasoning", "code", "summary", "takeaway", "relationships", "notes", "tables", "resultType", "resultData",
                 "rowCount", "totalRowCount", "truncated", "columns", "joinCheck", "chart", "llmFallbackUsed", "cleaning")
 

@@ -1,4 +1,10 @@
 {
+ "What is the summed revenue for each customer?": [
+  "{\"select\": [{\"agg\": \"sum\", \"column\": \"revenue\", \"as\": \"total_revenue\"}], \"group_by\": [\"customer\"]}"
+ ],
+ "What is the summed revenue for each customer, as a list?": [
+  "{\"select\": [{\"agg\": \"sum\", \"column\": \"revenue\", \"as\": \"total_revenue\"}], \"group_by\": [\"customer\"]}"
+ ],
  "How many orders came in between 1 March and 31 March 2024?": [
   "{\"select\": [{\"agg\": \"count\", \"column\": null, \"as\": \"row_count\"}], \"filters\": [{\"column\": \"ordered_at\", \"op\": \"between\", \"value\": [\"2024-03-01\", \"2024-03-31\"]}]}"
  ],
@@ -11,7 +17,22 @@
  "How many orders came in after 5 March 2024?": [
   "{\"select\": [{\"agg\": \"count\", \"column\": null, \"as\": \"row_count\"}], \"filters\": [{\"column\": \"ordered_at\", \"op\": \">\", \"value\": \"2024-03-05\"}]}"
  ],
+ "What is the summed revenue of customer c00005?": [
+  "{\"select\": [{\"agg\": \"sum\", \"column\": \"revenue\", \"as\": \"total\"}], \"filters\": [{\"column\": \"customer\", \"op\": \"=\", \"value\": \"c00005\"}]}"
+ ],
+ "How many orders does customer C99999 have?": [
+  "{\"select\": [{\"agg\": \"count\", \"column\": null, \"as\": \"row_count\"}], \"filters\": [{\"column\": \"customer\", \"op\": \"=\", \"value\": \"C99999\"}]}"
+ ],
+ "What is the summed revenue of shipped orders?": [
+  "{\"select\": [{\"agg\": \"sum\", \"column\": \"revenue\", \"as\": \"total\"}]}"
+ ],
  "What is the combined revenue of the refunded orders?": [
   "{\"select\": [{\"agg\": \"sum\", \"column\": \"revenue\", \"as\": \"total\"}], \"filters\": [{\"column\": \"status\", \"op\": \"=\", \"value\": \"Refunded\"}]}"
+ ],
+ "Which region has the highest summed revenue?": [
+  "{\"select\": [{\"agg\": \"sum\", \"column\": \"revenue\", \"as\": \"total_revenue\"}], \"group_by\": [\"region\"], \"order_by\": [{\"by\": \"total_revenue\", \"dir\": \"desc\"}], \"limit\": 1}"
+ ],
+ "How many orders are not paid?": [
+  "{\"select\": [{\"agg\": \"count\", \"column\": null, \"as\": \"row_count\"}], \"filters\": [{\"column\": \"status\", \"op\": \"!=\", \"value\": \"Paid\"}]}"
  ]
 }
