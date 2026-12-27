@@ -13,8 +13,8 @@ Ask plain-English questions about a spreadsheet and get numbers you can check. T
 
 | | |
 |---|---|
-| Automated test modules | **216**, all offline (no network, no API key) |
-| Eval gate | **56** hand-checked questions over 4 datasets: 56 correct, **0 wrong answers shown as verified** |
+| Automated test modules | **219**, all offline (no network, no API key) |
+| Eval gate | **76** hand-checked questions over 8 datasets, 56 with recorded replies of the model and 20 with replies written by hand to set traps: 76 correct, **0 wrong answers shown as verified** |
 | Adversarial suite | **92** attack checks: query-plan, sandbox, prompt injection, hijacked model, cross-session, resource |
 | Double computation | **10 of 10** injected engine faults caught; no false alarms over **2,500** random plans |
 
@@ -82,10 +82,10 @@ The system was designed hazard-first: name what must never happen, state the rul
 
 ### How an answer is produced
 
-1. **Shortcut** — whole-column questions ("total revenue") are answered by fixed code, no model.
+1. **Shortcut** — whole-column questions ("total revenue") are answered by fixed code, no model. The question has to name exactly one column by its whole name; otherwise it goes to the plan.
 2. **Typed query plan** — for most questions the model writes a small JSON plan (`select`, `filters`, `group_by`, `order_by`, `limit`), not code. Our validator checks every column and operator, then compiles it to **parameterised DuckDB SQL** with identifiers quoted by us and external file access off. The model's text never becomes SQL.
 3. **Double computation** — the same plan is recomputed with pandas by a module that shares no code with the SQL compiler, and checked against invariants (group counts add up to the row count, min ≤ average ≤ max). Only if both agree is the answer labelled **cross-checked**. If they disagree, the answer is withheld.
-4. **Guards on the plan** — group columns are always included in grouped results, and a question that says "excluding" / "except" / "without" is never called cross-checked if the plan has no filter.
+4. **Guards on the plan** — group columns are always included in grouped results, and a question that says "excluding" / "except" / "without" is never called cross-checked if the plan has no filter. The same holds for a plan that filters by a text no row has, and for a question that names a value of the data which the plan does not use. A date without a time means the whole day. When only the first rows are shown, the answer says so with the true number: *"Showing the first 1,000 of 1,200 rows."*
 5. **Python fallback** — questions the plan language cannot express go to model-written pandas code run in the sandbox. Those answers are labelled *"Computed by AI-written pandas code, run in the sandbox"* and are never called cross-checked.
 
 Every calculated spreadsheet answer has a **"How this was computed"** panel with the SQL or code that ran, headed by how it was produced: a validated query plan (DuckDB SQL), AI-written code run in the sandbox, or fixed built-in code with no model. Documents and Join Datasets answers are beta and are not cross-checked; only the row count of a pure join is recounted independently.
@@ -120,9 +120,9 @@ Every calculated spreadsheet answer has a **"How this was computed"** panel with
 - **PDF report** of findings, charts and follow-ups, generated in the browser.
 
 ### Cleaning, with a record of every change
-- **Rule-based cleaning**, run only when the user opts in: currency symbols, percentages, thousands and lakh separators, dates, upper and lower case variants of one category. Codes such as `00123`, `1E5` and numbers of 16 digits or more stay text. Blank cells are **reported, never invented**.
-- **Two readings are not guessed.** A column stays text, and the log says why, when `12,50` or `1,2` could be another number, when it holds several currencies, or when `03/04/2026` can be two days. Single cells that cannot be read are blank with their text in a column beside it.
-- **Nothing is removed alone**: exact copies, rows with the same ID and similar rows are reported. A row called *Total* is set aside only when its numbers are the sums of the rows above it.
+- **Rule-based cleaning**, for every question on a file of up to 50 MB, without asking first (the uploaded file itself stays as it is, and the answer names what is still open): currency symbols, percentages, thousands and lakh separators, dates, upper and lower case variants of one category. Codes such as `00123`, `1E5` and numbers of 16 digits or more stay text. Blank cells are **reported, never invented**.
+- **Two readings are not guessed.** A column stays text, and the log says why, when `12,50` or `1,2` could be another number, when `1.200` in a file with semicolons could be 1,200 or 1.2, when it holds several currencies, or when `03/04/2026` can be two days. Single cells that cannot be read are blank with their text in a column beside it.
+- **Nothing is removed alone**: exact copies, rows with the same ID and similar rows are reported. A row called *Total* is set aside when its numbers are the sums of the rows above it, or when it is the last row and holds nothing but the label and numbers. A row such as *East Total* or *Total for East* is set aside only when its numbers are the sums of that group. The report counts these rows, and one that looks like a total but does not add up stays and is asked about.
 - **Data checks**: impossible negatives, future dates, end-before-start, a percent scale, decimal shifts, swapped values. They report and change nothing. A check that crashes is named.
 - **What is still open is said beside every figure**: answers, reports, joins, metrics, dashboards, alerts, explanations and briefs name the open points of the data, in amber when they touch a column that was used. A date that nobody has decided stops every value over time. A saved answer says what was settled since. An outside AI program gets the number of open points and a fixed sentence, and cannot decide any of them.
 - **Help of the AI with cleaning** (optional): one press asks once for a layout that is new. It can only mark a choice that is offered anyway, name the role of a column, and point at two values that may mean the same. It cannot write a step, and nothing is ticked. No row is sent; values only from columns with few of them, and never with *Strict*.
@@ -397,7 +397,7 @@ npm.cmd run dev
 
 Open `http://localhost:3000`. The web app listens on this name only: other computers and phones in the same network cannot open it, and `http://127.0.0.1:3000` does not answer either. [docs/manual-checklist.md](docs/manual-checklist.md) is a short session that checks a new set-up.
 
-> **Warning:** this app is meant to run on your own machine. Anyone with a Google or GitHub account can sign in, so do not put it on the internet as it is.
+> **Warning:** this app is meant to run on your own machine. Unless you set `ALLOWED_EMAILS` in `AST 2.0\.env`, anyone with a Google or GitHub account who can open it can sign in. Do not put it on the internet as it is.
 
 **What is stored.** The files and every version of your datasets are in `AST 2.0\data`, their records in the accounts database. A backup needs both.
 
@@ -511,6 +511,7 @@ All settings are environment variables in `AST 2.0\.env` (see `.env.example`).
 | `LLM_MODEL_DAILY_LIMIT` | 90 | Calls per day to each of the two main models, counted by itself because the provider limits each one by itself; 0 = no limit. Set it to a little under the number on the limits page of your Groq account |
 | `LLM_USER_DAILY_LIMIT` | 100 | Model calls per day of each user; 0 = no limit. For one account: `python -m auth.set_limit <email> <number>` |
 | `AST_QUERY_PLAN` | 1 | `0` turns off the typed-plan route |
+| `ALLOWED_EMAILS` | unset | The email addresses that may sign in, separated by commas. Unset: everybody with a Google or GitHub account who can open the web app, and the backend warns about it at the start |
 | `AST_DATABASE_URL` | — | The accounts database, with the role `ast_app` (required) |
 | `MAX_UPLOAD_MB` | 200 | Upload size cap |
 | `AST_DATA_DIR` | `AST 2.0/data` | Every user's files and document indexes. A backup needs this folder and the accounts database |
@@ -541,7 +542,7 @@ From the `AST 2.0` folder, in PowerShell (the whole suite takes several minutes)
 .\astfs\Scripts\python.exe run_tests.py
 ```
 
-That runs all 216 test modules, offline. Words after it run only the modules whose name contains them:
+That runs all 219 test modules, offline. Words after it run only the modules whose name contains them:
 
 ```powershell
 .\astfs\Scripts\python.exe run_tests.py storage llm
@@ -584,6 +585,8 @@ npm.cmd run build
 ### Eval gate (release check)
 
 `python -m evaluation.eval_gate` replays recorded model responses (`eval_data/gate/cassettes/`) for 56 questions with hand-computed answers, so it runs offline and gives the same result every time. Each answer is scored as verified-correct, verified-wrong, unverified-correct, unverified-wrong, abstained or failed. The gate **fails on any verified-wrong answer**, on fewer correct answers than `baseline.json`, on a prompt change that misses the recordings, or on a changed question set.
+
+Four more suites in `eval_data/gate/hard/` hold 20 questions with traps: more than 1,000 groups, times of day, a value that is not in the data, subtotals, `1.200`, column names that are nearly equal. Their replies are written by hand and often wrong on purpose, because they test what the app does with a bad plan and not how good the model is. `--record` leaves them alone; `build_hard.py` in that folder makes them again.
 
 | Exit code | Meaning |
 |---|---|
@@ -696,10 +699,14 @@ All routes are `POST` unless noted, take JSON, and require the `X-Service-Secret
 
 ## Known limitations
 
-- **"Cross-checked" proves the arithmetic, not the understanding.** If the model writes a plan for a different question, both engines agree on the wrong question. The eval gate measures how often; two guards cover the known patterns.
+- **"Cross-checked" proves the arithmetic, not the understanding.** If the model writes a plan for a different question, both engines agree on the wrong question. The eval gate measures how often; the guards cover known patterns only. A sum in place of an average, or the wrong one of two columns, is not noticed.
 - **The Python fallback can answer a question the data can't support.** Asked for a "profit margin" on data with no cost column, it may invent a definition. Such answers are never labelled cross-checked, but they are not refused either.
-- **The test set is the tuning set.** 56 of 56 shows the fixes hold on those questions; it is not an accuracy estimate for new questions.
-- **36% of gate answers are unverified** (Python route or shortcut): correct on this set, but without a second computation.
+- **Fewer checks on two ways.** Files over 50 MB and answers by AI-written code have no check for values that are not in the data, and a date there may mean its first moment only.
+- **Subtotals are found by the word *total***. Rows such as *East Average* or *East Count* are counted as data.
+- **`1.200` in a file with tabs or bars between the columns is read as 1.2**, unless another column shows a decimal comma.
+- **A filter of a metric on a value that no row has is named only before saving**, not when the value disappears from newer data.
+- **The test set is the tuning set.** 76 of 76 shows the fixes hold on those questions; it is not an accuracy estimate for new questions.
+- **36% of the recorded gate answers are unverified** (Python route or shortcut): correct on this set, but without a second computation.
 - **A private column stays private in newer data of the same regular table.** That a column is *not* private counts for one file only.
 - **Not every name or kind of personal data is recognised.** *Strict*, private columns and *No AI* send less, but only *No AI* sends nothing. What was already sent cannot be taken back.
 - **Deleting has limits**: see "What deleting cannot reach" above. A file that another program holds open is removed as soon as it is closed.

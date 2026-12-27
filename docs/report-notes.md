@@ -446,3 +446,73 @@ A test makes every allowed calculation on twelve made-up tables and shows that n
 | Stand-ins for "missing" | 84.1% of 931 | 47 of 60 | 9 of 30 |
 
 No cell was made wrong without an answer. But the full scores on our own files were too good: whoever writes the rules and the test files together tests what they already thought of. A careless yes can also do harm, for example when `NA` is the code of Namibia. The set is not perfectly blind, because the agent could see the titles of the last commits.
+
+## Right calculation, wrong answer: what a review found
+
+**What was done.** A review of the whole project looked for wrong answers that carry the label *cross-checked*. It found that the double calculation holds: no sum was computed wrongly. But a sum can be right and still answer another question, or count a row that is no record. The faults were first made into 20 questions for the evaluation gate. On the old code 12 of them gave a wrong answer that was called cross-checked. The next sections say what was changed.
+
+**How it works.** The replies of the AI for these questions are written by hand, and many are wrong on purpose. So they test what the app does with a bad plan, not how good a model is. `eval_data/gate/hard/build_hard.py` makes the files and the expected answers.
+
+**How it was tested.** The gate failed before the fixes. Now all 76 questions are right, and none is wrong and called cross-checked.
+
+**Limits.** The questions were written from faults that were known. They do not show how often a real model makes such a plan.
+
+## Subtotals with a name
+
+**What it does.** Rows such as *East Total*, *Total for East* or *Net Total* are not counted as data. Before, they were added to the sum a second time.
+
+**How it works.** The name in the label is looked for in the rows above. The row is set aside only when its numbers are the sums of that group. A row that looks like a total and does not add up stays, and the user is asked. A product called *Total Care* stays without a question.
+
+**How it was tested.** `test_named_totals.py`, with the forms that Excel's command Subtotal writes, groups inside groups, and products and companies with *Total* in their name. The check of the cleaning has its own rule for labels.
+
+**Limits.** *East Average* and *East Count* are not recognised.
+
+## 1.200 with two readings
+
+**What it does.** In a file with semicolons, `1.200` can be 1,200 or 1.2. The app no longer takes 1.2 in silence: the column stays text and the user is asked.
+
+**How it works.** The file can hold the answer itself. A value such as `12.5` or `0.250` shows that the point is a decimal point, and a column with `12,50` shows the opposite. Only without such evidence is there a question.
+
+**How it was tested.** `test_delimiter.py`, and two questions of the gate, one for each case.
+
+**Limits.** Files with tabs or bars are read as before, unless a column shows a decimal comma.
+
+## A date means the whole day
+
+**What it does.** "Up to 5 March" includes all orders of 5 March, also when the column holds times. Before, everything after midnight was left out.
+
+**How it works.** A date without a time gets its own type in the plan. SQL compares with the start of the next day; pandas compares the day of each value. The two computations share only the type, so they still check each other. A month in place of a day is refused where it could mean two things. Metrics, memory rules and outside AI programs use the same plan, so it holds for them too.
+
+**How it was tested.** `test_whole_days.py` compares every kind of comparison with a count made by hand, and five questions of the gate.
+
+**Limits.** Files over 50 MB and code written by the AI do not go through the plan. Values of metrics that were kept before are deleted by migration `0050` and computed again.
+
+## What stands beside an answer
+
+**What it does.** A table with more than 1,000 rows says *Showing the first 1,000 of 1,200 rows*. An answer also says when more rows have the same value as the last one shown, when "is not" left out blanks, and what a group without a name is. It is not called cross-checked when the plan looks for a text that no row has, or when the question names a value that the plan does not use.
+
+**How it works.** `analysis/plan_fit.py` compares the question, the plan and the data without a model. The number of rows comes from both computations and is given only when they agree. An outside AI program gets the same facts in sentences without values from the file.
+
+**How it was tested.** `test_plan_fit.py`, `test_summaries.py` and `test_computed_headings.py`. The comparison of the page with the answer to outside programs now includes the number of rows. An older test had fixed the wrong number, 1,000 in place of 3,000; it was corrected.
+
+**Limits.** Only texts are compared, and only in columns with up to 50 different values. A plan with the wrong kind of calculation is not noticed. For a metric, a value that is not there is named before saving only.
+
+## Shortcuts match whole words
+
+**What it does.** "What is the total revenue?" adds up `revenue`. Before, it could take `other_costs`, because "the" is a part of that name.
+
+**How it works.** A shortcut needs exactly one column that the question names in full. In every other case the question goes to the plan. Words such as "head" count only when they stand alone.
+
+**How it was tested.** `test_shortcut_guard.py` and five questions of the gate.
+
+**Limits.** More questions than before need a call of the AI. A shortcut is still not cross-checked.
+
+## Who can open the app
+
+**What it does.** The web app answers on this computer only. A list of email addresses can limit who signs in. An import from PostgreSQL needs a password.
+
+**How it works.** The `npm` commands start the web app with `-H localhost`. `ALLOWED_EMAILS` is compared with the verified addresses of the Google or GitHub account, also for people who already have an account. Without the list everybody can sign in as before, and the backend warns at the start. Without a password, the PostgreSQL library would have used one that the owner of the computer has saved.
+
+**How it was tested.** `test_accounts.py`, `test_start.py`, `test_sign_in_rules.py` and `test_postgres_connector.py`. With `-H localhost`, the built web app was tried by hand: signing in through both stand-in providers worked, and the address of the computer in the network was refused.
+
+**Limits.** `http://127.0.0.1:3000` does not answer any more. Taking an address off the list does not end a session that is open; pausing the account does.
