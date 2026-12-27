@@ -1,7 +1,7 @@
 """
 test_na_policy_golden.py — the LEGACY reading / cleaning path must never change.
 
-For every CSV under eval_data (except eval_data/clean_bench/generated and eval_data/exp) it hashes
+For every CSV under eval_data (except eval_data/clean_bench/generated, eval_data/exp and eval_data/gate/hard, whose files the eval gate checks) it hashes
   * the raw frame from file_reader._read_tabular_file_uncached(bytes, name)      (legacy by default)
   * the output of cleaning.rule_based_clean(raw): the frame AND the log lines     (legacy by default)
 and compares them with the constants below, which were computed BEFORE the NA-policy work started. If a hash
@@ -22,7 +22,7 @@ import pandas as pd
 
 HERE = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 EVAL = os.path.join(HERE, "eval_data")
-EXCLUDED = (os.path.join(EVAL, "clean_bench", "generated"), os.path.join(EVAL, "exp"))
+EXCLUDED = (os.path.join(EVAL, "clean_bench", "generated"), os.path.join(EVAL, "exp"), os.path.join(EVAL, "gate", "hard"))
 GOLDEN_PANDAS = "3.0.5"
 
 # relative path -> (raw frame hash, cleaned frame + log hash); "ERR:<type>" if reading/cleaning raised
