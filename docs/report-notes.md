@@ -509,9 +509,9 @@ No cell was made wrong without an answer. But the full scores on our own files w
 
 ## Who can open the app
 
-**What it does.** The web app answers on this computer only. A list of email addresses can limit who signs in. An import from PostgreSQL needs a password.
+**What it does.** The web app answers on this computer only. A list of email addresses says who may sign in; without it nobody can. An import from PostgreSQL needs a password.
 
-**How it works.** The `npm` commands start the web app with `-H localhost`. `ALLOWED_EMAILS` is compared with the verified addresses of the Google or GitHub account, also for people who already have an account. Without the list everybody can sign in as before, and the backend warns at the start. Without a password, the PostgreSQL library would have used one that the owner of the computer has saved.
+**How it works.** The `npm` commands start the web app with `-H localhost`. `ALLOWED_EMAILS` is compared with the verified addresses of the Google or GitHub account, also for people who already have an account. Without the list nobody can sign in, and a single `*` lets everybody in. The backend warns about both at the start. Without a password, the PostgreSQL library would have used one that the owner of the computer has saved.
 
 **How it was tested.** `test_accounts.py`, `test_start.py`, `test_sign_in_rules.py` and `test_postgres_connector.py`. With `-H localhost`, the built web app was tried by hand: signing in through both stand-in providers worked, and the address of the computer in the network was refused.
 

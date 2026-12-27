@@ -38,6 +38,8 @@ if _owner:
                       AST_DATA_DIR=os.path.join(STATE, "data"))
     for _name in (*REAL_DATABASES, *AI_KEYS):
         os.environ.pop(_name, None)
+    # Without a list nobody can sign in. The tests make their own accounts, so they say that everybody may.
+    os.environ["ALLOWED_EMAILS"] = "*"
 STATE = os.environ["AST_TEST_STATE"]
 _REPORT = os.path.join(STATE, "touched_real_data.txt")
 

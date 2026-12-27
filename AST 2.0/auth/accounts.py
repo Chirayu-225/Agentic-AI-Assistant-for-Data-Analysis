@@ -9,7 +9,8 @@ A provider's permanent id identifies a sign-in. Email decides only once, when th
   4. two accounts have them                       -> refused; accounts are never merged
   5. no account has them                          -> a new account, for GitHub only when the main email is verified
 
-Before all of these: when ALLOWED_EMAILS is set, one of the verified emails has to be on that list, also for a known account.
+Before all of these: one of the verified emails has to be on the list ALLOWED_EMAILS, also for a known account. Without a list
+nobody can sign in; "*" instead of a list lets everybody in.
 
 The provider's answer is passed on as it is, verified or not, and judged here: the web app decides nothing.
 """
@@ -125,10 +126,12 @@ def verified_addresses(provider: str, emails: list[Email]) -> tuple[list[str], O
 
 
 def allowed_emails() -> Optional[set[str]]:
-    """Who may sign in (ALLOWED_EMAILS, separated by commas). None: the list is not set, and everybody may. A list in which nothing
-    is an address lets nobody in."""
+    """Who may sign in (ALLOWED_EMAILS, separated by commas). None: it is "*", and everybody may. Not set, empty, or a list in
+    which nothing is an address: the set is empty and nobody may."""
     given = os.environ.get("ALLOWED_EMAILS", "").strip()
-    return {a for a in map(normal_address, given.split(",")) if a} if given else None
+    if given == "*":
+        return None
+    return {a for a in map(normal_address, given.split(",")) if a}
 
 
 def _refuse(code: str, provider: str) -> SignInRefused:
@@ -139,6 +142,7 @@ def _refuse(code: str, provider: str) -> SignInRefused:
         "main_email_not_verified": f"The main email address of your {name} account is not verified. Verify it {where}, then sign in again.",
         "two_accounts": "These email addresses belong to two different accounts here. Sign in the way you did before.",
         "not_allowed": "This app is open to invited people only, and your email address is not on the list. Ask the person who runs it.",
+        "no_list": "Nobody can sign in yet. The person who runs this app has to set ALLOWED_EMAILS in its settings.",
         "paused": PAUSED,
         "being_deleted": "This account is being deleted. Please try again in a moment.",
     }[code])
@@ -152,6 +156,8 @@ def sign_in(conn, provider: str, account_id: str, display_name: str, emails: lis
     conn.execute("SELECT pg_advisory_xact_lock(%s)", (_LOCK,))
     addresses, main = verified_addresses(provider, emails)
     allowed = allowed_emails()
+    if not os.environ.get("ALLOWED_EMAILS", "").strip():
+        raise _refuse("no_list", provider)
     if allowed is not None and not allowed.intersection(addresses):
         raise _refuse("not_allowed" if addresses else "no_verified_email", provider)
 

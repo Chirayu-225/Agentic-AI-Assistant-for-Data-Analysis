@@ -79,9 +79,9 @@ def main():
     all_gone = lambda: until(lambda: not job_queue.worker_is_running() and not answers() and port_is_free(), 20)
 
     print("== one command starts both ==")
-    app = Start()
+    app = Start({"ALLOWED_EMAILS": ""})
     check("the backend answers", until(answers, 60), app.log[-10:])
-    check("without a list of the people who may sign in, it says so", app.said("ALLOWED_EMAILS is not set", 10), app.log[-10:])
+    check("without a list of the people who may sign in, it says that nobody can", app.said("so nobody can sign in", 10), app.log[-10:])
     check("a worker runs, and indexes what is in the queue", until(job_queue.worker_is_running, 60) and ready(queue("one.txt")), app.log[-10:])
 
     print("\n== the worker stops by itself ==")
@@ -104,6 +104,7 @@ def main():
     print("\n== no database ==")
     app = Start({"AST_DATABASE_URL": ""})
     check("the backend starts, the worker says what is missing", until(answers, 60) and app.said("there is no queue to work on"), app.log[-10:])
+    check("open to everybody with *, and it says so", app.said("ALLOWED_EMAILS is *", 10), app.log[-10:])
     app.kill()
     check("... once", sum("no queue to work on" in line for line in app.log) == 1 and not any("started again" in line for line in app.log), app.log[-10:])
 

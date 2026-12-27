@@ -339,6 +339,7 @@ python -c "import secrets; print(secrets.token_urlsafe(32))"
 GROQ_API_KEY=<your Groq key>
 PYTHON_SERVICE_SECRET=<secret 1>
 AUTH_ASSERTION_SECRET=<secret 2>
+ALLOWED_EMAILS=<your email address at Google or GitHub>
 AST_DATABASE_URL=postgresql://ast_app:<password of ast_app>@localhost:5432/analyst_assistant
 ```
 
@@ -397,7 +398,7 @@ npm.cmd run dev
 
 Open `http://localhost:3000`. The web app listens on this name only: other computers and phones in the same network cannot open it, and `http://127.0.0.1:3000` does not answer either. [docs/manual-checklist.md](docs/manual-checklist.md) is a short session that checks a new set-up.
 
-> **Warning:** this app is meant to run on your own machine. Unless you set `ALLOWED_EMAILS` in `AST 2.0\.env`, anyone with a Google or GitHub account who can open it can sign in. Do not put it on the internet as it is.
+> **Warning:** this app is meant to run on your own machine. Only the addresses in `ALLOWED_EMAILS` in `AST 2.0\.env` can sign in; while it is empty, nobody can. With `*`, anyone with a Google or GitHub account who can open the app can sign in. Do not put it on the internet as it is.
 
 **What is stored.** The files and every version of your datasets are in `AST 2.0\data`, their records in the accounts database. A backup needs both.
 
@@ -511,7 +512,7 @@ All settings are environment variables in `AST 2.0\.env` (see `.env.example`).
 | `LLM_MODEL_DAILY_LIMIT` | 90 | Calls per day to each of the two main models, counted by itself because the provider limits each one by itself; 0 = no limit. Set it to a little under the number on the limits page of your Groq account |
 | `LLM_USER_DAILY_LIMIT` | 100 | Model calls per day of each user; 0 = no limit. For one account: `python -m auth.set_limit <email> <number>` |
 | `AST_QUERY_PLAN` | 1 | `0` turns off the typed-plan route |
-| `ALLOWED_EMAILS` | unset | The email addresses that may sign in, separated by commas. Unset: everybody with a Google or GitHub account who can open the web app, and the backend warns about it at the start |
+| `ALLOWED_EMAILS` | unset | The email addresses that may sign in, separated by commas. Unset or empty: nobody can sign in. `*`: everybody with a Google or GitHub account who can open the web app. The backend warns about both at the start |
 | `AST_DATABASE_URL` | — | The accounts database, with the role `ast_app` (required) |
 | `MAX_UPLOAD_MB` | 200 | Upload size cap |
 | `AST_DATA_DIR` | `AST 2.0/data` | Every user's files and document indexes. A backup needs this folder and the accounts database |

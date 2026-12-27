@@ -181,7 +181,7 @@ The clean-up command will list what it would delete, and delete only after you c
 
 ## 8. The access code
 
-**Remove it** (page, route, middleware part, `ACCESS_CODE`, its test). Login does its job better, and two gates mean two things to keep correct. This also means anyone with a Google or GitHub account could sign in if the app were ever made public. That is fine for local use and must be revisited before any deployment.
+**Remove it** (page, route, middleware part, `ACCESS_CODE`, its test). Login does its job better, and two gates mean two things to keep correct. This also means anyone with a Google or GitHub account could sign in if the app were ever made public. That is fine for local use and must be revisited before any deployment. It was revisited: only the addresses in `ALLOWED_EMAILS` can sign in now, and without that list nobody can.
 
 ## 9. Screens
 

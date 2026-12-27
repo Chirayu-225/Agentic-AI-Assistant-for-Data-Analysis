@@ -7,7 +7,7 @@ On a throwaway PostgreSQL, through the app's own role:
   * any verified GitHub address links, but a new account needs a verified main address
   * many first sign-ins at the same moment make one account
   * a refused sign-in leaves nothing behind
-  * with ALLOWED_EMAILS only the people on that list can sign in
+  * with ALLOWED_EMAILS only the people on that list can sign in, with "*" everybody, and without it nobody
 
 Run from the "AST 2.0" folder:   python -m tests.auth.test_accounts
 """
@@ -120,9 +120,21 @@ def main():
         check("people on the list sign in as before, known and new", google("g1", "asha@example.com") == ("known", asha) and google("g22", "Dina@example.com")[0] == "created")
         os.environ["ALLOWED_EMAILS"] = "asha"
         check("a list without any address lets nobody in", google("g1", "asha@example.com")[0] == "not_allowed")
-        os.environ["ALLOWED_EMAILS"] = " "
-        check("an empty setting is no list", google("g2", "ben@example.com") == ("known", ben))
-        del os.environ["ALLOWED_EMAILS"]
+        os.environ["ALLOWED_EMAILS"] = ","
+        check("only separators: nobody, known or new", google("g2", "ben@example.com")[0] == google("g23", "new@example.com")[0] == "not_allowed")
+
+        print("\n== no list ==")
+        before = totals()
+        for label, value in (("not set", None), ("empty", ""), ("only spaces", "  ")):
+            os.environ.pop("ALLOWED_EMAILS", None) if value is None else os.environ.update(ALLOWED_EMAILS=value)
+            got = [google("g2", "ben@example.com"), google("g30", "new@example.com"), google("g31", "x@example.com", verified=False)]
+            check(f"{label}: nobody can sign in, known or new, and nothing is left behind", [r[0] for r in got] == ["no_list"] * 3 and totals() == before, got)
+        check("... and the refusal names the setting", "ALLOWED_EMAILS" in got[0][1], got[0])
+
+        print("\n== everybody, chosen with * ==")
+        os.environ["ALLOWED_EMAILS"] = "*"
+        check("known and new people sign in", google("g2", "ben@example.com") == ("known", ben) and google("g32", "any@example.com")[0] == "created")
+        check("an address that is not verified still does not count", google("g33", "other@example.com", verified=False)[0] == "no_verified_email")
 
         print("\n== the database itself ==")
         import psycopg
