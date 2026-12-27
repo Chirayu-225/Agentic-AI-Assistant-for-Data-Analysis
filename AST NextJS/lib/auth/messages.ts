@@ -26,7 +26,7 @@ const PLAIN: Record<string, string> = {
   "account-deleted-soon": "Your account has been deleted. A few of its files are still in use and will be removed shortly.",
   "two-accounts": "These email addresses belong to two different accounts here. Sign in the way you did before.",
   "not-allowed": "This app is open to invited people only, and your email address is not on the list. Ask the person who runs it.",
-  "no-list": "Nobody can sign in yet. The person who runs this app has to set ALLOWED_EMAILS in its settings.",
+  "no-list": "Nobody can sign in yet. The person who runs this app has to add the email addresses that may sign in to its settings.",
   "being-deleted": "This account is being deleted. Please try again in a moment.",
   "no-verified-email-github":
     "Your GitHub account has no verified email address. Verify one in GitHub's email settings, then sign in again.",

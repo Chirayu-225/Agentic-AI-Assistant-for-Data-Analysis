@@ -11,6 +11,8 @@ On a throwaway PostgreSQL, through the app's own role:
 
 Run from the "AST 2.0" folder:   python -m tests.auth.test_accounts
 """
+import contextlib
+import io
 import os
 import threading
 
@@ -129,7 +131,11 @@ def main():
             os.environ.pop("ALLOWED_EMAILS", None) if value is None else os.environ.update(ALLOWED_EMAILS=value)
             got = [google("g2", "ben@example.com"), google("g30", "new@example.com"), google("g31", "x@example.com", verified=False)]
             check(f"{label}: nobody can sign in, known or new, and nothing is left behind", [r[0] for r in got] == ["no_list"] * 3 and totals() == before, got)
-        check("... and the refusal names the setting", "ALLOWED_EMAILS" in got[0][1], got[0])
+        log = io.StringIO()
+        with contextlib.redirect_stdout(log):
+            got = google("g2", "ben@example.com")
+        check("... the refusal says what is missing, without a setting's name on screen", "has to add the email addresses" in got[1] and "ALLOWED" not in got[1], got)
+        check("... and the server log names the setting", "Set it in the backend's settings" in log.getvalue() and "ALLOWED_EMAILS" in log.getvalue(), log.getvalue())
 
         print("\n== everybody, chosen with * ==")
         os.environ["ALLOWED_EMAILS"] = "*"

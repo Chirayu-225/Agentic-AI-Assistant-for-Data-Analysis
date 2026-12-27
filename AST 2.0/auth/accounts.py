@@ -142,7 +142,7 @@ def _refuse(code: str, provider: str) -> SignInRefused:
         "main_email_not_verified": f"The main email address of your {name} account is not verified. Verify it {where}, then sign in again.",
         "two_accounts": "These email addresses belong to two different accounts here. Sign in the way you did before.",
         "not_allowed": "This app is open to invited people only, and your email address is not on the list. Ask the person who runs it.",
-        "no_list": "Nobody can sign in yet. The person who runs this app has to set ALLOWED_EMAILS in its settings.",
+        "no_list": "Nobody can sign in yet. The person who runs this app has to add the email addresses that may sign in to its settings.",
         "paused": PAUSED,
         "being_deleted": "This account is being deleted. Please try again in a moment.",
     }[code])
@@ -157,6 +157,7 @@ def sign_in(conn, provider: str, account_id: str, display_name: str, emails: lis
     addresses, main = verified_addresses(provider, emails)
     allowed = allowed_emails()
     if not os.environ.get("ALLOWED_EMAILS", "").strip():
+        print("[auth] sign-in refused: ALLOWED_EMAILS is not set. Set it in the backend's settings; see .env.example.", flush=True)
         raise _refuse("no_list", provider)
     if allowed is not None and not allowed.intersection(addresses):
         raise _refuse("not_allowed" if addresses else "no_verified_email", provider)
