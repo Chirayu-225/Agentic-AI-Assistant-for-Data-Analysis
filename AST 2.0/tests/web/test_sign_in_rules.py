@@ -167,6 +167,11 @@ def main():
     with open(os.path.join(WEB, "lib", "pythonClient.ts"), encoding="utf-8") as f:
         check("the analysis client reaches the backend only through fetchAs()", not re.search(r"(?<![\w.])fetch\(", f.read()))
 
+    print("\n== only this computer can open the web app ==")
+    with open(os.path.join(WEB, "package.json"), encoding="utf-8") as f:
+        scripts = json.load(f)["scripts"]
+    check("npm run dev and npm start listen on localhost, not on the network", all(scripts[s].split()[2:4] == ["-H", "localhost"] for s in ("dev", "start")), scripts)
+
     print("\n== settings files ==")
     with open(os.path.join(WEB, ".env.example"), encoding="utf-8") as f:
         example = f.read()

@@ -395,7 +395,7 @@ Web app, in a second window in `AST NextJS`:
 npm.cmd run dev
 ```
 
-Open `http://localhost:3000` (`http://127.0.0.1:3000` leads there). [docs/manual-checklist.md](docs/manual-checklist.md) is a short session that checks a new set-up.
+Open `http://localhost:3000`. The web app listens on this name only: other computers and phones in the same network cannot open it, and `http://127.0.0.1:3000` does not answer either. [docs/manual-checklist.md](docs/manual-checklist.md) is a short session that checks a new set-up.
 
 > **Warning:** this app is meant to run on your own machine. Anyone with a Google or GitHub account can sign in, so do not put it on the internet as it is.
 

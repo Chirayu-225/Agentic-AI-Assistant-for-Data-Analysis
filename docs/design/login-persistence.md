@@ -52,7 +52,7 @@ The backend accepts a request only if the secret matches, the signature, path an
 - **Proof of identity, checked twice**: middleware redirects signed-out visitors, and each route also calls `requireUser()`, because middleware alone has been bypassable in Next.js before. The function that calls the backend takes the user as a required argument, so a route that forgets it does not compile.
 - **Session lifetime**: ends after 7 days without use, and after 30 days in any case.
 - **Sign-out** marks the session row as ended, so the cookie stops working even if copied. "Sign out everywhere" ends all of the user's sessions.
-- `http://127.0.0.1:3000` redirects to `http://localhost:3000`: the callback address and the cookie belong to one host name.
+- `http://127.0.0.1:3000` redirects to `http://localhost:3000`: the callback address and the cookie belong to one host name. Since the `npm` commands start the web app with `-H localhost`, on Windows it does not answer at `127.0.0.1` at all; the redirect counts when it is started without that.
 - FastAPI's `/docs` and `/openapi.json` are open today and are switched off.
 
 ## 3. Account linking
