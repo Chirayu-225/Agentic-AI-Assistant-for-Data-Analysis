@@ -156,7 +156,8 @@ ALLOWED_PD_FUNCS.discard("eval_placeholder_removed")
 
 # Top-level numpy functions safe to call.
 # Excludes np.load/save/fromfile/tofile/loadtxt/savetxt (file I/O) and
-# np.lib/ctypeslib entry points.
+# np.lib/ctypeslib entry points. The arrays these return are raw: their own
+# tofile/dump are refused by DENIED_ATTRS and no_file_writes() in sandbox.py.
 ALLOWED_NP_FUNCS = {
     "array", "arange", "linspace", "zeros", "ones", "full",
     "mean", "median", "std", "var", "sum", "min", "max", "abs",
@@ -229,6 +230,49 @@ BLOCKED_FIGURE_METHODS = {
     "write_html", "write_image", "write_json", "write_kaleido",
     "show", "savefig",
 }
+
+
+# pandas also takes a function by NAME: df.agg("to_csv", path_or_buf="x.csv") looks the name up on the raw frame, so
+# the allowlist above never saw it and a file was written. The name must therefore be on the allowlist too. Left out
+# are names that take a file (to_string, info) or another function (a way to nest a name that is not checked).
+_FUNCTION_NAMES = (ALLOWED_FRAME_METHODS | ALLOWED_NP_FUNCS) - {
+    "to_string", "info", "plot", "agg", "aggregate", "apply", "applymap", "map", "transform", "pivot_table",
+}
+# call -> (position of the function, its keyword). A frame method has no data argument in front, pd.pivot_table has.
+_FRAME_FUNCTION_ARG = {"agg": (0, "func"), "aggregate": (0, "func"), "apply": (0, "func"), "transform": (0, "func"),
+                       "pivot_table": (3, "aggfunc")}
+_PD_FUNCTION_ARG = {"pivot_table": (4, "aggfunc"), "crosstab": (5, "aggfunc")}
+
+
+def _check_function(func):
+    """`func` as pandas accepts it: a name, a callable, or a list or dict of these."""
+    if func is None:
+        return
+    if type(func) in (str, np.str_):
+        if func not in _FUNCTION_NAMES:
+            raise AttributeError(f"function name '{func}' is blocked in the sandbox for security "
+                                 f"(only analysis functions can be used by name)")
+    elif type(func) in (list, tuple):
+        for f in func:
+            _check_function(f)
+    elif type(func) is dict:
+        for f in func.values():
+            _check_function(f)
+    elif not callable(func) or isinstance(func, (str, list, tuple, dict)):
+        raise TypeError("give the function as a name, a callable, or a list or dict of these")
+
+
+def _check_call(name, args, kwargs, function_arg):
+    """Refuses a function name that is not allowlisted, and a file as the target of to_string()."""
+    if name in function_arg:
+        pos, keyword = function_arg[name]
+        func = args[pos] if len(args) > pos else kwargs.get(keyword)
+        _check_function(func)
+        if func is None and keyword == "func":            # named aggregation: agg(total=("sales", "sum"))
+            for v in kwargs.values():
+                _check_function(v[1] if type(v) is tuple and len(v) == 2 else v)
+    elif name == "to_string" and (kwargs.get("buf") is not None or (args and args[0] is not None)):
+        raise AttributeError("to_string() into a file is blocked in the sandbox for security; use the text it returns")
 
 
 # ─────────────────────────────────────────────────────────────────────────
@@ -379,6 +423,7 @@ class _FrameProxy:
 
             def _call(*args, **kwargs):
                 args, kwargs = _unwrap_args(args, kwargs)
+                _check_call(name, args, kwargs, _FRAME_FUNCTION_ARG)
                 return _wrap(attr(*args, **kwargs))
 
             return _call
@@ -529,9 +574,11 @@ class _ModuleProxy:
             return attr  # constants: np.nan, np.pi, pd.NaT, ...
 
         target = _chart_safe(mod, name, attr)
+        function_arg = _PD_FUNCTION_ARG if mod is pd else {}
 
         def _call(*args, **kwargs):
             args, kwargs = _unwrap_args(args, kwargs)
+            _check_call(name, args, kwargs, function_arg)
             return _wrap(target(*args, **kwargs))
 
         return _call

@@ -630,6 +630,7 @@ def _run_sql_core(code: str, named_dfs: dict) -> dict:
     for alias, df in named_dfs.items():
         con.register(alias, df)
 
+    con.execute("SET lock_configuration=true")   # generated SQL cannot turn on an option that writes a file
     ns = build_safe_namespace_multi(con)
     success, error = safe_exec(code, ns)
 
@@ -867,6 +868,7 @@ def _run_large_csv_sql_core(code: str, file_path: str, alias: str) -> dict:
     con = duckdb.connect(":memory:", config={"enable_external_access": False, "threads": 1})
     con.register(alias, arrow_table)
 
+    con.execute("SET lock_configuration=true")   # generated SQL cannot turn on an option that writes a file
     ns = build_safe_namespace_multi(con)
     success, error = safe_exec(code, ns)
 
@@ -1027,6 +1029,7 @@ def _run_multi_table_mixed_core(code: str, dataframe_tables: dict, file_tables: 
         arrow_table = _load_csv_as_arrow_table(file_path, alias)
         con.register(alias, arrow_table)
 
+    con.execute("SET lock_configuration=true")   # generated SQL cannot turn on an option that writes a file
     ns = build_safe_namespace_multi(con)
     success, error = safe_exec(code, ns)
 

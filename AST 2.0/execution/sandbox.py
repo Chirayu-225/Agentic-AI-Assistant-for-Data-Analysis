@@ -120,6 +120,13 @@ def is_code_safe_ast(code: str) -> tuple[bool, str]:
         if isinstance(node, ast.Attribute) and node.attr in DENIED_ATTRS:
             return False, f"attribute '{node.attr}' blocked"
 
+        # `case SomeType(to_csv=f)` reads the attribute to_csv without any ast.Attribute node, so the names in a
+        # class pattern follow the same two rules. Real escape: `case C(_obj=raw)` returned the raw DataFrame.
+        if isinstance(node, ast.MatchClass):
+            for attr in node.kwd_attrs:
+                if attr in DENIED_ATTRS or attr.startswith("_"):
+                    return False, f"attribute '{attr}' blocked"
+
         # Block ANY private (underscore-prefixed) attribute access.
         # AI SECURITY — real escape found by running the evaluation harness
         # against real model output: the proxies in sandbox_proxy.py keep the
@@ -154,6 +161,13 @@ DENIED_ATTRS = {
     "read_html", "read_table", "read_fwf", "read_clipboard", "read_feather", "read_hdf",
     "savefig", "write_html", "write_image", "write_json", "write_kaleido",
     "open", "eval", "query", "style",
+    # numpy: methods of every array and scalar, and functions of the module
+    "tofile", "dump", "save", "savez", "savez_compressed", "savetxt", "memmap", "open_memmap",
+    # pandas 3, matplotlib (figure.canvas.print_*) and plotly.io
+    "to_iceberg", "imsave", "write_images",
+    "print_figure", "print_png", "print_jpg", "print_jpeg", "print_pdf", "print_ps", "print_eps", "print_svg",
+    "print_svgz", "print_tif", "print_tiff", "print_webp", "print_gif", "print_avif", "print_pgf", "print_raw",
+    "print_rgba",
     # AI SECURITY - real escape (tests/execution/test_sandbox_security.py,
     # Part 7): str.format() walks attributes named INSIDE the format string,
     # e.g. '{0.__class__}'.format(df). The dangerous text lives in a string
@@ -248,6 +262,57 @@ def is_code_safe(code: str) -> tuple[bool, str]:
     return is_code_safe_patterns(code)
 
 
+# ── No file writes while generated code runs ─────────────────────────────────
+# The names above stop the known ways to write a file. This stops the rest: pandas, numpy and matplotlib have more of
+# them than a list can hold (df.to_string("x.txt") wrote a file, and so did df.agg("to_csv", ...)), and many allowed
+# calls return a raw pandas object. Python reports every open() to its audit hooks, also one made inside a library,
+# and an exception raised in the hook stops it. DuckDB writes from C++ and is not seen here: its connection is locked
+# where it is made (sandbox_limits.py).
+import os as _os
+import sys as _sys
+import threading as _threading
+from contextlib import contextmanager as _contextmanager
+
+WRITE_REFUSED = "Security block: generated code may not write or change files"
+_WRITE_FLAGS = _os.O_WRONLY | _os.O_RDWR | _os.O_APPEND | _os.O_CREAT | _os.O_TRUNC
+_CHANGE_EVENTS = {"os.mkdir", "os.rename", "os.remove", "os.rmdir", "os.link", "os.symlink", "os.truncate"}
+_running = _threading.local()                   # only the thread that runs generated code is held to this
+_hook_lock = _threading.Lock()
+_hook_added = False
+
+
+class SandboxWriteRefused(PermissionError):
+    """A library that can do without the file, such as Python's own .pyc cache, handles it like any PermissionError."""
+
+
+def _refuse_writes(event, args):
+    if not getattr(_running, "generated_code", False):
+        return
+    if event == "open":
+        _path, mode, flags = args
+        writes = bool(flags & _WRITE_FLAGS) if isinstance(flags, int) else False
+        if writes or (isinstance(mode, str) and set(mode) & set("wax+")):
+            raise SandboxWriteRefused(WRITE_REFUSED)
+    elif event in _CHANGE_EVENTS:
+        raise SandboxWriteRefused(WRITE_REFUSED)
+
+
+@_contextmanager
+def no_file_writes():
+    """Refuses every file write by this thread until the block ends. Reading is not affected."""
+    global _hook_added
+    with _hook_lock:
+        if not _hook_added:
+            _sys.addaudithook(_refuse_writes)   # Python cannot remove a hook again, so it is added once
+            _hook_added = True
+    before = getattr(_running, "generated_code", False)
+    _running.generated_code = True
+    try:
+        yield
+    finally:
+        _running.generated_code = before
+
+
 # ── Hardened exec ─────────────────────────────────────────────────────────────
 def safe_exec(code: str, local_vars: dict) -> tuple[bool, str]:
     """
@@ -256,6 +321,7 @@ def safe_exec(code: str, local_vars: dict) -> tuple[bool, str]:
     - Passes SAFE_BUILTINS (a curated allowlist) instead of the full
       builtins module — ordinary functions work, dangerous ones don't
       exist in the namespace at all.
+    - Refuses every file write while the code runs (no_file_writes).
     """
     safe, reason = is_code_safe(code)
     if not safe:
@@ -269,7 +335,8 @@ def safe_exec(code: str, local_vars: dict) -> tuple[bool, str]:
         # holds the proxied df/pd/np/px objects plus SAFE_BUILTINS, so this
         # exposes nothing new. (Found by the held-out eval.)
         local_vars["__builtins__"] = SAFE_BUILTINS
-        exec(code, local_vars)
+        with no_file_writes():
+            exec(code, local_vars)
         return True, ""
     except Exception as e:
         return False, str(e)

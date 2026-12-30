@@ -13,7 +13,7 @@ Ask plain-English questions about a spreadsheet and get numbers you can check. T
 
 | | |
 |---|---|
-| Automated test modules | **220**, all offline (no network, no API key) |
+| Automated test modules | **221**, all offline (no network, no API key) |
 | Eval gate | **76** hand-checked questions over 8 datasets, 56 with recorded replies of the model and 20 with replies written by hand to set traps: 76 correct, **0 wrong answers shown as verified** |
 | Adversarial suite | **92** attack checks: query-plan, sandbox, prompt injection, hijacked model, cross-session, resource |
 | Double computation | **10 of 10** injected engine faults caught; no false alarms over **2,500** random plans |
@@ -76,7 +76,7 @@ The system was designed hazard-first: name what must never happen, state the rul
 |---|---|---|---|
 | H1 | A wrong number is shown as verified | Typed query plans, double computation, the eval gate, a dropped-condition guard | `tests/analysis/test_plan_verify.py`, `python -m evaluation.eval_gate` |
 | H2 | One user's data reaches another | Every route needs a signed-in user; files, document indexes, caches, jobs and results are looked up in the open workspace only, and the database looks up the person's role there in every transaction, so an id from somewhere else gets the same answer as one that never existed | `tests/api/test_user_isolation.py`, `tests/api/test_roles.py`, `tests/api/test_route_coverage.py`, Part 4 of the adversarial suite, `tests/storage/test_versions.py` |
-| H3 | Generated code reaches secrets or the host | Hardened sandbox: AST checks, allowlist proxies, reduced environment, OS memory cap, pickle-free result channel | `tests/execution/`, sandbox cases S01–S18 |
+| H3 | Generated code reaches secrets or the host | Hardened sandbox: AST checks, allowlist proxies, no file writes while generated code runs, reduced environment, OS memory cap, pickle-free result channel | `tests/execution/`, sandbox cases S01–S18 |
 | H4 | Data is changed without a record | Every cleaning step writes a new version; a version is never changed, only deleted by its owner, and a file that was altered on disk is noticed by its SHA-256 and not used | `tests/storage/test_versions.py`, `tests/api/test_datasets.py`, `tests/api/test_deleting.py` |
 | H5 | A user or a failing provider exhausts the service | Upload and rate limits, a circuit breaker per model provider, Groq-to-Gemini failover, one deadline per request | Part 5 of the adversarial suite, `tests/llm/test_resilience.py` |
 
@@ -543,7 +543,7 @@ From the `AST 2.0` folder, in PowerShell (the whole suite takes several minutes)
 .\astfs\Scripts\python.exe run_tests.py
 ```
 
-That runs all 220 test modules, offline. Words after it run only the modules whose name contains them:
+That runs all 221 test modules, offline. Words after it run only the modules whose name contains them:
 
 ```powershell
 .\astfs\Scripts\python.exe run_tests.py storage llm
