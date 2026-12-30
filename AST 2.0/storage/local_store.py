@@ -9,6 +9,7 @@ folder of the signed-in user, so another user's id and an id that never existed 
     so an id can never contain a path. The folder name is a parsed user id, so it cannot either.
   * Two users with the same file have two copies. The same user uploading it again keeps one.
   * Written under a temporary name and renamed when complete. A rejected or broken upload leaves nothing behind.
+  * A file that is there and whole is never replaced: on Windows a reader can find nothing for a moment while that is done.
   * Streamed with a hard size cap (MAX_UPLOAD_MB, default 200). Nothing expires.
 
 This module is the disk only. storage/datasets.py records each file in the database and removes files that never were.
@@ -116,7 +117,7 @@ def load(url: str, owner) -> Optional[bytes]:
             with open(path, "rb") as fh:
                 data = fh.read()
             break
-        except PermissionError:             # Windows, for a moment, while the same file is put in place once more by finish()
+        except PermissionError:             # Windows, for a moment, while finish() puts a file in place of a damaged one
             if time.monotonic() > until:
                 return None
             time.sleep(0.01)
@@ -201,13 +202,40 @@ class UploadWriter:
         self.sha256 = self._hash.hexdigest()
         target = os.path.join(self._folder, content_id(self.sha256) + ".bin")
         try:
-            os.replace(self._tmp, target)                     # atomic; the same bytes give the same file
-        except PermissionError:
-            # Windows refuses to replace a file that is being read. The one in place has the same content.
-            os.remove(self._tmp)
-            if not os.path.isfile(target):
-                raise
+            self._put(target)
+        except BaseException:
+            with contextlib.suppress(OSError):
+                os.remove(self._tmp)
+            raise
         return SCHEME + content_id(self.sha256)
+
+    def _put(self, target: str) -> None:
+        """The complete file under its final name. One that is there with the same content stays, and only a damaged one is replaced:
+        os.replace() is not atomic for readers on Windows, where the name can be missing for some milliseconds."""
+        until = time.monotonic() + READ_WAIT_S
+        while True:
+            try:
+                try:
+                    os.rename(self._tmp, target)      # atomic. On Windows it refuses when the name is taken
+                    return
+                except FileExistsError:
+                    pass
+                if self._is_there(target):
+                    os.utime(target)                  # as new as this upload: datasets.sweep() goes by the age
+                    os.remove(self._tmp)
+                else:
+                    os.replace(self._tmp, target)
+                return
+            except (PermissionError, FileNotFoundError):      # it is being read, or was removed just now
+                if time.monotonic() > until:
+                    raise
+                time.sleep(0.01)
+
+    def _is_there(self, target: str) -> bool:
+        if os.path.getsize(target) != self.size:
+            return False
+        with open(target, "rb") as fh:
+            return hashlib.file_digest(fh, "sha256").hexdigest() == self.sha256
 
     def abort(self) -> None:
         if self._done:

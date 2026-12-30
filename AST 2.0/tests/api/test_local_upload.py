@@ -68,6 +68,21 @@ def main():
             [s.result() for s in senders]
         check("a file can be read while the same one is uploaded again and again", reads[0] == 0 and reads[1] > 50, f"missed {reads[0]} of {sum(reads)}")
 
+        # The check above meets the moment without a file only now and then. These two say why there is none.
+        stored = os.path.join(local_store.upload_dir(me), url[len("local://"):] + ".bin")
+        def once_more():
+            w = local_store.UploadWriter(me); w.write(CSV); w.finish()
+            return os.stat(stored).st_ino
+        first = os.stat(stored).st_ino
+        if os.name == "nt":             # elsewhere a rename over it is atomic, so the file may be another one
+            check("a whole file is not replaced by the same upload", once_more() == first)
+        with open(stored, "wb") as f:
+            f.write(b"?" * len(CSV))
+        damaged = local_store.load(url, me)
+        once_more()
+        check("a damaged file of the same size is replaced", damaged is None and local_store.load(url, me) == CSV)
+        check("no unfinished file is left", not [n for n in os.listdir(local_store.upload_dir(me)) if n.endswith(".part")])
+
         print("\n" + "=" * 70); print("PART 2 — every endpoint family can read a local file"); print("=" * 70)
         r = c.post("/profile", json={"fileUrl": url, "filename": "sales.csv"}, headers=H)
         j = r.json()
